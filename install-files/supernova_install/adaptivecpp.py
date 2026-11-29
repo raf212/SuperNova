@@ -1,0 +1,307 @@
+"""Resolve, build and execute a device smoke test against AdaptiveCpp."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+from .common import (HOST, ROOT, InstallError, compile_targets, configure, definition,
+                     extra_definitions, root_path, run, tool, version)
+from .toolchain import host_compiler, llvm_tools
+from .windows_llvm import integrated_options
+
+BACKENDS = {
+    "cuda": ("WITH_CUDA_BACKEND", "cuda"),
+    "hip": ("WITH_ROCM_BACKEND", "hip"),
+    "opencl": ("WITH_OPENCL_BACKEND", "ocl"),
+    "level-zero": ("WITH_LEVEL_ZERO_BACKEND", "ze"),
+    "metal": ("WITH_METAL_BACKEND", "metal"),
+    "vulkan": ("WITH_VULKAN_BACKEND", "vk"),
+}
+SUPPORTED = {
+    "windows": {"cuda", "hip", "opencl"},
+    "linux": {"cuda", "hip", "opencl", "level-zero", "vulkan"},
+    "macos": {"metal"},
+}
+HINTS = {
+    "cuda": "Install a compatible NVIDIA driver and CUDA Toolkit. Set --cuda-root to the Toolkit (not the driver). The LLVM build needs NVPTX, and CUDA supplies nvvm/libdevice.",
+    "hip": "Install ROCm/HIP, compatible GPU drivers and device bitcode. Set --rocm-root. For generic JIT, check LLVM major against ROCm's LLVM and verify AMDGPU support.",
+    "opencl": "Install OpenCL development files and the matching vendor ICD. Generic execution needs a compatible SPIR-V/USM device and AdaptiveCpp's SPIR-V translator.",
+    "level-zero": "Install the Level Zero loader/development package, GPU driver and SPIR-V translator. Confirm they are supported by this AdaptiveCpp checkout.",
+    "metal": "Use supported Apple Silicon and macOS, Xcode tools and Apple's metal-cpp headers. Set --metal-include for source builds.",
+    "vulkan": "Use a compatible Vulkan SDK and driver, SPIR-V headers/tools and the compiler dependencies of this AdaptiveCpp revision.",
+}
+ACPP_HINT = ("Check the output above and the AdaptiveCpp installation guide. "
+             "For an existing build use --acpp-prefix PATH. For a source build use "
+             "--rebuild-acpp and select compatible LLVM and vendor SDKs.")
+PACKAGE_FILES = ("AdaptiveCppConfig.cmake", "adaptivecpp-config.cmake")
+
+
+@dataclass(frozen=True)
+class AdaptiveCpp:
+    prefix: Path
+    config_dir: Path
+    compiler: str
+    targets: str
+    env: dict[str, str]
+
+    def definitions(self):
+        return [
+            definition("AdaptiveCpp_DIR:PATH", self.config_dir),
+            definition("ACPP_TARGETS", self.targets),
+            definition("ACPP_CLANG:FILEPATH", self.compiler),
+        ]
+
+
+def package_dir(location):
+    directories = [location, location / "cmake", location / "share" / "AdaptiveCpp" / "cmake",
+                   location / "share" / "AdaptiveCpp", location / "share" / "cmake" / "AdaptiveCpp"]
+    for libdir in ("lib", "lib64"):
+        lib = location / libdir
+        directories.append(lib / "cmake" / "AdaptiveCpp")
+        directories.extend(item / "cmake" / "AdaptiveCpp" for item in sorted(lib.glob("*")) if item.is_dir())
+    return next((directory for directory in directories
+                 if any((directory / config).is_file() for config in PACKAGE_FILES)), None)
+
+
+def prefix_of(config_dir):
+    return next((path for path in (config_dir, *config_dir.parents)
+                 if (path / "bin" / ("acpp-info.exe" if HOST == "windows" else "acpp-info")).is_file()),
+                None)
+
+
+def candidates(args, env):
+    if args.acpp_prefix:
+        return [root_path(args.acpp_prefix)]
+    locations = [env.get("AdaptiveCpp_DIR") or env.get("ADAPTIVECPP_DIR"), env.get("ACPP_ROOT"),
+                 *args.prefix_path]
+    if executable := shutil.which("acpp-info", path=env.get("PATH", "")):
+        locations.append(str(Path(executable).resolve().parent.parent))
+    locations.extend(env.get("CMAKE_PREFIX_PATH", "").split(os.pathsep))
+    if conda := env.get("CONDA_PREFIX"):
+        locations.append(conda)
+        if HOST == "windows":
+            locations.append(Path(conda) / "Library")
+    locations += [ROOT / "external" / "AdaptiveCpp" / f"install-{HOST}"]
+    if HOST != "windows":
+        locations += [ROOT / "external" / "AdaptiveCpp" / "install", "/usr/local", "/usr"]
+    if HOST == "macos":
+        locations += ["/opt/homebrew/opt/adaptivecpp", "/opt/homebrew"]
+    return list(dict.fromkeys(root_path(location) for location in locations if location))
+
+
+def runtime_environment(prefix, env):
+    env = env.copy()
+    variable = {"windows": "PATH", "linux": "LD_LIBRARY_PATH", "macos": "DYLD_LIBRARY_PATH"}[HOST]
+    paths = ([prefix / "bin", prefix / "bin" / "hipSYCL", Path(sys.executable).parent]
+             if HOST == "windows" else
+             [prefix / "lib", prefix / "lib" / "hipSYCL", prefix / "lib64", prefix / "lib64" / "hipSYCL"])
+    env[variable] = os.pathsep.join([*(str(path) for path in paths if path.is_dir()),
+                                    *([env[variable]] if env.get(variable) else [])])
+    if HOST != "windows":
+        env["PATH"] = str(prefix / "bin") + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def backend_definitions(args, backends, source):
+    files = [source / "CMakeLists.txt", source / "src" / "runtime" / "CMakeLists.txt"]
+    text = "\n".join(path.read_text(encoding="utf-8", errors="replace")
+                     for path in files if path.is_file())
+    # Auto leaves SDK discovery to AdaptiveCpp. Clear any selected backend
+    # flags left by a previous explicit profile, including disabled ones.
+    possible = {name for name, _ in BACKENDS.values() if re.search(r"\b" + name + r"\b", text)}
+    selected = set(backends)
+    explicit = selected - {"auto"}
+    for backend in explicit:
+        if BACKENDS[backend][0] not in possible:
+            raise InstallError(f"{source} has no support for {backend} in its CMake configuration. {HINTS[backend]}")
+    if "auto" in selected:
+        result = [f"-U{name}" for name in sorted(possible)]
+        result += [definition(name, False) for backend, (name, _) in BACKENDS.items()
+                   if name in possible and backend not in SUPPORTED[HOST]]
+    else:
+        result = [definition(name, backend in selected) for backend, (name, _) in BACKENDS.items()
+                  if name in possible]
+    for attribute, variable, sentinel, backend in (
+        ("cuda_root", "CUDA_TOOLKIT_ROOT_DIR", "nvvm/libdevice/libdevice.10.bc", "cuda"),
+        ("rocm_root", "ROCM_PATH", None, "hip"),
+        ("metal_include", "METAL_INCLUDE_DIR", "Metal/Metal.hpp", "metal"),
+    ):
+        if location := getattr(args, attribute):
+            path = root_path(location)
+            if not path.is_dir() or (sentinel and not (path / sentinel).is_file()):
+                raise InstallError(f"{backend}: missing {path / sentinel if sentinel else path}. {HINTS[backend]}")
+            result.append(definition(variable, path))
+    return result
+
+
+def install_acpp(tools, args, source, build, clang, definitions, env, jobs):
+    fixed = {
+        "CMAKE_INSTALL_PREFIX", "CMAKE_CXX_COMPILER", "CMAKE_BUILD_TYPE",
+        "CMAKE_MAKE_PROGRAM", "CMAKE_TOOLCHAIN_FILE", "ACPP_COMPILER_FEATURE_PROFILE",
+        *(name for name, _ in BACKENDS.values()),
+        *(item[2:].split("=", 1)[0] for item in definitions if item.startswith("-D")),
+    }
+    options = [*definitions, definition("ACPP_COMPILER_FEATURE_PROFILE", "full"),
+               *extra_definitions(args.acpp_cmake_arg, fixed)]
+    if args.prefix_path:
+        if any(item.startswith(("CMAKE_PREFIX_PATH=", "CMAKE_PREFIX_PATH:")) for item in args.acpp_cmake_arg):
+            raise InstallError("Use only --prefix-path or the equivalent --acpp-cmake-arg CMAKE_PREFIX_PATH.")
+        options.append(definition("CMAKE_PREFIX_PATH",
+                                  ";".join(str(root_path(path)) for path in args.prefix_path)))
+    configure(tools.cmake, tools.ninja, source, build, "Release", clang, options, env,
+              ACPP_HINT, fresh=args.fresh)
+    compile_targets(tools.cmake, build, "Release", jobs, ["install"], env, ACPP_HINT)
+
+
+def rebuild(args, tools, build, backends):
+    source = root_path(args.acpp_source or "external/AdaptiveCpp")
+    if not (source / "CMakeLists.txt").is_file() and not (args.acpp_source or args.no_submodules):
+        init_submodules(tools.env)
+    if not (source / "CMakeLists.txt").is_file():
+        raise InstallError(f"Missing AdaptiveCpp source under {source}. Check --acpp-source or initialize submodules.")
+    prefix = root_path(args.acpp_prefix) if args.acpp_prefix else build / "_deps" / "adaptivecpp-install"
+    dependency_build = build / "_deps" / "adaptivecpp-build"
+    if prefix in (source, ROOT, build, dependency_build) or prefix.is_relative_to(dependency_build):
+        raise InstallError(f"Choose a dedicated AdaptiveCpp installation prefix, got {prefix}.")
+    backend_args = backend_definitions(args, backends, source)
+    if HOST == "windows":
+        llvm, integrated_build, clang, definitions, env = integrated_options(
+            args, tools, source, prefix, dependency_build, args.jobs
+        )
+        install_acpp(tools, args, llvm, integrated_build, clang,
+                     definitions + backend_args, env, args.jobs)
+    else:
+        clang, cmake_dir = llvm_tools(args, tools.env, source=source)
+        # Integrated LLVM remains an alternative on macOS where the standalone
+        # plugin can be unsuitable. The kernel check verifies the actual result.
+        definitions = [definition("CMAKE_INSTALL_PREFIX", prefix),
+                       definition("LLVM_DIR", cmake_dir),
+                       definition("Clang_DIR", cmake_dir.parent / "clang"),
+                       definition("CLANG_EXECUTABLE_PATH", clang)]
+        install_acpp(tools, args, source, dependency_build, clang,
+                     definitions + backend_args, tools.env, args.jobs)
+    return prefix
+
+
+def init_submodules(env):
+    if not (ROOT / ".gitmodules").is_file() or not (ROOT / ".git").exists():
+        raise InstallError("Missing checkout submodule metadata. Apply this ZIP over the repository "
+                           "and run git submodule update --init --recursive.")
+    git = tool("git", env, "Install Git to initialize repository submodules.")
+    run([git, "-C", ROOT, "submodule", "update", "--init", "--recursive"], env=env,
+        hint="Check submodule access and local changes. See .gitmodules for upstream URLs.")
+
+
+def resolve(args, tools, build, backends, *, allow_build):
+    locations = candidates(args, tools.env)
+    local = build / "_deps" / "adaptivecpp-install"
+    if not args.acpp_prefix:
+        locations.insert(0, local)
+    if args.rebuild_acpp:
+        locations = [rebuild(args, tools, build, backends)]
+    elif (allow_build and not args.acpp_prefix
+          and not any(package_dir(location) for location in locations)):
+        locations = [rebuild(args, tools, build, backends)]
+    errors = []
+    for location in locations:
+        config = package_dir(location)
+        if config is None:
+            continue
+        try:
+            prefix = prefix_of(config)
+            if not prefix:
+                raise InstallError(f"{config} exists but its acpp-info executable could not be located.")
+            env = runtime_environment(prefix, tools.env)
+            bin_clang = prefix / "bin" / ("clang++.exe" if HOST == "windows" else "clang++")
+            if args.llvm_prefix and HOST == "windows" and (bin_clang.is_file()):
+                # On Windows --llvm-prefix supplies the bootstrap, not the
+                # integrated compiler used for SuperNova.
+                clang = str(bin_clang)
+            elif args.rebuild_acpp and HOST != "windows":
+                clang, _ = llvm_tools(args, env)
+            elif args.llvm_prefix or args.llvm_version:
+                clang, _ = llvm_tools(args, env, installed_prefix=prefix if bin_clang.is_file() else None)
+            elif args.cxx:
+                clang = host_compiler(args, env)
+            elif bin_clang.is_file():
+                clang = str(bin_clang)
+            else:
+                # Use the compiler this installation records when available,
+                # then try a matching, separately installed LLVM.
+                clang = configured_clang(prefix) or llvm_tools(args, env)[0]
+            result = AdaptiveCpp(prefix, config, clang, args.acpp_targets, env)
+            validate_installed_version(result, args)
+            print(f"AdaptiveCpp package: {config}\nAdaptiveCpp compiler: {clang}", flush=True)
+            return result
+        except InstallError as error:
+            errors.append(str(error))
+    detail = "\n".join(errors) or "Checked " + ", ".join(map(str, locations))
+    raise InstallError(f"No usable AdaptiveCpp installation.\n{detail}\n{ACPP_HINT}")
+
+
+def configured_clang(prefix):
+    for directory in (prefix / "etc" / "AdaptiveCpp", prefix / "share" / "AdaptiveCpp"):
+        for filename in ("acpp-core.json", "syclcc.json"):
+            config = directory / filename
+            if not config.is_file():
+                continue
+            try:
+                clang = json.loads(config.read_text(encoding="utf-8")).get("default-clang")
+            except (OSError, ValueError, AttributeError):
+                continue
+            if isinstance(clang, str) and Path(clang).is_file():
+                return clang
+    return None
+
+
+def validate_installed_version(acpp, args):
+    if args.llvm_version is not None:
+        found = version(run([acpp.compiler, "--version"], env=acpp.env, capture=True))
+        if found[0] != args.llvm_version:
+            raise InstallError(f"Selected Clang {found} disagrees with --llvm-version {args.llvm_version}.")
+    # Delegate versioned package selection to CMake so an incompatible
+    # AdaptiveCpp package reports its actual version and search location.
+
+
+def probe(args, tools, acpp, build, backends, *, cpu, gpu):
+    source = ROOT / "install-files" / "probe"
+    probe_build = build / "_deps" / "device-probe"
+    definitions = acpp.definitions()
+    if args.prefix_path:
+        definitions.append(definition("CMAKE_PREFIX_PATH",
+                                      ";".join(str(root_path(path)) for path in args.prefix_path)))
+    definitions.append(definition("SUPERNOVA_MIN_ADAPTIVECPP_VERSION", args.acpp_version or ""))
+    configure(tools.cmake, tools.ninja, source, probe_build, "Release", acpp.compiler,
+              definitions, acpp.env, ACPP_HINT, fresh=args.fresh)
+    compile_targets(tools.cmake, probe_build, "Release", args.jobs, ["supernova-device-probe"],
+                    acpp.env, ACPP_HINT)
+    executable = device_probe_binary(probe_build)
+    if cpu:
+        env = dict(acpp.env, ACPP_VISIBILITY_MASK="omp")
+        run([executable, "cpu"], env=env, timeout=90, hint=ACPP_HINT)
+    if gpu:
+        probe_gpu(acpp, build, backends or ("auto",))
+
+
+def probe_gpu(acpp, build, backends):
+    executable = device_probe_binary(build / "_deps" / "device-probe")
+    for backend in backends:
+        env = acpp.env.copy()
+        # Explicit requests verify that a matching backend executes the
+        # kernel. Auto honors the caller's visibility policy.
+        if backend != "auto":
+            env["ACPP_VISIBILITY_MASK"] = f"omp;{BACKENDS[backend][1]}"
+        hint = HINTS.get(backend, "Check acpp-info -l, GPU driver/SDK, backend build options "
+                                 "and ACPP_VISIBILITY_MASK. Choose --backend NAME for a targeted check.")
+        run([executable, "gpu"], env=env, timeout=90, hint=hint)
+
+
+
+def device_probe_binary(directory):
+    return directory / ("supernova-device-probe.exe" if HOST == "windows" else "supernova-device-probe")

@@ -1,0 +1,87 @@
+"""Build a bootstrap compiler and prepare Windows integrated LLVM and AdaptiveCpp."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+from pathlib import Path
+
+from .common import ROOT, InstallError, compile_targets, configure, definition, root_path, run, tool, version
+from .toolchain import WINDOWS_HELP, llvm_tools, validate_llvm
+
+
+def integrated_options(args, tools, source, prefix, build, jobs):
+    llvm = root_path(args.llvm_source or "external/llvm-project")
+    if not (llvm / "llvm" / "CMakeLists.txt").is_file():
+        if args.llvm_source or (llvm.exists() and any(llvm.iterdir())):
+            raise InstallError(f"Missing LLVM source: {llvm / 'llvm' / 'CMakeLists.txt'}. "
+                               "Pass the LLVM monorepo directory via --llvm-source.")
+        tag = args.llvm_tag or "llvmorg-20.1.8"
+        validate_llvm(version(tag), source, args.llvm_version)
+        git = tool("git", tools.env, "Install Git for LLVM source checkout.")
+        llvm.parent.mkdir(parents=True, exist_ok=True)
+        run([git, "clone", "--depth", "1", "--branch", tag,
+             "https://github.com/llvm/llvm-project.git", llvm], env=tools.env,
+            hint="Verify GitHub access and choose an official LLVM tag.")
+    elif args.llvm_tag:
+        git = tool("git", tools.env, "Install Git to verify --llvm-tag.")
+        head = run([git, "-C", llvm, "rev-parse", "HEAD"], env=tools.env, capture=True).strip()
+        tag = run([git, "-C", llvm, "rev-parse", f"{args.llvm_tag}^{{commit}}"],
+                  env=tools.env, capture=True, hint="Use a checkout at the requested tag.").strip()
+        if head != tag:
+            raise InstallError(f"LLVM source {llvm} is at {head}, expected {args.llvm_tag} ({tag}). "
+                               "Select a matching --llvm-source checkout.")
+    version_file = llvm / "cmake" / "Modules" / "LLVMVersion.cmake"
+    if not version_file.is_file():
+        version_file = llvm / "llvm" / "CMakeLists.txt"
+    content = version_file.read_text(encoding="utf-8", errors="replace")
+    components = [re.search(rf"set\(LLVM_VERSION_{part}\s+(\d+)", content)
+                  for part in ("MAJOR", "MINOR", "PATCH")]
+    if not all(components):
+        raise InstallError(f"Cannot determine LLVM release from {version_file}. Use an official release checkout.")
+    llvm_version = tuple(int(item[1]) for item in components)
+    validate_llvm(llvm_version, source, args.llvm_version)
+    if args.llvm_tag and llvm_version != version(args.llvm_tag):
+        raise InstallError(f"{version_file} disagrees with requested LLVM tag {args.llvm_tag}.")
+    if args.llvm_prefix:
+        clang, _ = llvm_tools(args, tools.env, source=source)
+        bootstrap_cl = Path(clang).parent / "clang-cl.exe"
+        bootstrap_bin = bootstrap_cl.parent
+    else:
+        bootstrap_bin = build / "bootstrap-install" / "bin"
+        bootstrap_cl = bootstrap_bin / "clang-cl.exe"
+        bootstrap = [
+            definition("CMAKE_INSTALL_PREFIX", bootstrap_bin.parent),
+            definition("CMAKE_C_COMPILER", "cl.exe"),
+            definition("LLVM_ENABLE_PROJECTS", "clang;lld"),
+            definition("LLVM_TARGETS_TO_BUILD", "X86"),
+            definition("LLVM_PARALLEL_LINK_JOBS", 2),
+            definition("LLVM_ENABLE_ASSERTIONS", False),
+        ]
+        configure(tools.cmake, tools.ninja, llvm / "llvm", build / "bootstrap",
+                  "Release", shutil.which("cl.exe", path=tools.env["PATH"]), bootstrap,
+                  tools.env, WINDOWS_HELP, fresh=args.fresh)
+        compile_targets(tools.cmake, build / "bootstrap", "Release", jobs, ["install"],
+                        tools.env, WINDOWS_HELP)
+    if not bootstrap_cl.is_file():
+        raise InstallError(f"Missing LLVM bootstrap {bootstrap_cl}. {WINDOWS_HELP}")
+    env = tools.env.copy()
+    env["PATH"] = str(bootstrap_bin) + os.pathsep + env["PATH"]
+    integrated = [
+        definition("CMAKE_INSTALL_PREFIX", prefix),
+        definition("CMAKE_C_COMPILER", bootstrap_cl),
+        definition("LLVM_ENABLE_PROJECTS", "clang;lld;openmp"),
+        definition("LLVM_TARGETS_TO_BUILD", "X86;NVPTX;AMDGPU"),
+        definition("LLVM_PARALLEL_LINK_JOBS", 2),
+        definition("LLVM_BUILD_LLVM_DYLIB", False),
+        definition("LLVM_LINK_LLVM_DYLIB", False),
+        definition("LLVM_EXTERNAL_PROJECTS", "AdaptiveCpp"),
+        definition("LLVM_EXTERNAL_ADAPTIVECPP_SOURCE_DIR", source),
+        definition("LLVM_ADAPTIVECPP_LINK_INTO_TOOLS", True),
+    ]
+    source_cmake = (source / "CMakeLists.txt").read_text(encoding="utf-8", errors="replace")
+    if "target_link_libraries(AdaptiveCpp PUBLIC LLVMPasses)" not in source_cmake:
+        integrated.append(definition("CMAKE_PROJECT_LLVM_INCLUDE",
+                                     ROOT / "install-files" / "windows-llvmPasses.cmake"))
+    return llvm / "llvm", build / "integrated", bootstrap_cl, integrated, env
