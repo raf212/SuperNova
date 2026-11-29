@@ -122,6 +122,10 @@ set(
     "Path to a local pybind11 checkout (optional)"
 )
 
+# A checkout build keeps its legacy output unless the caller supplies a build-
+# local directory. Packaging tools can use the SuperNovaPython install component.
+set(SUPERNOVA_PYTHON_OUTPUT_DIR "" CACHE PATH "Output directory for SuperNovaBind")
+
 # =============================================================================
 # Paths
 # =============================================================================
@@ -135,6 +139,7 @@ set(SRC_DIR      "${CMAKE_SOURCE_DIR}/src")
 
 if(SUPERNOVA_ENABLE_ADAPTIVECPP)
     find_package(AdaptiveCpp CONFIG REQUIRED)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../install-files/adaptivecpp-launcher.cmake" OPTIONAL)
 
     if(NOT COMMAND add_sycl_to_target)
         message(FATAL_ERROR
@@ -150,6 +155,12 @@ endif()
 # =============================================================================
 # Required standard-library / threading capabilities
 # =============================================================================
+
+set(SUPERNOVA_REQUIRED_PACKAGES "" CACHE STRING "Additional Package=Version CMake preflight checks")
+if(SUPERNOVA_REQUIRED_PACKAGES)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../install-files/require-packages.cmake")
+    supernova_require_packages()
+endif()
 
 find_package(Threads REQUIRED)
 
@@ -575,6 +586,9 @@ function(supernova_enable_adaptivecpp TARGET_NAME VISIBILITY)
         TARGET ${TARGET_NAME}
         SOURCES ${ARGN}
     )
+    if(COMMAND supernova_quote_sycl_launcher)
+        supernova_quote_sycl_launcher("${TARGET_NAME}")
+    endif()
 
     # AdaptiveCpp's compiler launcher is not a C++20 module scanner.
     # These targets use headers/templates, not C++ named modules.
@@ -768,6 +782,11 @@ if(SUPERNOVA_BUILD_PYTHON)
     # Prefer a user-provided local checkout, then an already-installed package.
     # Network fetching is opt-in so the C++ core can always configure offline.
     set(PYBIND11_FINDPYTHON ON)
+    if(CMAKE_VERSION VERSION_LESS 3.18)
+        find_package(Python REQUIRED COMPONENTS Interpreter Development)
+    else()
+        find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
+    endif()
     if(PYBIND11_DIR)
         if(EXISTS "${PYBIND11_DIR}/CMakeLists.txt")
             message(STATUS "SuperNova: using local pybind11 at ${PYBIND11_DIR}")
@@ -805,29 +824,29 @@ if(SUPERNOVA_BUILD_PYTHON)
 
     add_subdirectory(bindings)
 
-    # Preserve the original behavior: place the extension beside the repository
-    # Python entry point rather than inside the build tree.
-    get_filename_component(
-        SUPERNOVA_REPOSITORY_DIR
-        "${CMAKE_SOURCE_DIR}"
-        DIRECTORY
-    )
+    set(_supernova_python_output "${SUPERNOVA_PYTHON_OUTPUT_DIR}")
+    if(NOT _supernova_python_output)
+        get_filename_component(_supernova_python_output "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
+    endif()
 
     set_target_properties(
-        SuperNovaBind
-        PROPERTIES
-            LIBRARY_OUTPUT_DIRECTORY "${SUPERNOVA_REPOSITORY_DIR}"
-            RUNTIME_OUTPUT_DIRECTORY "${SUPERNOVA_REPOSITORY_DIR}"
+        SuperNovaBind PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${_supernova_python_output}"
+        RUNTIME_OUTPUT_DIRECTORY "${_supernova_python_output}"
+        INSTALL_RPATH_USE_LINK_PATH ON
     )
-
     foreach(CONFIG_TYPE DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
         set_target_properties(
-            SuperNovaBind
-            PROPERTIES
-                "LIBRARY_OUTPUT_DIRECTORY_${CONFIG_TYPE}" "${SUPERNOVA_REPOSITORY_DIR}"
-                "RUNTIME_OUTPUT_DIRECTORY_${CONFIG_TYPE}" "${SUPERNOVA_REPOSITORY_DIR}"
+            SuperNovaBind PROPERTIES
+            "LIBRARY_OUTPUT_DIRECTORY_${CONFIG_TYPE}" "${_supernova_python_output}"
+            "RUNTIME_OUTPUT_DIRECTORY_${CONFIG_TYPE}" "${_supernova_python_output}"
         )
     endforeach()
+
+    install(TARGETS SuperNovaBind
+        LIBRARY DESTINATION . COMPONENT SuperNovaPython
+        RUNTIME DESTINATION . COMPONENT SuperNovaPython
+    )
 
 endif()
 

@@ -6,4 +6,4 @@ $pythonPath = python -c "import sys; print(sys.executable)"
 powershell -NoProfile -ExecutionPolicy Bypass -File .\SuperNova-Windows-Install.ps1 -BuildPython -PythonExecutable $pythonPath
 
 #### 3. Install the updated bindings and Python integrations
-python .\integrations\InstallSuperNovaBindings.py "build-acpp-windows"
+python .\integrations\InstallSuperNovaBindings.py "build-supernova-windows"
