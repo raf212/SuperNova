@@ -42,7 +42,7 @@ def parser_for_install():
     parser.add_argument("--python_bindings", "--python-bindings", action="store_true",
                         help="Build and install bindings. By itself this builds no CLI")
     parser.add_argument("--stage-bindings", action="store_true", help="Keep bindings in the build directory")
-    parser.add_argument("--with-cli", action="store_true", help="Build the CLI alongside Python bindings")
+    parser.add_argument("--with-cli", action="store_true", help="Build the CLI alongside bindings or tests")
     parser.add_argument("--core-only", action="store_true", help="Build the C++ library without the CLI or bindings")
     parser.add_argument("--module", help="Existing extension path for --install-bindings-only")
     parser.add_argument("--check", action="store_true", help="Configure SuperNova and test existing dependencies without building SuperNova")
@@ -60,6 +60,14 @@ def parser_for_install():
     parser.add_argument("--no-submodules", action="store_true", help="Use the sources already available")
     parser.add_argument("--pybind11-source", help="Use a local pybind11 source checkout")
     parser.add_argument("--fetch-pybind11", action="store_true", help="Allow CMake to download the snapshot's pybind11 pin")
+
+    tests = parser.add_argument_group("C++ tests")
+    tests.add_argument("--build-tests", action="store_true", help="Build the C++ correctness suites")
+    tests.add_argument("--run-tests", action="store_true", help="Build and run all C++ correctness suites")
+    tests.add_argument("--test-prefix", metavar="PREFIX",
+                       help="Build and run suites whose names start with PREFIX (case-sensitive)")
+    tests.add_argument("--no-fetch-boost", action="store_true",
+                       help="Use local Boost headers only, without downloading")
 
     acpp = parser.add_argument_group("AdaptiveCpp")
     acpp.add_argument("--custom_acpp", "--custom-acpp", help="Use this existing prefix or CMake config directory")
@@ -102,12 +110,21 @@ def validate(args, parser):
         parser.error("--core-only conflicts with a CLI or bindings request")
     if args.stage_bindings and not (args.python_bindings or args.auto_all):
         parser.error("--stage-bindings requires --python_bindings or --auto_all")
+    if args.test_prefix is not None:
+        if not re.fullmatch(r"[A-Za-z0-9_]+", args.test_prefix):
+            parser.error("--test-prefix expects a nonempty suite prefix using letters, digits or underscores")
+        args.run_tests = True
+    if args.run_tests and args.check:
+        parser.error("--run-tests and --test-prefix cannot be used with --check")
+    args.build_tests = args.build_tests or args.run_tests
+    if args.no_fetch_boost and not args.build_tests:
+        parser.error("--no-fetch-boost requires --build-tests, --run-tests or --test-prefix")
     if args.module and not args.install_bindings_only:
         parser.error("--module requires --install-bindings-only")
     if args.install_bindings_only and any((
         args.python_bindings, args.with_cli, args.cpu_acpp, args.gpu_acpp, args.rebuild_acpp,
         args.acpp_prefix, args.check, args.core_only, args.backend, args.cmake_arg, args.fresh,
-        args.require_package, args.cuda_root,
+        args.require_package, args.cuda_root, args.build_tests,
     )):
         parser.error("--install-bindings-only accepts an existing build directory and optional --module")
     for spec in args.require_package:
@@ -181,11 +198,16 @@ def run_install(args):
 
 def configure_install(args, directory):
     bindings = args.python_bindings or args.auto_all
-    cli = not args.core_only and (
-        not bindings or args.with_cli or args.just_supernova or args.cpu_acpp or args.gpu_acpp
-        or args.auto_all or args.auto_any or args.acpp_prefix or args.rebuild_acpp
-    )
+    if args.build_tests:
+        cli = args.with_cli or args.auto_all
+    else:
+        cli = not args.core_only and (
+            not bindings or args.with_cli or args.just_supernova or args.cpu_acpp or args.gpu_acpp
+            or args.auto_all or args.auto_any or args.acpp_prefix or args.rebuild_acpp
+        )
     targets = (["SuperNova CLI"] if cli else []) + (["SuperNovaBind"] if bindings else [])
+    if args.build_tests:
+        targets.append("SuperNovaTests")
     print(f"Platform: {HOST}\nBuild directory: {directory}\n"
           f"Targets: {', '.join(targets or ['C++ core'])}", flush=True)
     tools = discover_tools()
@@ -211,7 +233,7 @@ def main(argv=None):
     # Running with no explicit mode is the documented auto-any preset. A plain
     # binding request uses native CPU and only the binding target.
     if not any((args.just_supernova, args.auto_all, args.install_bindings_only, args.cpu_acpp,
-                args.gpu_acpp, args.python_bindings, args.core_only, args.rebuild_acpp,
+                args.gpu_acpp, args.python_bindings, args.core_only, args.rebuild_acpp, args.build_tests,
                 args.acpp_prefix, args.llvm_version, args.llvm_prefix, args.acpp_version, args.cuda_root,
                 args.acpp_targets != "generic")):
         args.auto_any = True

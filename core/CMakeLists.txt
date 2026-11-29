@@ -57,6 +57,9 @@ option(
     OFF
 )
 
+option(SUPERNOVA_BUILD_TESTS "Build the header-only Boost.Test suites" OFF)
+option(SUPERNOVA_FETCH_BOOST "Download pinned Boost headers for tests if absent" ON)
+
 option(
     SUPERNOVA_ENABLE_NUMA
     "Use libnuma when both its header and library are available"
@@ -851,6 +854,16 @@ if(SUPERNOVA_BUILD_PYTHON)
 endif()
 
 # =============================================================================
+# Optional C++ correctness tests
+# =============================================================================
+
+# Regenerate the root CTest file when reconfiguring a test build without tests.
+enable_testing()
+if(SUPERNOVA_BUILD_TESTS)
+    add_subdirectory(tests)
+endif()
+
+# =============================================================================
 # Convenience targets
 # =============================================================================
 
@@ -872,6 +885,7 @@ message(STATUS "  C++ standard          : C++${CMAKE_CXX_STANDARD}")
 message(STATUS "  Compiler frontend      : ${SUPERNOVA_COMPILER_FRONTEND}")
 message(STATUS "  Build CLI             : ${SUPERNOVA_BUILD_CLI}")
 message(STATUS "  Build Python bindings : ${SUPERNOVA_BUILD_PYTHON}")
+message(STATUS "  Build C++ tests       : ${SUPERNOVA_BUILD_TESTS}")
 message(STATUS "  Native core uses PIC   : NO (Python uses atomiccim_core_pic)")
 message(STATUS "  Fetch pybind11        : ${SUPERNOVA_FETCH_PYBIND11}")
 message(STATUS "  NUMA                   : ${HAVE_LIBNUMA}")

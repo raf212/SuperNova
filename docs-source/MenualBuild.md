@@ -1,71 +1,16 @@
-# SuperNova: manual build guide
+# SuperNova — advanced manual toolchain build
 
-This guide builds SuperNova directly with Git, CMake and Ninja. You do not need to run `install-supernova.py` or any Python script in `install-files/`. Python is still needed by AdaptiveCpp's compiler driver and for Python bindings. The existing `core/CMakeLists.txt` may automatically include its optional launcher compatibility helper; keep the repository files in place.
+[Home](../readme.md) · [Core build guide](../core/readme.md) · [Installer reference](../install-files/readme.md)
 
-Start with the native CPU build. If you want SYCL CPU/GPU execution, follow the AdaptiveCpp section for your OS, then build SuperNova against that installation. Python bindings are optional.
+Use this guide if you want to configure LLVM, AdaptiveCpp and their CMake integration directly rather than use the Python installer. It preserves the advanced, platform-specific toolchain examples. CMake 3.24+ is recommended (older LLVM releases may work best with CMake 3.31). Run commands from the repository root and use an x64 Developer PowerShell on Windows. The numbering below retains the original manual section references for existing links.
 
 ## 1. Prepare your machine
 
-| Platform | Required tools |
-| --- | --- |
-| Windows x64 | Git, CMake, Ninja, Visual Studio / Build Tools with Desktop development with C++, MSVC x64 and Windows SDK. Use an x64 Developer PowerShell. |
-| Linux / WSL | Git, CMake, Ninja, recent GCC or Clang with C++20 standard library, development tools. |
-| macOS | Git, CMake, Ninja, Xcode Command Line Tools (Apple Clang). |
-| AdaptiveCpp | In addition, Python 3, compatible LLVM/Clang, OpenMP and any development SDK required by the backend. Check the pinned revision's requirements. |
-| Python bindings | 64-bit CPython 3.11+, matching development headers/libraries and compatible pybind11. |
-
-Use CMake 3.24+ for these commands (the native core declares 3.14, but dependencies can need newer versions). CMake 3.31 is a useful starting point for older LLVM builds. Ninja can be installed through the OS, pip or Conda. It must be on PATH. See the [root README](../readme.md#1-install-the-prerequisites) for installation commands. The C++ standard library must support `std::atomic_ref` and atomic wait/notify; on Linux, wide atomic operations may require `libatomic`.
-
-```bash
-git clone --recurse-submodules https://github.com/raf212/SuperNova.git
-cd SuperNova
-git submodule update --init --recursive
-cmake --version
-ninja --version
-```
-
-The CLI uses `external/UseCase`; building the core library or Python bindings alone does not require those CLI test headers. A source-only ZIP is not a replacement for the Git checkout. Run every command from the repository root unless stated otherwise.
-
-**Shell syntax:** PowerShell continues lines with a backtick; Bash/Zsh use `\`. Do not leave spaces after those characters. Quotes around paths with spaces are required. When a command fails, stop and fix it before moving on.
+Follow [common prerequisites](../readme.md#1-install-the-prerequisites) and [AdaptiveCpp prerequisites](../core/readme.md#adaptivecpp-prerequisites). Initialize missing Git submodules recursively. Python is still needed by AdaptiveCpp's compiler driver; a source-only ZIP may omit dependencies.
 
 ## 2. Native CPU build (all three OSes)
 
-In Windows use the x64 developer shell, then activate the intended Python environment if needed. In Linux or macOS use your normal terminal.
-
-```text
-cmake -S core -B manual-native -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERNOVA_ENABLE_ADAPTIVECPP=OFF -DSUPERNOVA_BUILD_CLI=ON -DSUPERNOVA_BUILD_PYTHON=OFF
-cmake --build manual-native --target SuperNova --parallel 4
-```
-
-| Argument | Meaning |
-| --- | --- |
-| `-S core` | CMake source directory containing `CMakeLists.txt`. |
-| `-B manual-native` | Build folder, separate from source. |
-| `-G Ninja` | Generate build instructions for Ninja. |
-| `-D...=...` | Set a CMake option or path. |
-| `--target SuperNova` | Build the CLI and its required library. |
-| `--parallel 4` | Allow up to four build jobs. |
-
-Run on Windows:
-
-```powershell
-& ".\manual-native\SuperNova.exe"
-```
-
-Run on Linux/WSL/macOS:
-
-```bash
-./manual-native/SuperNova
-```
-
-To build just the library, use another folder:
-
-```text
-cmake -S core -B manual-library -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERNOVA_ENABLE_ADAPTIVECPP=OFF -DSUPERNOVA_BUILD_CLI=OFF -DSUPERNOVA_BUILD_PYTHON=OFF
-cmake --build manual-library --target build_core --parallel 4
-```
-
-Optional native settings: `-DCMAKE_CXX_COMPILER=/path/to/compiler` on a new build, `-DSUPERNOVA_ENABLE_NUMA=OFF` to disable optional NUMA support, `-DSUPERNOVA_ENABLE_IPO=OFF` to disable interprocedural optimization, or `-DCMAKE_BUILD_TYPE=Debug` for debugging. Keep different compilers/configurations in different folders.
+See [direct native CMake commands](../core/readme.md#native-cpu-using-cmake-directly).
 
 ## 3. Choose an AdaptiveCpp toolchain (optional)
 
@@ -83,7 +28,7 @@ The version of AdaptiveCpp checked out in `external/AdaptiveCpp` determines the 
 | Apple Metal | Apple Silicon, supported macOS and metal-cpp | `WITH_METAL_BACKEND=ON`, `METAL_INCLUDE_DIR` |
 | Vulkan | Compatible Vulkan driver/SDK and SPIR-V tools | `WITH_VULKAN_BACKEND=ON` (experimental) |
 
-The supported paths are Windows CPU/CUDA and qualified HIP/OpenCL combinations, Linux CPU/CUDA/HIP/OpenCL/Level Zero and experimental Vulkan, and macOS CPU/experimental Metal. Availability is not a guarantee: check the actual revision, OS and hardware. You can skip building AdaptiveCpp if you already have a compatible installed package; proceed to section 7 with its real prefix and compiler.
+For the installer-supported platform/backend matrix and SDK prerequisites, see the [core guide](../core/readme.md#backend-matrix). You can skip building AdaptiveCpp if you already have a compatible installed package; proceed to section 7 with its real prefix and compiler.
 
 SDKs: [CUDA](https://developer.nvidia.com/cuda-downloads), [ROCm](https://rocm.docs.amd.com/), [Intel GPU runtime](https://github.com/intel/compute-runtime), [Level Zero](https://github.com/oneapi-src/level-zero), [metal-cpp](https://developer.apple.com/metal/cpp/). On WSL, follow [NVIDIA's WSL guide](https://docs.nvidia.com/cuda/wsl-user-guide/): install the Linux Toolkit in WSL, not a Linux display driver. The Windows host provides GPU driver support. Windows and Linux binaries are not interchangeable.
 
@@ -249,7 +194,7 @@ If `cmake --install <build> --config Release` is sufficient to restore installed
 
 ## 6. macOS: CPU and optional Metal
 
-For native CPU, section 2 is enough. For AdaptiveCpp, install Xcode Command Line Tools, compatible LLVM/Clang and OpenMP, plus Boost if required by the revision. For example, with Homebrew and an available matching LLVM formula:
+For native CPU, see the [direct CMake guide](../core/readme.md#native-cpu-using-cmake-directly). For AdaptiveCpp, install Xcode Command Line Tools, compatible LLVM/Clang and OpenMP, plus Boost if required by the revision. For example, with Homebrew and an available matching LLVM formula:
 
 ```bash
 brew install llvm@20 libomp boost
@@ -392,100 +337,12 @@ Compile/run with the selected AdaptiveCpp driver from section 5 or 7:
 
 The printed value should be 42 on the intended device. This buffer-based smoke test is not a complete USM or coherent atomics test. Check `acpp-info -l` with no visibility mask first. To isolate OpenMP use `$env:ACPP_VISIBILITY_MASK = "omp"` in PowerShell or `ACPP_VISIBILITY_MASK=omp ./manual-sycl-unix/SuperNova` in Bash; to expose CUDA use `omp;cuda` (quote the semicolon). The runtime may still expose a CPU; a visibility mask is not a guarantee that the application selects a GPU. Remove the variable when done (`Remove-Item Env:ACPP_VISIBILITY_MASK -ErrorAction SilentlyContinue` or `unset ACPP_VISIBILITY_MASK`).
 
-## 8. Build Python bindings manually
+## 8. Other manual build workflows
 
-Activate your intended 64-bit CPython. On Linux install matching `python3-dev` or the version-specific package if needed. Conda typically supplies its own headers. Install a pybind11 version compatible with your CPython.
+- [Build Python bindings directly](../core/bindings/readme.md#direct-cmake-build).
+- [Build and run C++ tests directly](../core/tests/readme.md#direct-cmake-build).
+- [Core CMake options and targets](../core/readme.md#cmake-targets-and-configuration).
+- [Generate the editor database](../.vscode/readme.md).
+- [Device and runtime troubleshooting](../core/readme.md#verify-and-troubleshoot-adaptivecpp).
 
-```text
-python -m pip install pybind11
-```
-
-Windows PowerShell:
-
-```powershell
-$py = python -c "import sys; print(sys.executable)"
-$pybind = python -m pybind11 --cmakedir
-$out = "$PWD\manual-bindings\python\Release"
-cmake -S core -B manual-bindings -G Ninja -DCMAKE_BUILD_TYPE=Release `
-    -DSUPERNOVA_BUILD_CLI=OFF -DSUPERNOVA_BUILD_PYTHON=ON `
-    -DSUPERNOVA_ENABLE_ADAPTIVECPP=OFF "-DPython_EXECUTABLE=$py" `
-    "-Dpybind11_DIR=$pybind" "-DSUPERNOVA_PYTHON_OUTPUT_DIR=$out"
-cmake --build manual-bindings --target SuperNovaBind --parallel 4
-```
-
-Linux/macOS (use `python3` if needed):
-
-```bash
-PY="$(python3 -c 'import sys; print(sys.executable)')"
-PYBIND="$(python3 -m pybind11 --cmakedir)"
-OUT="$PWD/manual-bindings/python/Release"
-cmake -S core -B manual-bindings -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DSUPERNOVA_BUILD_CLI=OFF -DSUPERNOVA_BUILD_PYTHON=ON \
-    -DSUPERNOVA_ENABLE_ADAPTIVECPP=OFF -DPython_EXECUTABLE="$PY" \
-    -Dpybind11_DIR="$PYBIND" -DSUPERNOVA_PYTHON_OUTPUT_DIR="$OUT"
-cmake --build manual-bindings --target SuperNovaBind --parallel 4
-```
-
-The output is a `.pyd` on Windows or an ABI-tagged `.so` on Unix. For AdaptiveCpp bindings, use a separate build/output folder and replace `SUPERNOVA_ENABLE_ADAPTIVECPP=OFF` with the compiler, package, target and IPO options from section 7. For CLI + bindings set `SUPERNOVA_BUILD_CLI=ON` and build both targets (`--target SuperNova SuperNovaBind`).
-
-Test native bindings directly from their output folder using the same Python:
-
-```text
-python -I -c "import sys; sys.path.insert(0, 'manual-bindings/python/Release'); import SuperNovaBind; print(SuperNovaBind.__file__)"
-```
-
-For Windows SYCL bindings, Python's DLL search differs from ordinary executables. Before importing, retain handles from `os.add_dll_directory()` for the selected AdaptiveCpp `bin`, `bin/hipSYCL` and any required vendor runtime directories. Keep the complete AdaptiveCpp installation visible and do not deploy DLLs alone. Example from the activated Windows environment (adapt the paths and omit CUDA if unused):
-
-```powershell
-$env:SN_ACPP_BIN = "$acpp\bin"
-$env:SN_CUDA_BIN = "$cuda\bin"
-python -I -c "import os,sys; handles=[os.add_dll_directory(p) for p in (os.environ['SN_ACPP_BIN'],os.path.join(os.environ['SN_ACPP_BIN'],'hipSYCL'),os.environ['SN_CUDA_BIN']) if os.path.isdir(p)]; sys.path.insert(0,'manual-bindings/python/Release'); import SuperNovaBind; print(SuperNovaBind.__file__)"
-```
-
-To stage the extension without writing into Python's environment:
-
-```text
-cmake --install manual-bindings --config Release --component SuperNovaPython --prefix manual-stage
-```
-
-To install the **native CPU** extension into your active environment, find its `platlib` location with `python -c "import sysconfig; print(sysconfig.get_path('platlib'))"`, check that it is your intended environment and that it does not contain an unrelated existing module, then run `cmake --install manual-bindings --config Release --component SuperNovaPython --prefix "<printed platlib path>"`. Verify `python -I -c "import SuperNovaBind; print(SuperNovaBind.__file__)"`. For a SYCL extension, staging/installing only the module is not a complete runtime deployment. Keep the matching loader environment (including DLL directory handles on Windows) or use upstream deployment for the full dependencies. Do not blindly overwrite shared DLLs or other environments.
-
-Optional Python-side integration: `python -m pip install -e "./integrations[dev]"`. It installs Python dependencies, not the native extension. A redistributable native wheel is future work.
-
-## 9. CMake cache, build options and editor support
-
-| CMake variable / target | Purpose |
-| --- | --- |
-| `SUPERNOVA_ENABLE_ADAPTIVECPP` | Toggle native vs SYCL build. |
-| `SUPERNOVA_BUILD_CLI`, `SUPERNOVA_BUILD_PYTHON` | Select executable and/or extension. |
-| `SUPERNOVA_ENABLE_IPO` | Enable supported Release link-time optimization (disable for AdaptiveCpp). |
-| `SUPERNOVA_ENABLE_NUMA` | Use libnuma if available. |
-| `SUPERNOVA_NATIVE_CPU`, `SUPERNOVA_MSVC_AVX2` | Optional CPU tuning; only enable on appropriate hardware. |
-| `SUPERNOVA_FAST_FP` | Relax FP semantics (off by default). |
-| `SUPERNOVA_WARNINGS_AS_ERRORS` | Treat warnings as errors (off by default). |
-| `PYBIND11_DIR`, `SUPERNOVA_FETCH_PYBIND11` | Local pybind11 source or opt-in fetch of pinned v3.0.1. |
-| `CMAKE_PREFIX_PATH` | Additional installed CMake dependency prefixes. |
-| `SuperNova`, `build_core`, `SuperNovaBind` | Build targets. Bindings target exists only when enabled. |
-
-Use `cmake -LAH -N <build-folder>` to inspect cached options. For a compiler change use a new build directory. CMake 3.24+ supports `cmake --fresh -S core -B <build-folder> ...` with the full configure options; this resets CMake state rather than rebuilding the entire LLVM toolchain. Keep expensive dependency trees separate. Run `cmake --build <build-folder> --parallel 4` to resume incremental builds. `compile_commands.json` is generated by the core project with Ninja; configure clangd/IntelliSense to use it directly. This does not synthesize separate `.tpp` editor entries, but no installer script is needed.
-
-## 10. Troubleshooting
-
-| Problem | What to check |
-| --- | --- |
-| MSVC, link.exe or mt.exe missing | Install the C++ workload and Windows SDK; open an x64 developer shell. |
-| CMake or Ninja not found | Install one version using the OS, pip or Conda and verify PATH. |
-| LLVM/Clang mismatch | Check `llvm-config --version`, `--cmakedir`, `clang++ --version`; use the same release and C++ runtime. |
-| `GLIBCXX_3.4.32` missing | Use `ldd` on the compiler plugin and rebuild for this distro or update the compatible system runtime. Do not replace system libraries manually. |
-| CUDA visible to nvidia-smi but not to AdaptiveCpp | Check `nvcc --version`, `libdevice`, NVPTX target, CUDA plugin and driver. WSL needs the Linux Toolkit. |
-| Windows error 126 | A plugin or transitive DLL is missing. Use `dumpbin /DEPENDENTS` or `llvm-readobj --coff-imports`; check PATH and actual loaded runtime. |
-| `libkernel-sscp-ptx-full.bc` missing | Keep the full installed prefix, not just copied DLLs. For relocation use upstream deployment with JIT bitcode/tools and vendor resources. |
-| GPU listed but test fails | Remove stale device mask, check `ACPP_DEBUG_LEVEL=3` (PowerShell `$env:ACPP_DEBUG_LEVEL="3"`), inspect actual kernel failure and device USM capabilities. |
-| Atomic configure check fails | Update the C++20 compiler and standard library; verify `libatomic` on Linux if required. |
-| Python import failure | Match interpreter ABI, headers and module; check dependencies with `dumpbin`, `ldd` or `otool -L`. |
-| Missing UseCase headers | Initialize submodules recursively, or build only `build_core`/bindings. |
-| CMake cannot find installed package | Point `AdaptiveCpp_DIR`/`pybind11_DIR` at the actual config directory; check `CMAKE_PREFIX_PATH`. |
-
-No oneMath or Boost.Test targets are integrated in this SuperNova snapshot. Install these only if needed by a dependency or for future development. Refer to [oneMath's AdaptiveCpp build instructions](https://uxlfoundation.github.io/oneMath/building_the_project_with_adaptivecpp.html) and the exact revision's platform support before introducing new numerical targets.
-
-The manual commands are examples for supported toolchains, not a guarantee that every OS release or accelerator configuration will compile. Native CPU is the simplest baseline; confirm device enumeration, a real kernel, and the SuperNova tests before relying on a GPU configuration.
+The manual commands are examples, not a guarantee of compatibility for every LLVM, AdaptiveCpp and SDK combination. Verify the actual installed device and kernel before relying on it.
