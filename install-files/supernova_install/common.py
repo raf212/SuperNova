@@ -26,7 +26,7 @@ def root_path(path: str | Path, root: Path = ROOT) -> Path:
 
 
 def build_path(path: str | Path | None, host: str = HOST, root: Path = ROOT) -> Path:
-    return root_path(path or f"build-acpp-{host}", root)
+    return root_path(path or f"build-supernova-{host}", root)
 
 
 def run(command, *, env=None, capture=False, hint="", timeout=None, encoding=None, cwd=None):

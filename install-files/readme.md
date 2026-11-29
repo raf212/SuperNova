@@ -14,8 +14,8 @@ This builds SuperNova for native CPU execution, without AdaptiveCpp. The CLI nee
 
 | Platform | Default build folder | Run the CLI |
 | --- | --- | --- |
-| Windows PowerShell | `build-acpp-windows` | `& ".\build-acpp-windows\SuperNova.exe"` |
-| Linux / WSL | `build-acpp-linux` | `./build-acpp-linux/SuperNova` |
+| Windows PowerShell | `build-supernova-windows` | `& ".\build-supernova-windows\SuperNova.exe"` |
+| Linux / WSL | `build-supernova-linux` | `./build-supernova-linux/SuperNova` |
 | macOS | `build-acpp-macos` | `./build-acpp-macos/SuperNova` |
 
 The default folder name is the same for native and AdaptiveCpp builds. Add a different folder name at the end to keep builds for different compilers, devices, operating systems or Python environments separate.
@@ -162,7 +162,7 @@ python install-supernova.py `
     --llvm-version 20 `
     --cuda-root "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3" `
     --acpp-cmake-arg "CMAKE_MT:FILEPATH=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\mt.exe" `
-    "build-acpp-windows" `
+    "build-supernova-windows" `
     2>&1 | Tee-Object -FilePath ".\supernova-build.log"
 ```
 
@@ -173,17 +173,17 @@ Use the actual SDK and manifest tool paths. The backticks continue PowerShell li
 For an existing working toolchain in the default Windows folder, the short forms are:
 
 ```powershell
-python install-supernova.py --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-acpp-windows"
-python install-supernova.py --fresh --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-acpp-windows"
-python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-acpp-windows"
+python install-supernova.py --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-supernova-windows"
+python install-supernova.py --fresh --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-supernova-windows"
+python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-supernova-windows"
 ```
 
 Use one command at a time. The first builds incrementally; the second resets the CMake configuration; the third checks dependencies and compiles only the small device probe if needed. `-acpp` is not a valid flag. If several AdaptiveCpp installations exist, use the explicit selection below.
 
 ```powershell
-$acpp = "$PWD\build-acpp-windows\_deps\adaptivecpp-install"
+$acpp = "$PWD\build-supernova-windows\_deps\adaptivecpp-install"
 $cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3"
-python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --llvm-version 20 --acpp-prefix "$acpp" --cuda-root "$cuda" build-acpp-windows
+python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --llvm-version 20 --acpp-prefix "$acpp" --cuda-root "$cuda" build-supernova-windows
 ```
 
 Look for `SYCL cpu kernel passed` and `SYCL gpu kernel passed`. Remove `--check` to build. If using a new project folder, keep the original `$acpp` path. Add `--fresh` only if a CMake cache mismatch requires it. Do not use `--rebuild-acpp` for this task.
@@ -303,3 +303,178 @@ For future oneMath or Boost.Test support, put native dependency/version requirem
 For future native wheels, a CMake-driving backend such as scikit-build-core can stage the `SuperNovaPython` component. Today `cmake --install x --config Release --component SuperNovaPython --prefix staging` stages the extension, not a complete redistributable wheel. A wheel needs ABI checks, appropriate runtime bundling, license review and a clean-environment import test.
 
 When changing the installer, test native CLI, binding installation in a fresh environment, paths with spaces, missing tools, and actual AdaptiveCpp CPU/GPU execution. Use native Windows/macOS runners and a GPU-equipped test machine where applicable. Run `python -m unittest discover -s install-files/tests -v` if your checkout contains installer regression tests (the supplied source snapshot does not include that directory).
+
+## 10. Check available AdaptiveCpp devices and binaries after installation
+
+AdaptiveCpp provides `acpp-info`, a small executable that lists the runtime backends and devices available on your machine. You do not need to rebuild SuperNova to use it. Run the following commands from the repository root after activating your Python environment.
+
+The examples use the default build folders. If you used a custom folder such as `gpu-build-linux`, change the path accordingly. If you used `--acpp-prefix` or reused an older installation, use that actual AdaptiveCpp installation prefix instead. The installer prints the selected AdaptiveCpp package path during configuration. A native CPU-only build does not require AdaptiveCpp.
+
+### A. Windows (PowerShell)
+
+First, select the installed AdaptiveCpp toolchain:
+
+```powershell
+$acpp = "$PWD\build-supernova-windows\_deps\adaptivecpp-install"
+$env:Path = "$acpp\bin;$env:Path"
+```
+
+If your CUDA backend needs the SDK on PATH, also add the `bin` directory of the Toolkit used to build AdaptiveCpp. Replace the example version with your installed version:
+
+```powershell
+$cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3"
+$env:Path = "$cuda\bin;$env:Path"
+```
+
+List all available devices, then display their detailed capabilities:
+
+```powershell
+Remove-Item Env:ACPP_VISIBILITY_MASK -ErrorAction SilentlyContinue
+& "$acpp\bin\acpp-info.exe" -l
+& "$acpp\bin\acpp-info.exe"
+```
+
+List the installed binaries, runtime backend DLLs and LLVM compilation targets:
+
+```powershell
+Get-ChildItem "$acpp\bin" -File | Select-Object Name, Length
+Get-ChildItem "$acpp\bin\hipSYCL" -Filter "*rt-backend*.dll"
+& "$acpp\bin\llvm-config.exe" --targets-built
+& "$acpp\bin\clang++.exe" --version
+```
+
+The last two commands assume the installed package includes integrated LLVM. For more detailed backend-loading diagnostics:
+
+```powershell
+$env:ACPP_DEBUG_LEVEL = "4"
+& "$acpp\bin\acpp-info.exe" -l
+Remove-Item Env:ACPP_DEBUG_LEVEL -ErrorAction SilentlyContinue
+```
+
+### B. Linux / WSL (Bash)
+
+Select the installed AdaptiveCpp toolchain and make its runtime libraries available in the current terminal:
+
+```bash
+acpp="$PWD/build-supernova-linux/_deps/adaptivecpp-install"
+export PATH="$acpp/bin:$PATH"
+export LD_LIBRARY_PATH="$acpp/lib:$acpp/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+```
+
+If necessary, add the library directory of the matching vendor SDK to `LD_LIBRARY_PATH`. For CUDA this is commonly `/usr/local/cuda/lib64`. Never add the CUDA driver `stubs` directory to the runtime library path.
+
+List all available devices and their detailed capabilities:
+
+```bash
+unset ACPP_VISIBILITY_MASK
+"$acpp/bin/acpp-info" -l
+"$acpp/bin/acpp-info"
+```
+
+List installed binaries, backend libraries and compiler information:
+
+```bash
+ls -lh "$acpp/bin"
+find "$acpp" -name '*rt-backend*'
+"$acpp/bin/acpp" --acpp-version
+llvm-config-18 --version
+llvm-config-18 --targets-built
+```
+
+LLVM 18 is an example. Use the LLVM version selected when building AdaptiveCpp. Linux normally uses system LLVM, so `llvm-config` may not be present inside the AdaptiveCpp installation prefix.
+
+For detailed backend-loading diagnostics:
+
+```bash
+ACPP_DEBUG_LEVEL=4 "$acpp/bin/acpp-info" -l
+```
+
+### C. Check a specific backend
+
+A visibility mask restricts which backends AdaptiveCpp exposes to the application. This is useful when several backends are installed or when diagnosing GPU discovery.
+
+| Backend | Visibility mask |
+| --- | --- |
+| OpenMP (CPU) | `omp` |
+| CUDA (NVIDIA GPU) | `cuda` |
+| HIP (AMD GPU) | `hip` |
+| OpenCL | `ocl` |
+| Level Zero | `ze` |
+| Vulkan | `vk` |
+| Metal | `metal` |
+
+These names depend on the installed AdaptiveCpp revision and backend support. The host backend may remain visible when an accelerator backend is selected. Setting a mask does not install or enable a missing backend.
+
+Windows example (CUDA):
+
+```powershell
+$env:ACPP_VISIBILITY_MASK = "cuda"
+& "$acpp\bin\acpp-info.exe" -l
+Remove-Item Env:ACPP_VISIBILITY_MASK -ErrorAction SilentlyContinue
+```
+
+Linux / WSL example (CUDA):
+
+```bash
+ACPP_VISIBILITY_MASK=cuda "$acpp/bin/acpp-info" -l
+```
+
+Replace `cuda` with `omp` to isolate CPU execution. The Bash example sets the mask for that command only.
+
+### D. Understand the results
+
+A working CPU + CUDA installation should list both an AdaptiveCpp OpenMP host device and an NVIDIA GPU. For example, an RTX 3080 system may show:
+
+```text
+=================Backend information===================
+Loaded backend 0: OpenMP
+  Found device: AdaptiveCpp OpenMP host device
+Loaded backend 1: CUDA
+  Found device: NVIDIA GeForce RTX 3080
+```
+
+This is an illustrative listing; backend numbering, device names and output format can vary.
+
+| What you see | What it means |
+| --- | --- |
+| Only OpenMP | Only the host backend is visible. Check installed GPU plugins, visibility masks and runtime dependencies. |
+| CUDA plugin missing | AdaptiveCpp was not installed with that runtime backend, or its installation is incomplete. |
+| CUDA plugin exists but no NVIDIA GPU appears | Check plugin loading, driver, runtime libraries and visibility settings. |
+| `NVPTX` in LLVM targets | LLVM can generate NVIDIA device code; this alone does not prove that the CUDA runtime backend is installed. |
+| GPU appears in `acpp-info` | AdaptiveCpp can discover the device, but actual kernel execution still needs to be tested. |
+
+For NVIDIA devices, `nvidia-smi` checks driver-level GPU detection and `nvcc --version` checks the CUDA Toolkit compiler. The CUDA version shown by `nvidia-smi` is not the installed Toolkit version.
+
+### E. Verify actual SuperNova CPU and GPU execution
+
+After checking device discovery, use the installer to require a working CPU and CUDA kernel. These examples explicitly reuse the AdaptiveCpp prefix selected above; they do not rebuild AdaptiveCpp.
+
+Windows:
+
+```powershell
+python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --acpp-prefix "$acpp" build-supernova-windows
+& ".\build-supernova-windows\SuperNova.exe" --gpu-banks
+& ".\build-supernova-windows\SuperNova.exe"
+```
+
+Linux / WSL:
+
+```bash
+python3 install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --acpp-prefix "$acpp" build-supernova-linux
+./build-supernova-linux/SuperNova --gpu-banks
+./build-supernova-linux/SuperNova
+```
+
+Use the actual project build folder and add `--cuda-root` with the matching SDK path if needed. For a different GPU backend, replace `cuda` with the appropriate installer backend name. For CPU-only verification, omit `--gpu_acpp --backend cuda` and the `--gpu-banks` command.
+
+`--check` does not build or update the SuperNova executable. If the executable is missing or outdated, first run the corresponding installer command without `--check`.
+
+| Check | What a successful result establishes |
+| --- | --- |
+| Backend plugin listing | Runtime backend files are installed. |
+| `acpp-info -l` | AdaptiveCpp loads the backend and discovers devices. |
+| Installer `--check` | The requested SYCL CPU/GPU probe compiles and executes. |
+| `SuperNova --gpu-banks` | The dedicated SuperNova device-USM and descriptor-bank test passes (exit 0). Exit 77 means skipped. |
+| `SuperNova` | The full DenseMutation test suite passes for the selected execution paths. Check the printed `Backend: GPU` or `Backend: CPU` messages to see which path actually ran. |
+
+A detected GPU is not the same as a verified GPU execution path. Run the applicable checks before reporting a backend as working.

@@ -5,7 +5,7 @@
     python install-files/build-IntelliSenseCompDB.py "x"
 
 Paths are relative to the repository root. The default directory is
-build-acpp-windows, build-acpp-linux or build-acpp-macos.
+build-supernova-windows, build-supernova-linux or build-acpp-macos.
 """
 
 from __future__ import annotations
@@ -326,7 +326,7 @@ def main() -> int:
     build = build_path(opts.directory, platform, root)
     original = build / "compile_commands.json"
     if build == build_path(None, platform, root):
-        editor_name = f"build-acpp-{platform}"
+        editor_name = f"build-supernova-{platform}"
     else:
         digest = hashlib.sha256(str(build).encode("utf-8")).hexdigest()[:10]
         editor_name = f"{platform}-{build.name}-{digest}"

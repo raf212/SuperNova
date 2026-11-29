@@ -97,8 +97,8 @@ This builds the native CPU executable, without AdaptiveCpp. On Linux/macOS, `pyt
 
 | OS | Run SuperNova in your terminal |
 | --- | --- |
-| Windows PowerShell | `& ".\build-acpp-windows\SuperNova.exe"` |
-| Linux / WSL | `./build-acpp-linux/SuperNova` |
+| Windows PowerShell | `& ".\build-supernova-windows\SuperNova.exe"` |
+| Linux / WSL | `./build-supernova-linux/SuperNova` |
 | macOS | `./build-acpp-macos/SuperNova` |
 
 The folder name `build-acpp-*` is only a default name; it does not mean AdaptiveCpp was enabled. Add a folder name at the end of a command, e.g. `native-build`, to keep different builds separate.
@@ -107,14 +107,14 @@ The folder name `build-acpp-*` is only a default name; it does not mean Adaptive
 
 | Example (add after `python install-supernova.py`) | What it does |
 | --- | --- |
-| `--just_supernova native-build` | Native CPU CLI. Best first build. |
-| `--auto_any auto-build` | Try installed AdaptiveCpp; fall back to native CPU if needed. Same as no options. |
-| `--cpu_acpp cpu-build` | Require a working AdaptiveCpp CPU kernel. |
-| `--gpu_acpp --backend cuda gpu-build` | Require a working NVIDIA GPU kernel. |
-| `--cpu_acpp --gpu_acpp --backend cuda sycl-build` | Require both OpenMP CPU and CUDA GPU. |
-| `--python_bindings bindings-build` | Build/install the native Python module (CPU by default). |
-| `--auto_all full-build` | Require CPU + GPU AdaptiveCpp, CLI and Python bindings. |
-| `--core-only library-build` | Build just the C++ library. |
+| `--just_supernova directory-path` | Native CPU CLI. Best first build. |
+| `--auto_any directory-path` | Try installed AdaptiveCpp; fall back to native CPU if needed. Same as no options. |
+| `--cpu_acpp directory-path` | Require a working AdaptiveCpp CPU kernel. |
+| `--gpu_acpp --backend cuda directory-path` | Require a working NVIDIA GPU kernel. |
+| `--cpu_acpp --gpu_acpp --backend cuda directory-path` | Require both OpenMP CPU and CUDA GPU. |
+| `--python_bindings directory-path` | Build/install the native Python module (CPU by default). |
+| `--auto_all directory-path` | Require CPU + GPU AdaptiveCpp, CLI and Python bindings. |
+| `--core-only directory-path` | Build just the C++ library. |
 
 `--check` tests an existing toolchain and configures the project without building the main targets. `--rebuild-acpp` builds AdaptiveCpp from source; on Windows this includes the integrated LLVM toolchain. Do not combine those two options. Explicit device modes may build AdaptiveCpp if no installed package is found. To force a different backend in an existing CPU-only installation, rebuild it or select another installation.
 
@@ -160,7 +160,7 @@ python install-supernova.py `
     --llvm-version 20 `
     --cuda-root "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3" `
     --acpp-cmake-arg "CMAKE_MT:FILEPATH=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\mt.exe" `
-    "build-acpp-windows"
+    "build-supernova-windows"
 ```
 
 ### Linux / WSL: first OpenMP + CUDA source build
@@ -190,9 +190,9 @@ PowerShell uses a backtick for line continuation; Bash/Zsh use a backslash. Do n
 For a normal incremental rebuild, a cache reset, or a configuration check, use one of these commands (Windows example; change the folder for Linux/macOS and use `python3` if needed):
 
 ```powershell
-python install-supernova.py --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-acpp-windows"
-python install-supernova.py --fresh --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-acpp-windows"
-python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-acpp-windows"
+python install-supernova.py --cpu_acpp --gpu_acpp --backend cuda --jobs 8 "build-supernova-windows"
+python install-supernova.py --fresh --cpu_acpp --gpu_acpp --backend cuda --jobs 8 "build-supernova-windows"
+python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --jobs 8 "build-supernova-windows"
 ```
 
 The first reuses the build, the second resets CMake's cache, and the third only checks and configures (it can compile a small device test). `-acpp` is not a supported flag. Use `--cpu_acpp` and/or `--gpu_acpp` instead.
@@ -201,12 +201,12 @@ The first reuses the build, the second resets CMake's cache, and the third only 
 After the first successful source build, omit `--rebuild-acpp`. For example, in Windows PowerShell:
 
 ```powershell
-python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --llvm-version 20 --acpp-prefix ".\build-acpp-windows\_deps\adaptivecpp-install" --cuda-root "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3" build-acpp-windows
+python install-supernova.py --check "directory-path"
 ```
 
 Remove `--check` to build the main targets. Keep `_deps` intact: it contains the installed compiler. If CMake reports a different compiler, use a separate project build directory or `--fresh` (cache reset, not a dependency rebuild). See the [installer reference](install-files/readme.md) for AMD, Intel, CPU and more examples.
 
-Run `& ".\build-acpp-windows\SuperNova.exe" --gpu-banks` (Windows) or `./gpu-build-linux/SuperNova --gpu-banks` (Linux, adjust the path). A passing installer kernel is a smoke test, not proof of every GPU feature; a skipped GPU-bank test is not a pass.
+Run `& ".\build-supernova-windows\SuperNova.exe" --gpu-banks` (Windows) or `./gpu-build-linux/SuperNova --gpu-banks` (Linux, adjust the path). A passing installer kernel is a smoke test, not proof of every GPU feature; a skipped GPU-bank test is not a pass.
 
 ## 6. Python integration (optional)
 
