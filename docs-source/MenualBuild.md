@@ -452,6 +452,18 @@ To install the **native CPU** extension into your active environment, find its `
 
 Optional Python-side integration: `python -m pip install -e "./integrations[dev]"`. It installs Python dependencies, not the native extension. A redistributable native wheel is future work.
 
+## Build and run C++ correctness tests directly
+
+If you normally use the Python installer, run `python install-supernova.py --run-tests test-build`. For a CMake-only build, run the following from the root:
+
+```text
+cmake -S core -B manual-tests -G Ninja -DSUPERNOVA_BUILD_CLI=OFF -DSUPERNOVA_BUILD_TESTS=ON
+cmake --build manual-tests --target SuperNovaTests --parallel 4
+ctest --test-dir manual-tests -C Release --output-on-failure --no-tests=error
+```
+
+To run the Dense suites only, append `-R "^Dense"` to the CTest command. Add `-DSUPERNOVA_FETCH_BOOST=OFF` to the CMake configure command for offline use. The Boost 1.88.0 headers must already be in `external/boost/boost_1_88_0`. See the [installer test guide](../install-files/readme.md#k-run-c-correctness-tests) for setup and suite names.
+
 ## 9. CMake cache, build options and editor support
 
 | CMake variable / target | Purpose |
@@ -486,6 +498,6 @@ Use `cmake -LAH -N <build-folder>` to inspect cached options. For a compiler cha
 | Missing UseCase headers | Initialize submodules recursively, or build only `build_core`/bindings. |
 | CMake cannot find installed package | Point `AdaptiveCpp_DIR`/`pybind11_DIR` at the actual config directory; check `CMAKE_PREFIX_PATH`. |
 
-No oneMath or Boost.Test targets are integrated in this SuperNova snapshot. Install these only if needed by a dependency or for future development. Refer to [oneMath's AdaptiveCpp build instructions](https://uxlfoundation.github.io/oneMath/building_the_project_with_adaptivecpp.html) and the exact revision's platform support before introducing new numerical targets.
+Refer to [oneMath's AdaptiveCpp build instructions](https://uxlfoundation.github.io/oneMath/building_the_project_with_adaptivecpp.html) and the exact revision's platform support before integrating new numerical targets.
 
 The manual commands are examples for supported toolchains, not a guarantee that every OS release or accelerator configuration will compile. Native CPU is the simplest baseline; confirm device enumeration, a real kernel, and the SuperNova tests before relying on a GPU configuration.

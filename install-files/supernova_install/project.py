@@ -12,7 +12,7 @@ from pathlib import Path
 from .adaptivecpp import ACPP_HINT, init_submodules
 from .bindings import MODULE, install_binding, validate_cache, verify_import
 from .common import (HOST, ROOT, InstallError, compile_targets, configure, definition, extra_definitions,
-                     read_cache, root_path, run)
+                     read_cache, root_path, run, tool)
 from .windows_runtime import install_runtime
 
 BUILD_HINT = ("Read the first compiler/linker diagnostic above. For C++ issues check "
@@ -90,11 +90,15 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
     env = acpp.env if acpp else tools.env
     if cli:
         ensure_usecase(args, env)
+    if args.run_tests:
+        ctest = tool("ctest", env, "Install CTest with CMake and add it to PATH.")
     binding_output = directory / "python" / args.config
     options = {
         "SUPERNOVA_ENABLE_ADAPTIVECPP": bool(acpp),
         "SUPERNOVA_BUILD_CLI": cli,
         "SUPERNOVA_BUILD_PYTHON": bindings,
+        "SUPERNOVA_BUILD_TESTS": args.build_tests,
+        "SUPERNOVA_FETCH_BOOST": not args.no_fetch_boost,
         "SUPERNOVA_FETCH_PYBIND11": bindings and args.fetch_pybind11,
         "CMAKE_EXPORT_COMPILE_COMMANDS": True,
         "SUPERNOVA_REQUIRED_PACKAGES": ";".join(args.require_package),
@@ -117,7 +121,6 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
         "CMAKE_TOOLCHAIN_FILE", "Python_EXECUTABLE", "Python_INCLUDE_DIR", "Python_LIBRARY",
         "SUPERNOVA_PYTHON_OUTPUT_DIR",
     })
-    # Standard CMake override syntax also supports tests, IPO and NUMA.
     cmake_args = [definition(key, value) for key, value in options.items()]
     if acpp:
         cmake_args += acpp.definitions()
@@ -131,14 +134,16 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
         print("Configuration checks passed. SuperNova targets were not built.", flush=True)
         return
     targets = (["SuperNova"] if cli else []) + ([MODULE] if bindings else [])
+    if args.build_tests:
+        targets.append("SuperNovaTests")
     compile_targets(tools.cmake, directory, args.config, args.jobs, targets or ["build_core"], env, BUILD_HINT)
     cache = read_cache(directory)
+    if HOST == "windows" and (cli or args.build_tests):
+        install_runtime(cache, directory, cuda=acpp.cuda_root if acpp else None)
     if cli:
         executable = cli_entry(directory)
         if not executable.is_file():
             raise InstallError(f"Build reported success but {executable} is missing.")
-        if HOST == "windows":
-            install_runtime(cache, directory, cuda=acpp.cuda_root if acpp else None)
         print(f"SuperNova CLI: {executable}", flush=True)
     if bindings:
         validate_cache(cache, True)
@@ -155,6 +160,13 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
         else:
             install_binding(directory, config=args.config, module=module, env=env,
                             cuda=acpp.cuda_root if acpp else None)
+    if args.run_tests:
+        command = [ctest, "--test-dir", directory, "-C", args.config,
+                   "--output-on-failure", "--no-tests=error", "-L", "^supernova-unit$"]
+        if args.test_prefix is not None:
+            command += ["-R", f"^{args.test_prefix}"]
+        run(command, env=env, hint="List registered suites with ctest --test-dir BUILD_DIRECTORY -N.")
+
     if not args.no_intellisense:
         editor = ROOT / "install-files" / "IntelliSenseCompDB.py"
         command = [sys.executable, editor, directory]

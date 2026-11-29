@@ -16,7 +16,7 @@ This builds SuperNova for native CPU execution, without AdaptiveCpp. The CLI nee
 | --- | --- | --- |
 | Windows PowerShell | `build-supernova-windows` | `& ".\build-supernova-windows\SuperNova.exe"` |
 | Linux / WSL | `build-supernova-linux` | `./build-supernova-linux/SuperNova` |
-| macOS | `build-acpp-macos` | `./build-acpp-macos/SuperNova` |
+| macOS | `build-supernova-macos` | `./build-supernova-macos/SuperNova` |
 
 The default folder name is the same for native and AdaptiveCpp builds. Add a different folder name at the end to keep builds for different compilers, devices, operating systems or Python environments separate.
 
@@ -38,6 +38,7 @@ Every example in this table starts with `python install-supernova.py`.
 | `--custom_acpp="/opt/acpp" --llvm-version 20 --python_bindings sycl-build` | Existing AdaptiveCpp, required CPU check, CLI and bindings. |
 | `--install-bindings-only bindings-build` | Install the already-built module; no CMake build. |
 | `--core-only library-build` | C++ static library, no CLI or bindings. |
+| `--run-tests test-build` | Native CPU core and all C++ correctness suites. |
 
 `--auto_any` tries a local or installed package, checks its CPU and optionally GPU, and can continue with AdaptiveCpp CPU when the GPU check fails. If CPU fails, it falls back to native CPU. Explicit device requests are stricter: a required test must pass. When no package is found, an explicit AdaptiveCpp request can build from source unless `--check`, `--just_supernova` or an explicit existing prefix prevents that. An installed but unsuitable package is not automatically repaired; select a working package or use `--rebuild-acpp`.
 
@@ -59,6 +60,15 @@ Every example in this table starts with `python install-supernova.py`.
 | `--no-intellisense` | Skip editor database generation. |
 | `--no-submodules` | Do not automatically initialize Git submodules. |
 | `--help` | Print all supported arguments. |
+
+### C++ test options
+
+| Option | Meaning |
+| --- | --- |
+| `--build-tests` | Compile `SuperNovaTests`. |
+| `--run-tests` | Build and run all C++ correctness suites. |
+| `--test-prefix PREFIX` | Build and run suites whose names start with this case-sensitive prefix. |
+| `--no-fetch-boost` | Use local Boost headers and fail if they are missing. |
 
 ### AdaptiveCpp options
 
@@ -88,7 +98,7 @@ Every example in this table starts with `python install-supernova.py`.
 | Option | Meaning |
 | --- | --- |
 | `--python_bindings` | Build and install `SuperNovaBind` for the active CPython. |
-| `--with-cli` | Include CLI when building bindings. |
+| `--with-cli` | Include the CLI alongside bindings or tests. |
 | `--stage-bindings` | Build and import-check bindings without installing into site-packages. |
 | `--install-bindings-only` | Install an existing built extension without compiling. |
 | `--module PATH` | Select the extension file with `--install-bindings-only`. |
@@ -246,7 +256,39 @@ Add `--with-cli` for the executable; add explicit CPU/GPU modes and an existing 
 python install-supernova.py --just_supernova --core-only --check --require-package Boost=1.74 --prefix-path /actual/dependency/prefix dependency-check
 ```
 
-This checks discovery/version only. It does not add Boost.Test or oneMath to the core. The current snapshot has no integrated targets for either library.
+This checks whether CMake can find an installed Boost package of at least that version. The C++ test build below has its own repo-local Boost headers and needs no installed package.
+
+### K. Run C++ correctness tests
+
+Run any of these from the repository root in PowerShell, Bash or Zsh. Use `python3` where required.
+
+```bash
+python install-supernova.py --run-tests test-build
+python install-supernova.py --test-prefix Dense test-build
+python install-supernova.py --test-prefix FabricExecution --no-fetch-boost test-build
+```
+
+A test request defaults to native CPU and builds the test executable and core library. Add `--with-cli` if you also want the legacy UseCase executable, or `--python-bindings` if you also want the Python extension. You can request AdaptiveCpp with the usual device flags. These Boost suites exercise host-side correctness even in an AdaptiveCpp build. Use the CLI's `--gpu-banks` command for the dedicated GPU check.
+
+| Suite | What it checks |
+| --- | --- |
+| `DenseModelIR` | Stored model metadata, legacy decoding, binding ranges and graph references. |
+| `DensePass` | Write permissions and resident-region bounds. |
+| `FabricExecution` | Read leases, exclusive epochs and recovery from a poisoned gate. |
+
+A prefix matches suite names from the beginning, so `Dense` selects both Dense suites. A prefix that matches nothing fails the command. `--build-tests --check` checks configuration and headers without building the executable.
+
+Boost.Test is compiled into `SuperNovaTests` from headers. On the first test build, CMake downloads the [Boost 1.88.0 release archive](https://archives.boost.io/release/1.88.0/source/), verifies its SHA-256 and extracts the headers and license into `external/boost/boost_1_88_0`. All build directories in the checkout reuse that folder. For an offline setup, transfer and extract that release under `external/boost`. Confirm the path is `external/boost/boost_1_88_0/boost/test/included/unit_test.hpp`, then add `--no-fetch-boost`. The ordinary core, CLI and bindings builds skip this download.
+
+To list or rerun suites without rebuilding:
+
+```bash
+ctest --test-dir test-build -N
+ctest --test-dir test-build -C Release --output-on-failure --no-tests=error
+ctest --test-dir test-build -C Release --output-on-failure --no-tests=error -R "^Dense"
+```
+
+To run one Boost case, pass `--run_test=DenseModelIR/ReadsVersionOneMetadata` to `./test-build/SuperNovaTests` (PowerShell executable path `.\test-build\SuperNovaTests.exe`).
 
 ## 7. Verify and troubleshoot
 
@@ -298,7 +340,9 @@ The positional folder must match your build. The script reads CMake's `compile_c
 | `supernova_install/windows_runtime.py` | Deploy DLLs, plugins and JIT resources safely. |
 | `IntelliSenseCompDB.py` | Generate editor database. |
 
-For future oneMath or Boost.Test support, put native dependency/version requirements in `core/CMakeLists.txt`, enable them through feature options, and use versioned `find_package(... REQUIRED)` with imported targets. Use `--require-package` only to check installed dependencies. Follow [oneMath's AdaptiveCpp instructions](https://uxlfoundation.github.io/oneMath/building_the_project_with_adaptivecpp.html), qualify each BLAS backend and test it with the actual toolchain. For Boost.Test, register future tests in CTest; e.g. use `Boost::unit_test_framework` for the compiled library variant.
+For a new C++ case, add `BOOST_AUTO_TEST_CASE` to the matching source in `core/tests`. For a new suite, create `SuiteNameTests.cpp` and add `SuiteName` to the CTest suite list in `core/tests/CMakeLists.txt`. Include `<boost/test/unit_test.hpp>` in case files. `TestMain.cpp` includes the framework implementation once.
+
+For future oneMath integration, follow [oneMath's AdaptiveCpp instructions](https://uxlfoundation.github.io/oneMath/building_the_project_with_adaptivecpp.html) and verify each BLAS backend with the actual toolchain.
 
 For future native wheels, a CMake-driving backend such as scikit-build-core can stage the `SuperNovaPython` component. Today `cmake --install x --config Release --component SuperNovaPython --prefix staging` stages the extension, not a complete redistributable wheel. A wheel needs ABI checks, appropriate runtime bundling, license review and a clean-environment import test.
 
