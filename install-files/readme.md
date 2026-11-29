@@ -313,13 +313,69 @@ To list devices, run `acpp-info -l` from the chosen prefix with its vendor runti
 
 ## 8. IntelliSense and clangd
 
+The editor database is machine-local: it contains real compiler, SDK, include,
+source and working-directory paths. Do not copy it between Windows and WSL or
+between checkouts. The Python generator and workspace settings are portable.
+
+From the repository root, generate a native CPU + Boost.Test editor configuration
+without compiling SuperNova (CMake and a C++20 compiler are still required):
+
 ```bash
-python install-files/IntelliSenseCompDB.py
-python install-files/IntelliSenseCompDB.py "x"
-python install-files/IntelliSenseCompDB.py "x" --no-activate
+python IntelliSenseCompDB.py editor-build --configure
 ```
 
-The positional folder must match your build. The script reads CMake's `compile_commands.json` without modifying it, generates editor-only commands including `.tpp` files, and writes under `.vscode`. Normally it also refreshes `.vscode/compile_commands.json`. On Windows use `--clang PATH` if the matching Clang editor driver is not found. This is not required to compile or run SuperNova.
+This calls the normal installer in `--build-tests --check` mode, then creates
+the active `.vscode/compile_commands.json`. Boost headers are reused or downloaded
+by CMake; no Boost binaries are installed. A folder name is relative to the
+checkout, even when invoked from another working directory.
+
+For an AdaptiveCpp build, pass installer options after `--`:
+
+```bash
+python IntelliSenseCompDB.py editor-acpp --configure -- --cpu_acpp --gpu_acpp
+python IntelliSenseCompDB.py editor-cuda --configure -- --gpu_acpp --backend cuda
+```
+
+The requested device probes must pass. To reuse an existing installation,
+supply `--acpp-prefix PATH` after `--`. Add `--no-fetch-boost` after `--` for
+offline configuration with existing Boost headers. Use a new folder if the
+compiler changes. For an existing matching build, regenerate without configuring:
+
+```bash
+python IntelliSenseCompDB.py editor-build
+python IntelliSenseCompDB.py editor-build --no-activate
+```
+
+With no directory the tool uses `build-supernova-windows`,
+`build-supernova-linux`, or `build-supernova-macos`. The direct script
+`install-files/IntelliSenseCompDB.py` accepts the same arguments.
+The normal installer also refreshes the database after successful configuration,
+including `--check`, unless `--no-intellisense` is supplied.
+
+Each build has a separate editor snapshot under `.vscode/*-intellisense/`,
+including the generated `.tpp` preambles. Only the active database is used by
+the workspace settings. Switching configurations replaces it, unless
+`--no-activate` is supplied. The original CMake database is never changed.
+Test commands retain the real Boost include root, test header root and
+definitions from CMake. A production-only build intentionally has no test
+commands. The generator rejects foreign/stale CMake cache paths instead of
+guessing replacements.
+
+Open the repository root in VS Code on the same OS that configured the build.
+For WSL, open it using Remote - WSL (`code .` from WSL). The supplied settings
+select clangd and disable Microsoft's competing C++ language engine. Install
+clangd on that host, then run **clangd: Restart language server** after switching
+builds. If you prefer Microsoft's C/C++ extension, disable clangd for the
+workspace and change `C_Cpp.intelliSenseEngine` to `default`; its configuration
+points to the same active database. A separate Clang executable is optional
+for MSVC commands; `--clang PATH` can explicitly select one. Nonstandard
+compiler installations may need a local clangd `--query-driver` allowlist for
+the exact trusted compiler.
+
+Generated database files and template preambles should not be committed.
+`.vscode/.gitignore` ignores new generated files; if these files are already
+tracked, remove them from the Git index separately without deleting your
+local copies. Keep workspace settings tracked.
 
 ## 9. Updating the installer
 

@@ -1,5 +1,6 @@
 include(BoostTestHeaders.cmake)
 supernova_boost_test_headers(boost_headers)
+get_filename_component(boost_headers "${boost_headers}" ABSOLUTE)
 message(STATUS "SuperNova tests: Boost headers at ${boost_headers}")
 
 add_executable(SuperNovaTests TestMain.cpp)

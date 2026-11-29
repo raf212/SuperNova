@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generate clangd commands from an existing SuperNova CMake build.
+"""Generate a machine-local editor database from SuperNova CMake commands.
 
-    python install-files/build-IntelliSenseCompDB.py
-    python install-files/build-IntelliSenseCompDB.py "x"
+    python IntelliSenseCompDB.py "x" --configure
+    python IntelliSenseCompDB.py "x"
+    python IntelliSenseCompDB.py "x" --configure -- --cpu_acpp --gpu_acpp
 
 Paths are relative to the repository root. The default directory is
-build-supernova-windows, build-supernova-linux or build-acpp-macos.
+build-supernova-windows, build-supernova-linux or build-supernova-macos.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import re
 import shlex
 import shutil
 import sys
+import subprocess
 import tempfile
 from pathlib import Path, PureWindowsPath
 
@@ -134,10 +136,11 @@ def convert_entry(entry: dict, platform: str, clang: str | None) -> tuple[dict, 
         # cl.exe to clang++.exe WITHOUT this flag misinterprets /TP, /D, /I etc.
         if platform != "windows":
             raise ValueError("MSVC cl.exe commands are only supported on Windows")
+        # clangd has its own Clang frontend and can parse cl-mode commands.
+        # Retain the actual cl.exe when a separate Clang driver is unavailable.
         if not clang:
-            raise ValueError("MSVC commands need clang-cl or clang++. Install LLVM and "
-                             "add it to PATH, or pass --clang PATH.")
-        if "clang-cl" in basename(clang, platform).lower():
+            args = [args[0], "--driver-mode=cl", *args[1:]]
+        elif "clang-cl" in basename(clang, platform).lower():
             args = [clang, *args[1:]]
         else:
             args = [clang, "--driver-mode=cl", *args[1:]]
@@ -289,14 +292,28 @@ def editor_clang(explicit, build, root, platform):
                 candidate = prefix / "bin" / name
                 if candidate.is_file():
                     return str(candidate)
-    return shutil.which("clang-cl") or shutil.which("clang++")
+    found = shutil.which("clang-cl") or shutil.which("clang++")
+    if found:
+        return found
+    if HOST == "windows":
+        try:
+            vc = windows_environment(os.environ.copy()).get("VCINSTALLDIR")
+            if vc:
+                for folder in ("Tools/Llvm/x64/bin", "Tools/Llvm/bin"):
+                    candidate = Path(vc) / folder / "clang-cl.exe"
+                    if candidate.is_file():
+                        return str(candidate)
+        except InstallError:
+            pass
+    return None
 
 
 def add_windows_sdk_paths(entries):
     # clangd is often started by a GUI that has not run vcvars64. Record
     # the SDK include directories from the build environment explicitly.
     affected = [entry for entry in entries
-                if basename(entry["arguments"][0], "windows").lower().startswith("clang")]
+                if cl_style(entry["arguments"], "windows") or
+                basename(entry["arguments"][0], "windows").lower().startswith("clang")]
     if not affected:
         return
     try:
@@ -308,7 +325,85 @@ def add_windows_sdk_paths(entries):
     for entry in affected:
         args = entry["arguments"]
         flag = "-imsvc" if cl_style(args, "windows") else "-isystem"
-        args.extend(value for path in paths for value in (flag, path))
+        existing = include_directories(args, entry["directory"])
+        args.extend(value for path in paths if Path(path).resolve() not in existing
+                    for value in (flag, path))
+
+
+def validate_local_build(build: Path, root: Path) -> dict:
+    """Do not reuse CMake databases copied from another host or checkout."""
+    cache = read_cache(build)
+    if not cache:
+        raise ValueError(f"No CMakeCache.txt in {build}. Run with --configure.")
+    for key, expected in (("CMAKE_HOME_DIRECTORY", root / "core"),
+                          ("CMAKE_CACHEFILE_DIR", build)):
+        actual = cache.get(key)
+        if not actual or not Path(actual).is_absolute() or Path(actual).resolve() != expected.resolve():
+            raise ValueError(f"{key} is {actual!r}, expected {expected}. "
+                             "Configure a new local build directory; copied CMake caches are not portable.")
+    return cache
+
+
+def local_entry(entry: dict) -> dict:
+    """Resolve paths using the command's actual working directory."""
+    directory = Path(entry["directory"])
+    if not directory.is_absolute() or not directory.is_dir():
+        raise ValueError(f"Nonlocal or missing command directory: {directory}")
+    source = Path(entry["file"])
+    source = (directory / source).resolve()
+    if not source.is_file():
+        raise ValueError(f"Missing local source: {source}. Reconfigure this build.")
+    return {**entry, "directory": str(directory.resolve()), "file": str(source)}
+
+
+def include_directories(args: list[str], directory: str) -> set[Path]:
+    """Extract the header search roots of this exact compiler invocation."""
+    flags = ("-isystem", "-imsvc", "-I")
+    if cl_style(args, HOST):
+        flags += ("/external:I", "-external:I", "/imsvc", "/I")
+    roots = set()
+    i = 1
+    while i < len(args):
+        arg = args[i]
+        for flag in flags:
+            if arg == flag and i + 1 < len(args):
+                i += 1
+                value = args[i]
+            elif arg.startswith(flag) and len(arg) > len(flag):
+                value = arg[len(flag):]
+            else:
+                continue
+            roots.add((Path(directory) / value).resolve())
+            break
+        i += 1
+    return roots
+
+
+def validate_test_entries(sources: list[dict], root: Path, cache: dict) -> int:
+    tests = (root / "core" / "tests").resolve()
+    test_entries = [entry for entry in sources
+                    if Path(entry["file"]).is_relative_to(tests)]
+    enabled = cache.get("SUPERNOVA_BUILD_TESTS", "").upper() in {"ON", "TRUE", "1", "YES"}
+    if enabled and not test_entries:
+        raise ValueError("Tests enabled but no test compilation commands found. Reconfigure this build.")
+    for entry in test_entries:
+        roots = include_directories(entry["arguments"], entry["directory"])
+        if tests not in roots:
+            raise ValueError(f"Missing test include root in {entry['file']}. Reconfigure with updated CMake.")
+        if not any((path / "boost/test/included/unit_test.hpp").is_file() for path in roots):
+            raise ValueError(f"Missing Boost headers in {entry['file']}. Run with --configure.")
+    return len(test_entries)
+
+
+def configure_local_build(root: Path, build: Path, extra: list[str]) -> None:
+    # The installer owns all compiler, SDK and dependency resolution.
+    command = [sys.executable, str(root / "install-supernova.py"),
+               "--build-tests", "--check", "--no-intellisense", *extra, str(build)]
+    print("Configuring a local SuperNova + Boost.Test build for the editor...", flush=True)
+    result = subprocess.run(command, cwd=root)
+    if result.returncode:
+        raise ValueError(f"Local configuration failed (exit {result.returncode}). "
+                         "See installer diagnostics above.")
 
 
 def main() -> int:
@@ -318,11 +413,23 @@ def main() -> int:
     parser.add_argument("--platform", choices=("auto", "windows", "linux", "macos"), default="auto")
     parser.add_argument("--clang", help="Clang path for converting MSVC compiler commands")
     parser.add_argument("--no-activate", action="store_true", help="Do not update .vscode/compile_commands.json")
-    opts = parser.parse_args()
+    parser.add_argument("--configure", action="store_true",
+                        help="Configure a local core + Boost.Test build before generating the database")
+    argv = sys.argv[1:]
+    extra = []
+    if "--" in argv:
+        split = argv.index("--")
+        argv, extra = argv[:split], argv[split + 1:]
+    opts = parser.parse_args(argv)
+    if extra and not opts.configure:
+        parser.error("Installer arguments after -- require --configure")
     root = opts.root.resolve()
     platform = HOST if opts.platform == "auto" else opts.platform
     if platform not in {"linux", "macos", "windows"}:
         raise ValueError(f"Unsupported platform: {platform}")
+    if platform != HOST:
+        raise ValueError("Generate the editor database on the OS running the editor "
+                         "(use VS Code Remote - WSL for WSL builds).")
     build = build_path(opts.directory, platform, root)
     original = build / "compile_commands.json"
     if build == build_path(None, platform, root):
@@ -335,8 +442,11 @@ def main() -> int:
     active = root / ".vscode" / "compile_commands.json"
     if original.resolve() in {active.resolve(), generated.resolve()}:
         raise ValueError("Choose the CMake build directory, not an editor output directory.")
+    if opts.configure:
+        configure_local_build(root, build, extra)
+    cache = validate_local_build(build, root)
     if not original.is_file():
-        raise ValueError(f"Missing {original}\nConfigure SuperNova with Ninja and -DCMAKE_EXPORT_COMPILE_COMMANDS=ON first.")
+        raise ValueError(f"Missing {original}\nRun IntelliSenseCompDB.py with --configure first.")
     database = json.loads(original.read_text(encoding="utf-8-sig"))
     if not isinstance(database, list) or not database:
         raise ValueError(f"Compilation database must be a non-empty list: {original}")
@@ -351,9 +461,10 @@ def main() -> int:
             continue  # Ignore old artificial .tpp entries, recreate accurately.
         if not isinstance(original_entry.get("directory"), str):
             raise ValueError(f"Missing working directory for {original_entry['file']}")
-        entry, removed, cl = convert_entry(original_entry, platform, clang)
-        if platform == HOST and not Path(entry["file"]).is_absolute():
-            entry["file"] = str((Path(entry["directory"]) / entry["file"]).resolve())
+        entry, removed, cl = convert_entry(local_entry(original_entry), platform, clang)
+        compiler = entry["arguments"][0]
+        if not (Path(compiler).is_file() if Path(compiler).is_absolute() else shutil.which(compiler)):
+            raise ValueError(f"Compiler not available on this computer: {compiler}. Reconfigure locally.")
         unwrapped += int(removed)
         msvc += int(cl)
         sources.append(entry)
@@ -361,6 +472,7 @@ def main() -> int:
         raise ValueError(f"No C++ compiler commands in {original}")
     if platform == HOST == "windows":
         add_windows_sdk_paths(sources)
+    test_count = validate_test_entries(sources, root, cache)
     owners = find_owners(root)
     if not owners:
         raise ValueError(f"No header-owned .tpp files found below {root / 'core/headers'}")
@@ -382,12 +494,14 @@ def main() -> int:
     print(f"Editor compilation DB   : {generated}")
     print(f"Normal compile commands : {len(sources)}")
     print(f"Template .tpp commands  : {len(generated_entries)}")
+    print(f"Boost.Test commands     : {test_count}")
+    if not test_count:
+        print("No test commands: use --configure to generate a test-enabled database.")
     print(f"Launcher prefixes       : {unwrapped}")
     print(f"MSVC -> clang-cl mode   : {msvc}")
     print(f"Active editor DB        : {'untouched' if opts.no_activate else root / '.vscode/compile_commands.json'}")
     if msvc:
-        print("WARNING: Input DB uses MSVC cl.exe; consider reconfiguring the CMake build ",
-              "with AdaptiveCpp clang++.exe so SYCL defines/flags are accurate.", file=sys.stderr)
+        print("MSVC build: editor uses clang-compatible cl driver mode; native build is unchanged.")
     return 0
 
 

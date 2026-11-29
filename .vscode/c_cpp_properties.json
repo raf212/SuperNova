@@ -1,0 +1,28 @@
+{
+    "configurations": [
+        {
+            "name": "SuperNova (local database)",
+            "cppStandard": "c++20",
+            "cStandard": "c17",
+            "compileCommands": [
+                "${workspaceFolder}/.vscode/compile_commands.json"
+            ],
+            "includePath": [
+                "${workspaceFolder}/core/headers",
+                "${workspaceFolder}/core/tests",
+                "${workspaceFolder}/core/templates"
+            ],
+            "browse": {
+                "path": [
+                    "${workspaceFolder}/core/headers",
+                    "${workspaceFolder}/core/src",
+                    "${workspaceFolder}/core/tests",
+                    "${workspaceFolder}/core/templates"
+                ],
+                "limitSymbolsToIncludedHeaders": true
+            }
+        }
+    ],
+    "version": 4,
+    "enableConfigurationSquiggles": true
+}

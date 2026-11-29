@@ -130,6 +130,16 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
     configure(tools.cmake, tools.ninja, ROOT / "core", directory, args.config,
               compiler, cmake_args, env, BUILD_HINT + (f" {ACPP_HINT}" if acpp else "") + package_hint,
               fresh=args.fresh or bool(acpp and args.rebuild_acpp))
+    if not args.no_intellisense:
+        editor = ROOT / "install-files" / "IntelliSenseCompDB.py"
+        command = [sys.executable, editor, directory]
+        if acpp:
+            command += ["--clang", acpp.compiler]
+        try:
+            run(command, env=env)
+        except InstallError as error:
+            print(f"WARNING: Editor database generation failed. {error}", file=sys.stderr)
+
     if args.check:
         print("Configuration checks passed. SuperNova targets were not built.", flush=True)
         return
@@ -166,13 +176,3 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
         if args.test_prefix is not None:
             command += ["-R", f"^{args.test_prefix}"]
         run(command, env=env, hint="List registered suites with ctest --test-dir BUILD_DIRECTORY -N.")
-
-    if not args.no_intellisense:
-        editor = ROOT / "install-files" / "IntelliSenseCompDB.py"
-        command = [sys.executable, editor, directory]
-        if acpp:
-            command += ["--clang", acpp.compiler]
-        try:
-            run(command, env=env)
-        except InstallError as error:
-            print(f"WARNING: Build succeeded, but the editor database failed. {error}", file=sys.stderr)
