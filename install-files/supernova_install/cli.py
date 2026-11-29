@@ -73,7 +73,7 @@ def parser_for_install():
     acpp.add_argument("--llvm-prefix", help="LLVM prefix. On Windows source builds this selects the bootstrap compiler")
     acpp.add_argument("--llvm-source", help="LLVM monorepo checkout for a Windows source build")
     acpp.add_argument("--llvm-tag", help="Official llvmorg-X.Y.Z tag for a Windows source build")
-    acpp.add_argument("--cuda-root", help="CUDA Toolkit prefix for an AdaptiveCpp source build")
+    acpp.add_argument("--cuda-root", help="CUDA Toolkit prefix for a source build or existing CUDA runtime")
     acpp.add_argument("--rocm-root", help="ROCm/HIP prefix for an AdaptiveCpp source build")
     acpp.add_argument("--metal-include", help="Directory containing Metal/Metal.hpp for a source build")
     acpp.add_argument("--acpp-cmake-arg", action="append", default=[], metavar="NAME=VALUE",
@@ -104,7 +104,7 @@ def validate(args, parser):
     if args.install_bindings_only and any((
         args.python_bindings, args.with_cli, args.cpu_acpp, args.gpu_acpp, args.rebuild_acpp,
         args.acpp_prefix, args.check, args.core_only, args.backend, args.cmake_arg, args.fresh,
-        args.require_package,
+        args.require_package, args.cuda_root,
     )):
         parser.error("--install-bindings-only accepts an existing build directory and optional --module")
     for spec in args.require_package:
@@ -118,9 +118,11 @@ def validate(args, parser):
         parser.error("--llvm-tag must use the official llvmorg-X.Y.Z form")
     if args.acpp_version and not re.fullmatch(r"\d+(\.\d+){0,3}", args.acpp_version):
         parser.error("--acpp-version must be a numeric CMake version")
-    if args.acpp_source or args.acpp_cmake_arg or args.cuda_root or args.rocm_root or args.metal_include:
+    if args.acpp_source or args.acpp_cmake_arg or args.rocm_root or args.metal_include:
         if not args.rebuild_acpp:
             parser.error("AdaptiveCpp source/SDK overrides require --rebuild-acpp")
+    if args.cuda_root and HOST not in {"windows", "linux"}:
+        parser.error("--cuda-root is supported on Windows and Linux")
     if (args.llvm_source or args.llvm_tag) and (HOST != "windows" or not args.rebuild_acpp):
         parser.error("--llvm-source and --llvm-tag apply to --rebuild-acpp on Windows")
     if "auto" in args.backend and len(set(args.backend)) > 1:
@@ -134,7 +136,7 @@ def validate(args, parser):
 
 def select_adaptivecpp(args, tools, directory):
     requested = any((args.cpu_acpp, args.gpu_acpp, args.auto_all, args.rebuild_acpp,
-                     args.acpp_prefix, args.llvm_prefix, args.llvm_version, args.acpp_version,
+                     args.acpp_prefix, args.llvm_prefix, args.llvm_version, args.acpp_version, args.cuda_root,
                      args.acpp_targets != "generic"))
     if not (requested or args.auto_any):
         return None
@@ -208,7 +210,7 @@ def main(argv=None):
     # binding request uses native CPU and only the binding target.
     if not any((args.just_supernova, args.auto_all, args.install_bindings_only, args.cpu_acpp,
                 args.gpu_acpp, args.python_bindings, args.core_only, args.rebuild_acpp,
-                args.acpp_prefix, args.llvm_version, args.llvm_prefix, args.acpp_version,
+                args.acpp_prefix, args.llvm_version, args.llvm_prefix, args.acpp_version, args.cuda_root,
                 args.acpp_targets != "generic")):
         args.auto_any = True
     try:

@@ -126,7 +126,7 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
                     "with --prefix-path." if args.require_package else "")
     configure(tools.cmake, tools.ninja, ROOT / "core", directory, args.config,
               compiler, cmake_args, env, BUILD_HINT + (f" {ACPP_HINT}" if acpp else "") + package_hint,
-              fresh=args.fresh)
+              fresh=args.fresh or bool(acpp and args.rebuild_acpp))
     if args.check:
         print("Configuration checks passed. SuperNova targets were not built.", flush=True)
         return
@@ -138,7 +138,7 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
         if not executable.is_file():
             raise InstallError(f"Build reported success but {executable} is missing.")
         if HOST == "windows":
-            install_runtime(cache, directory)
+            install_runtime(cache, directory, cuda=acpp.cuda_root if acpp else None)
         print(f"SuperNova CLI: {executable}", flush=True)
     if bindings:
         validate_cache(cache, True)
@@ -149,11 +149,12 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
                                "Check the configured Python and output path.")
         if args.stage_bindings:
             if HOST == "windows":
-                install_runtime(cache, module.parent)
-            verify_import(module, staged=True)
+                install_runtime(cache, module.parent, cuda=acpp.cuda_root if acpp else None)
+            verify_import(module, staged=True, env=env)
             print(f"Staged SuperNovaBind: {module}", flush=True)
         else:
-            install_binding(directory, config=args.config, module=module)
+            install_binding(directory, config=args.config, module=module, env=env,
+                            cuda=acpp.cuda_root if acpp else None)
     if not args.no_intellisense:
         editor = ROOT / "install-files" / "IntelliSenseCompDB.py"
         command = [sys.executable, editor, directory]

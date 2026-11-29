@@ -13,8 +13,7 @@ SuperNova is being designed as a model-agnostic, learning-rule-agnostic, structu
 
 ## Build SuperNova
 
-Install Python 3.11+, Git, CMake 3.24+, Ninja and a platform C++20 toolchain.
-From the repository root:
+Install Python 3.11+, Git, CMake 3.24+, Ninja and a platform C++20 toolchain From the repository root [help](docs-source/MenualBuild.md):
 
 ```text
 git submodule update --init --recursive

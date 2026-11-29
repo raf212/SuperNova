@@ -53,7 +53,8 @@ Use the quoted form `--custom_acpp="A:/tools/AdaptiveCpp"` for a Windows path or
 | `--acpp-source PATH` | Choose an AdaptiveCpp source checkout when using `--rebuild-acpp`. |
 | `--llvm-version N`, `--llvm-prefix PATH` | Select a matching LLVM/Clang major or prefix. On Windows source builds the prefix supplies the bootstrap tools. |
 | `--llvm-source PATH`, `--llvm-tag llvmorg-X.Y.Z` | Use an existing LLVM monorepo checkout or select an official LLVM tag for the Windows source build. If the checkout is missing, the default tag is `llvmorg-20.1.8`. Existing checkouts are verified when a tag is given. |
-| `--cuda-root PATH`, `--rocm-root PATH`, `--metal-include PATH` | Locate the vendor SDK or metal-cpp headers with `--rebuild-acpp`. |
+| `--cuda-root PATH` | Select the CUDA SDK for a source build, or its runtime search path for an existing install (including `--check`). On reuse this does not recompile the CUDA backend or change the SDK baked into it. |
+| `--rocm-root PATH`, `--metal-include PATH` | Locate the vendor SDK or metal-cpp headers with `--rebuild-acpp`. |
 | `--require-package Package=Version` | Check an installed CMake package without enabling or linking it. For example, add `--require-package oneMath=0.10` to a `--check` run when preparing a oneMath build. |
 | `--prefix-path PATH` | Add a dependency install prefix to CMake's search path. Repeat for multiple prefixes. |
 | `--cmake-arg NAME=VALUE` | Set an extra SuperNova CMake cache variable, for example `--cmake-arg SUPERNOVA_ENABLE_NUMA=OFF`. Repeat as needed. |
@@ -93,6 +94,7 @@ The editor command reads the same directory default and positional path as the i
 | `supernova_install/cli.py` | Parse presets, validate combinations, and run the selected stages. |
 | `supernova_install/common.py` | Paths, subprocess and CMake invocation, cache checks, and build directory locks. |
 | `supernova_install/toolchain.py` | Locate CMake and Ninja, activate Visual Studio, and check matching LLVM and Clang versions and development files. |
+| `supernova_install/cuda_runtime.py` | Resolve the selected CUDA Toolkit and construct child-process search paths. |
 | `supernova_install/adaptivecpp.py` and `windows_llvm.py` | Discover or build AdaptiveCpp and its SDK configuration. Bootstrap and link LLVM on Windows. |
 | `probe/` | Build and run a small CPU or GPU SYCL kernel before the full build. |
 | `require-packages.cmake` | Run optional versioned checks for installed CMake packages. |

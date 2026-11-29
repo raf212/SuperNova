@@ -131,7 +131,7 @@ def environment_site_packages():
     return destination
 
 
-def verify_import(target, *, staged=False):
+def verify_import(target, *, staged=False, env=None):
     # -I excludes the current working directory and PYTHONPATH, making sure
     # imports really resolve from this environment rather than the repo root.
     check = (
@@ -144,7 +144,7 @@ def verify_import(target, *, staged=False):
         "print('[VERIFIED] import SuperNovaBind ->', actual)"
     )
     try:
-        subprocess.run([sys.executable, "-I", "-c", check, str(target)], check=True)
+        subprocess.run([sys.executable, "-I", "-c", check, str(target)], check=True, env=env)
     except subprocess.CalledProcessError as error:
         fail("Native import verification failed. This may "
              "indicate an ABI mismatch, a missing transitive DLL, or an unavailable "
@@ -155,7 +155,7 @@ def verify_import(target, *, staged=False):
              f"Verification exit code: {error.returncode}")
 
 
-def install_binding(build_dir, *, no_build=True, config="Release", module=None, no_verify=False):
+def install_binding(build_dir, *, no_build=True, config="Release", module=None, no_verify=False, env=None, cuda=None):
     if sys.implementation.name != "cpython":
         fail("SuperNovaBind requires CPython.")
     cache = cmake_cache(build_dir)
@@ -163,18 +163,18 @@ def install_binding(build_dir, *, no_build=True, config="Release", module=None, 
     destination = environment_site_packages()
     if not no_build:
         run(["cmake", "--build", build_dir, "--target", MODULE, "--config", config],
-            hint="Check the CMake build output or use --no-build for an existing extension.")
+            env=env, hint="Check the CMake build output or use --no-build for an existing extension.")
     source = choose_module(build_dir, cache, module)
     if os.name == "nt":
-        install_runtime(cache, source.parent)
+        install_runtime(cache, source.parent, cuda=cuda)
     if not no_verify:
-        verify_import(source, staged=True)
+        verify_import(source, staged=True, env=env)
     with build_lock(destination):
         if os.name == "nt" and destination != source.parent:
-            install_runtime(cache, destination)
+            install_runtime(cache, destination, cuda=cuda)
         target = copy_if_changed(source, destination / source.name)
         if not no_verify:
-            verify_import(target)
+            verify_import(target, env=env)
     print(f"SuperNovaBind installed for {sys.executable}: {target}", flush=True)
     return target
 

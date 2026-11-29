@@ -7,11 +7,12 @@ import os
 import re
 import shutil
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .common import (HOST, ROOT, InstallError, compile_targets, configure, definition,
-                     extra_definitions, root_path, run, tool, version)
+                     extra_definitions, read_cache, root_path, run, tool, version)
+from .cuda_runtime import cuda_environment, cuda_root, prepend_paths, validate_cuda_sdk
 from .toolchain import host_compiler, llvm_tools
 from .windows_llvm import integrated_options
 
@@ -49,6 +50,7 @@ class AdaptiveCpp:
     compiler: str
     targets: str
     env: dict[str, str]
+    cuda_root: Path | None = None
 
     def definitions(self):
         return [
@@ -95,14 +97,14 @@ def candidates(args, env):
     return list(dict.fromkeys(root_path(location) for location in locations if location))
 
 
-def runtime_environment(prefix, env):
-    env = env.copy()
+def runtime_environment(prefix, env, *, cuda=None):
+    env = cuda_environment(env, cuda)
     variable = {"windows": "PATH", "linux": "LD_LIBRARY_PATH", "macos": "DYLD_LIBRARY_PATH"}[HOST]
-    paths = ([prefix / "bin", prefix / "bin" / "hipSYCL", Path(sys.executable).parent]
+    paths = ([prefix / "bin", prefix / "bin" / "hipSYCL",
+              *([cuda / "bin"] if cuda else []), Path(sys.executable).parent]
              if HOST == "windows" else
              [prefix / "lib", prefix / "lib" / "hipSYCL", prefix / "lib64", prefix / "lib64" / "hipSYCL"])
-    env[variable] = os.pathsep.join([*(str(path) for path in paths if path.is_dir()),
-                                    *([env[variable]] if env.get(variable) else [])])
+    prepend_paths(env, variable, paths)
     if HOST != "windows":
         env["PATH"] = str(prefix / "bin") + os.pathsep + env.get("PATH", "")
     return env
@@ -169,6 +171,10 @@ def rebuild(args, tools, build, backends):
     dependency_build = build / "_deps" / "adaptivecpp-build"
     if prefix in (source, ROOT, build, dependency_build) or prefix.is_relative_to(dependency_build):
         raise InstallError(f"Choose a dedicated AdaptiveCpp installation prefix, got {prefix}.")
+    if args.cuda_root:
+        cuda = root_path(args.cuda_root)
+        validate_cuda_sdk(cuda)
+        tools = replace(tools, env=cuda_environment(tools.env, cuda))
     backend_args = backend_definitions(args, backends, source)
     if HOST == "windows":
         llvm, integrated_build, clang, definitions, env = integrated_options(
@@ -212,12 +218,22 @@ def resolve(args, tools, build, backends, *, allow_build):
     for location in locations:
         config = package_dir(location)
         if config is None:
+            errors.append(f"AdaptiveCpp CMake package not found under {location}")
             continue
         try:
             prefix = prefix_of(config)
             if not prefix:
                 raise InstallError(f"{config} exists but its acpp-info executable could not be located.")
-            env = runtime_environment(prefix, tools.env)
+            # A CPU-only installation must not acquire a vendor runtime dependency.
+            cuda_enabled = (args.cuda_root or "cuda" in backends or
+                            (prefix / "bin" / "hipSYCL" / "rt-backend-cuda.dll").is_file() or
+                            any((prefix / lib / "hipSYCL" / "librt-backend-cuda.so").is_file()
+                                for lib in ("lib", "lib64")))
+            cuda = (cuda_root(prefix, tools.env, explicit=args.cuda_root, build=build)
+                    if HOST in {"windows", "linux"} and cuda_enabled else None)
+            env = runtime_environment(prefix, tools.env, cuda=cuda)
+            if cuda is not None:
+                print(f"CUDA runtime SDK: {cuda}", flush=True)
             bin_clang = prefix / "bin" / ("clang++.exe" if HOST == "windows" else "clang++")
             if args.llvm_prefix and HOST == "windows" and (bin_clang.is_file()):
                 # On Windows --llvm-prefix supplies the bootstrap, not the
@@ -235,7 +251,7 @@ def resolve(args, tools, build, backends, *, allow_build):
                 # Use the compiler this installation records when available,
                 # then try a matching, separately installed LLVM.
                 clang = configured_clang(prefix) or llvm_tools(args, env)[0]
-            result = AdaptiveCpp(prefix, config, clang, args.acpp_targets, env)
+            result = AdaptiveCpp(prefix, config, clang, args.acpp_targets, env, cuda)
             validate_installed_version(result, args)
             print(f"AdaptiveCpp package: {config}\nAdaptiveCpp compiler: {clang}", flush=True)
             return result
@@ -277,8 +293,16 @@ def probe(args, tools, acpp, build, backends, *, cpu, gpu):
         definitions.append(definition("CMAKE_PREFIX_PATH",
                                       ";".join(str(root_path(path)) for path in args.prefix_path)))
     definitions.append(definition("SUPERNOVA_MIN_ADAPTIVECPP_VERSION", args.acpp_version or ""))
+    cache = read_cache(probe_build)
+    previous = cache.get("CMAKE_CXX_COMPILER")
+    previous_package = cache.get("AdaptiveCpp_DIR")
+    changed = bool(cache and (cache.get("CMAKE_GENERATOR") != "Ninja"
+                   or (previous and Path(previous).resolve() != Path(acpp.compiler).resolve())
+                   or (previous_package and Path(previous_package).resolve() != acpp.config_dir.resolve())))
+    if changed:
+        print("Refreshing installer-owned device probe for the selected toolchain.", flush=True)
     configure(tools.cmake, tools.ninja, source, probe_build, "Release", acpp.compiler,
-              definitions, acpp.env, ACPP_HINT, fresh=args.fresh)
+              definitions, acpp.env, ACPP_HINT, fresh=args.fresh or args.rebuild_acpp or changed)
     compile_targets(tools.cmake, probe_build, "Release", args.jobs, ["supernova-device-probe"],
                     acpp.env, ACPP_HINT)
     executable = device_probe_binary(probe_build)
@@ -299,6 +323,16 @@ def probe_gpu(acpp, build, backends):
             env["ACPP_VISIBILITY_MASK"] = f"omp;{BACKENDS[backend][1]}"
         hint = HINTS.get(backend, "Check acpp-info -l, GPU driver/SDK, backend build options "
                                  "and ACPP_VISIBILITY_MASK. Choose --backend NAME for a targeted check.")
+        if backend == "cuda" and HOST == "windows":
+            plugin = acpp.prefix / "bin" / "hipSYCL" / "rt-backend-cuda.dll"
+            if not plugin.is_file():
+                raise InstallError(f"CUDA backend plugin missing: {plugin}. "
+                                   "Select a CUDA-enabled installation or rebuild AdaptiveCpp with --backend cuda.")
+            hint += (f"\nCUDA plugin: {plugin}\nCUDA runtime SDK: {acpp.cuda_root or 'not resolved'}"
+                     "\nIf Windows reports error 126, inspect the plugin imports with "
+                     "llvm-readobj --coff-imports or dumpbin /DEPENDENTS. "
+                     "Check the selected SDK bin directory and transitive DLL dependencies; "
+                     "do not rebuild an already compiled backend just for a missing runtime DLL.")
         run([executable, "gpu"], env=env, timeout=90, hint=hint)
 
 
