@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import re
@@ -116,3 +117,30 @@ def validate_cuda_sdk(root):
         raise InstallError("CUDA development files missing before source build:\n  "
                            + "\n  ".join(map(str, missing))
                            + "\nInstall the CUDA development Toolkit or correct --cuda-root.")
+
+
+def check_windows_cuda_driver():
+    """Check the operating system's driver independently of the Toolkit."""
+    # LOAD_LIBRARY_SEARCH_SYSTEM32 prevents a Toolkit directory from
+    # substituting a DLL for the installed NVIDIA driver.
+    try:
+        driver = ctypes.WinDLL("nvcuda.dll", winmode=0x00000800)
+    except OSError as error:
+        raise InstallError(f"Windows could not load the NVIDIA driver nvcuda.dll from System32: {error}. "
+                           "Install or repair the NVIDIA driver and reboot.") from error
+
+    def check(status, operation):
+        if status == 0:
+            return
+        name = ctypes.c_char_p()
+        label = (name.value.decode("ascii", errors="replace")
+                 if driver.cuGetErrorName(status, ctypes.byref(name)) == 0 and name.value
+                 else "CUDA driver error")
+        raise InstallError(f"NVIDIA driver {operation} failed: {label} ({status}). "
+                           "Check nvidia-smi and the installed NVIDIA driver.")
+
+    check(driver.cuInit(0), "initialization")
+    count = ctypes.c_int()
+    check(driver.cuDeviceGetCount(ctypes.byref(count)), "device enumeration")
+    if count.value < 1:
+        raise InstallError("The NVIDIA driver initialized but reported no CUDA devices. Check nvidia-smi.")

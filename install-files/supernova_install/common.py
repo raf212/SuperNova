@@ -29,12 +29,12 @@ def build_path(path: str | Path | None, host: str = HOST, root: Path = ROOT) -> 
     return root_path(path or f"build-acpp-{host}", root)
 
 
-def run(command, *, env=None, capture=False, hint="", timeout=None, encoding=None):
+def run(command, *, env=None, capture=False, hint="", timeout=None, encoding=None, cwd=None):
     command = [os.fspath(arg) for arg in command]
     display = subprocess.list2cmdline(command) if os.name == "nt" else shlex.join(command)
     print(f"> {display}", flush=True)
     try:
-        result = subprocess.run(command, env=env, text=True, encoding=encoding, errors="replace",
+        result = subprocess.run(command, env=env, cwd=cwd, text=True, encoding=encoding, errors="replace",
                                 stdout=subprocess.PIPE if capture else None,
                                 stderr=subprocess.STDOUT if capture else None,
                                 timeout=timeout)

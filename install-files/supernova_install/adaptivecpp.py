@@ -7,14 +7,16 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .common import (HOST, ROOT, InstallError, compile_targets, configure, definition,
+from .common import (HOST, ROOT, InstallError, build_lock, compile_targets, configure, definition,
                      extra_definitions, read_cache, root_path, run, tool, version)
 from .cuda_runtime import cuda_environment, cuda_root, prepend_paths, validate_cuda_sdk
 from .toolchain import host_compiler, llvm_tools
-from .windows_llvm import integrated_options
+from .windows_llvm import BOOTSTRAP_ROOT, integrated_options
+from .windows_runtime import install_runtime
 
 BACKENDS = {
     "cuda": ("WITH_CUDA_BACKEND", "cuda"),
@@ -139,6 +141,10 @@ def backend_definitions(args, backends, source):
             if not path.is_dir() or (sentinel and not (path / sentinel).is_file()):
                 raise InstallError(f"{backend}: missing {path / sentinel if sentinel else path}. {HINTS[backend]}")
             result.append(definition(variable, path))
+            if backend == "cuda":
+                # AdaptiveCpp caches its own libdevice discovery independently
+                # of FindCUDA, so pin it when the Toolkit is explicit.
+                result.append(definition("CUDA_DEVICE_LIBS_PATH:PATH", path / "nvvm" / "libdevice"))
     return result
 
 
@@ -177,11 +183,15 @@ def rebuild(args, tools, build, backends):
         tools = replace(tools, env=cuda_environment(tools.env, cuda))
     backend_args = backend_definitions(args, backends, source)
     if HOST == "windows":
-        llvm, integrated_build, clang, definitions, env = integrated_options(
-            args, tools, source, prefix, dependency_build, args.jobs
-        )
-        install_acpp(tools, args, llvm, integrated_build, clang,
-                     definitions + backend_args, env, args.jobs)
+        if prefix.is_relative_to(BOOTSTRAP_ROOT) or build.is_relative_to(BOOTSTRAP_ROOT):
+            raise InstallError(f"Choose build and install directories outside {BOOTSTRAP_ROOT}.")
+        # Keep the shared compiler stable while the integrated build uses it.
+        with build_lock(BOOTSTRAP_ROOT):
+            llvm, integrated_build, clang, definitions, env = integrated_options(
+                args, tools, source, prefix, dependency_build, args.jobs
+            )
+            install_acpp(tools, args, llvm, integrated_build, clang,
+                         definitions + backend_args, env, args.jobs)
     else:
         clang, cmake_dir = llvm_tools(args, tools.env, source=source)
         # Integrated LLVM remains an alternative on macOS where the standalone
@@ -285,7 +295,7 @@ def validate_installed_version(acpp, args):
     # AdaptiveCpp package reports its actual version and search location.
 
 
-def probe(args, tools, acpp, build, backends, *, cpu, gpu):
+def probe(args, tools, acpp, build, backends, *, cpu, gpu, optional_gpu=False):
     source = ROOT / "install-files" / "probe"
     probe_build = build / "_deps" / "device-probe"
     definitions = acpp.definitions()
@@ -306,17 +316,63 @@ def probe(args, tools, acpp, build, backends, *, cpu, gpu):
     compile_targets(tools.cmake, probe_build, "Release", args.jobs, ["supernova-device-probe"],
                     acpp.env, ACPP_HINT)
     executable = device_probe_binary(probe_build)
+    if not (cpu or gpu or optional_gpu):
+        return
+    if HOST == "windows":
+        with (
+            tempfile.TemporaryDirectory(prefix="runtime-", dir=probe_build) as temporary,
+            tempfile.TemporaryDirectory(prefix="sn-jit-") as cache_root,
+        ):
+            deployed = Path(temporary) / executable.name
+            shutil.copy2(executable, deployed)
+            install_runtime({
+                "SUPERNOVA_ENABLE_ADAPTIVECPP": "ON",
+                "AdaptiveCpp_DIR": str(acpp.config_dir),
+                "ACPP_TARGETS": acpp.targets,
+            }, deployed.parent, cuda=acpp.cuda_root)
+            # AdaptiveCpp still writes a CPU kernel DLL in no-population mode.
+            # That mode appends a long unique suffix to its name. Use a fresh
+            # cache outside the build tree and allow writes only to that cache.
+            env = dict(acpp.env, ACPP_APPDB_DIR=cache_root, LOCALAPPDATA=cache_root,
+                       ACPP_RT_NO_JIT_CACHE_POPULATION="0")
+            if backends == ("cuda",):
+                # Exercise the shipped files with the system driver and MSVC
+                # runtime, with no CUDA SDK or AdaptiveCpp DLLs on PATH.
+                windows = Path(env.get("SYSTEMROOT") or r"C:\Windows")
+                env["PATH"] = os.pathsep.join(map(str, (windows / "System32", windows)))
+            run_probe(acpp, build, deployed, backends, env, cpu=cpu, gpu=gpu,
+                      optional_gpu=optional_gpu, cwd=deployed.parent)
+    else:
+        run_probe(acpp, build, executable, backends, acpp.env, cpu=cpu, gpu=gpu,
+                  optional_gpu=optional_gpu)
+
+
+def run_probe(acpp, build, executable, backends, env, *, cpu, gpu, optional_gpu, cwd=None):
     if cpu:
-        env = dict(acpp.env, ACPP_VISIBILITY_MASK="omp")
-        run([executable, "cpu"], env=env, timeout=90, hint=ACPP_HINT)
-    if gpu:
-        probe_gpu(acpp, build, backends or ("auto",))
+        hint = ACPP_HINT
+        if HOST == "windows":
+            hint = ("The AdaptiveCpp OpenMP CPU smoke test failed before the SuperNova build. "
+                    "Exit status 3221226505 (0xC0000409) is a Windows fail-fast. "
+                    "For more runtime detail, set ACPP_DEBUG_LEVEL=3 and rerun with --check "
+                    "using the existing AdaptiveCpp installation.\n" + hint)
+        run([executable, "cpu"], env=dict(env, ACPP_VISIBILITY_MASK="omp"),
+            timeout=90, hint=hint, cwd=cwd)
+    if gpu or optional_gpu:
+        try:
+            probe_gpu(acpp, build, backends or ("auto",), executable=executable, env=env, cwd=cwd)
+        except InstallError as error:
+            if gpu:
+                raise
+            print(f"GPU check did not pass. AdaptiveCpp CPU remains available.\n{error}",
+                  file=sys.stderr, flush=True)
 
 
-def probe_gpu(acpp, build, backends):
-    executable = device_probe_binary(build / "_deps" / "device-probe")
+def probe_gpu(acpp, build, backends, *, executable=None, env=None, cwd=None):
+    if executable is None:
+        executable = device_probe_binary(build / "_deps" / "device-probe")
+    base_env = acpp.env if env is None else env
     for backend in backends:
-        env = acpp.env.copy()
+        env = base_env.copy()
         # Explicit requests verify that a matching backend executes the
         # kernel. Auto honors the caller's visibility policy.
         if backend != "auto":
@@ -329,11 +385,11 @@ def probe_gpu(acpp, build, backends):
                 raise InstallError(f"CUDA backend plugin missing: {plugin}. "
                                    "Select a CUDA-enabled installation or rebuild AdaptiveCpp with --backend cuda.")
             hint += (f"\nCUDA plugin: {plugin}\nCUDA runtime SDK: {acpp.cuda_root or 'not resolved'}"
-                     "\nIf Windows reports error 126, inspect the plugin imports with "
-                     "llvm-readobj --coff-imports or dumpbin /DEPENDENTS. "
-                     "Check the selected SDK bin directory and transitive DLL dependencies; "
-                     "do not rebuild an already compiled backend just for a missing runtime DLL.")
-        run([executable, "gpu"], env=env, timeout=90, hint=hint)
+                     "\nWindows error 126 indicates a DLL load failure. Inspect the CUDA plugin with "
+                     "llvm-readobj --coff-imports or dumpbin /DEPENDENTS. Check the selected "
+                     "Toolkit's cudart DLL and the Microsoft Visual C++ x64 runtime. "
+                     "A different --cuda-root must provide the DLL version imported by this plugin.")
+        run([executable, "gpu"], env=env, timeout=90, hint=hint, cwd=cwd)
 
 
 

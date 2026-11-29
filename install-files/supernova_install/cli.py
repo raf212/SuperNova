@@ -9,6 +9,7 @@ import sys
 
 from . import adaptivecpp, project
 from .bindings import environment_site_packages, install_binding
+from .cuda_runtime import check_windows_cuda_driver
 from .common import CONFIGS, HOST, ROOT, InstallError, build_lock, build_path, root_path
 from .toolchain import discover_tools, host_compiler
 
@@ -71,6 +72,8 @@ def parser_for_install():
                       help="Require a GPU backend (repeatable, auto by default for GPU modes)")
     acpp.add_argument("--llvm-version", type=positive, help="Required LLVM/Clang major")
     acpp.add_argument("--llvm-prefix", help="LLVM prefix. On Windows source builds this selects the bootstrap compiler")
+    acpp.add_argument("--rebuild-llvm-bootstrap", action="store_true",
+                      help="Refresh and rebuild the installer-managed Windows LLVM bootstrap")
     acpp.add_argument("--llvm-source", help="LLVM monorepo checkout for a Windows source build")
     acpp.add_argument("--llvm-tag", help="Official llvmorg-X.Y.Z tag for a Windows source build")
     acpp.add_argument("--cuda-root", help="CUDA Toolkit prefix for a source build or existing CUDA runtime")
@@ -112,6 +115,8 @@ def validate(args, parser):
             parser.error("--require-package expects Package=Version")
     if HOST == "windows" and args.llvm_prefix and not args.rebuild_acpp:
         parser.error("--llvm-prefix selects the Windows bootstrap toolchain with --rebuild-acpp")
+    if args.rebuild_llvm_bootstrap and (HOST != "windows" or not args.rebuild_acpp or args.llvm_prefix):
+        parser.error("--rebuild-llvm-bootstrap requires --rebuild-acpp on Windows without --llvm-prefix")
     if args.rebuild_acpp and (args.just_supernova or args.check):
         parser.error("--rebuild-acpp conflicts with --just_supernova and --check")
     if args.llvm_tag and not re.fullmatch(r"llvmorg-\d+\.\d+\.\d+", args.llvm_tag):
@@ -147,19 +152,16 @@ def select_adaptivecpp(args, tools, directory):
     backends = tuple(dict.fromkeys(args.backend)) or (("auto",) if requires_gpu else ())
     allow_build = requested and not (args.check or args.just_supernova or args.acpp_prefix)
     try:
+        if HOST == "windows" and "cuda" in backends:
+            check_windows_cuda_driver()
         acpp = adaptivecpp.resolve(args, tools, directory, backends, allow_build=allow_build)
-        adaptivecpp.probe(args, tools, acpp, directory, backends, cpu=requires_cpu, gpu=requires_gpu)
+        adaptivecpp.probe(args, tools, acpp, directory, backends, cpu=requires_cpu, gpu=requires_gpu,
+                          optional_gpu=args.auto_any and not requires_gpu)
     except InstallError as error:
         if requested:
             raise
         print(f"AdaptiveCpp unavailable. Selecting native CPU.\n{error}", file=sys.stderr, flush=True)
         return None
-    if args.auto_any and not requires_gpu:
-        try:
-            adaptivecpp.probe_gpu(acpp, directory, ("auto",))
-        except InstallError as error:
-            print(f"GPU check did not pass. AdaptiveCpp CPU remains available.\n{error}",
-                  file=sys.stderr, flush=True)
     return acpp
 
 

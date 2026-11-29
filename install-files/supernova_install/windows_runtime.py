@@ -100,7 +100,8 @@ def runtime_files(config, *, cuda=None, generic=False):
         raise InstallError(f"No AdaptiveCpp runtime DLL found in {bin_dir}. Reinstall AdaptiveCpp.")
     plugins = bin_dir / "hipSYCL"
     libraries.update({path.relative_to(bin_dir).as_posix(): path
-                      for path in sorted(plugins.rglob("*.dll"))})
+                      for path in sorted(plugins.rglob("*.dll"))
+                      if path.name.lower() != "nvcuda.dll"})
     cuda_enabled = (plugins / "rt-backend-cuda.dll").is_file()
     selected = None
     if cuda_enabled:
