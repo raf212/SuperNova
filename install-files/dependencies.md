@@ -132,12 +132,6 @@ git submodule update --init --recursive
 git submodule status --recursive
 ```
 
-The matching `OII-UbuntuOneMath` checkout recorded AdaptiveCpp
-`57af260ac03c2bb579144fc2f62c06083856db01`, oneMath
-`d941ff6b7df2634ff95cdf6f9d0fa8262e21c069` and UseCase
-`2eaf3bbe72e238a8e40c6dce7b95465dfc924337`. Git submodule commits control the
-source actually used by each checkout. Record them with `git submodule status --recursive`.
-
 The checked-out revisions and enabled CMake options govern the requirements for a new
 build. To diagnose missing packages, follow the [installer check](readme.md#verify-an-installation)
 and match the first error to the corresponding component guide.
