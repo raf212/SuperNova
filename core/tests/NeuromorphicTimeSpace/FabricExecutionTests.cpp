@@ -1,8 +1,6 @@
 #include "StaticAsserts.hpp"
 #include <boost/test/unit_test.hpp>
 
-#include <thread>
-
 using BidirectionalInMemGraph::FabricExecutionGate;
 
 BOOST_AUTO_TEST_SUITE(FabricExecution)

@@ -84,7 +84,7 @@ def parser_for_install():
                       help="Refresh and rebuild the installer-managed Windows LLVM bootstrap")
     acpp.add_argument("--llvm-source", help="LLVM monorepo checkout for a Windows source build")
     acpp.add_argument("--llvm-tag", help="Official llvmorg-X.Y.Z tag for a Windows source build")
-    acpp.add_argument("--cuda-root", help="CUDA Toolkit prefix for a source build or existing CUDA runtime")
+    acpp.add_argument("--cuda-root", help="Override the automatically discovered CUDA Toolkit prefix")
     acpp.add_argument("--rocm-root", help="ROCm/HIP prefix for an AdaptiveCpp source build")
     acpp.add_argument("--metal-include", help="Directory containing Metal/Metal.hpp for a source build")
     acpp.add_argument("--acpp-cmake-arg", action="append", default=[], metavar="NAME=VALUE",

@@ -91,3 +91,6 @@ local copies. Keep workspace settings tracked.
 | Windows and WSL share checkout | Each OS needs separate build folders. The shared active database represents only one host at a time. Regenerate on switching hosts; do not use it concurrently. |
 
 For binding source IntelliSense, configure a binding-enabled build using the [bindings guide](../core/bindings/readme.md), then select that build in the generator. The editor uses the actual compiler flags, not a manually assembled global include list. A configuration that excludes tests/bindings cannot provide their real compile commands.
+
+## Tips:
+If you are using same folder for both linux and windows build just ran a build with ```--fresh``` and restert vscode for proper intellisense

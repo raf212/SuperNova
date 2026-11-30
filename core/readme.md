@@ -48,7 +48,7 @@ These are the backends accepted by the current installer, not a guarantee of sup
 
 | Backend | Where to try | Requirements / path selection |
 | --- | --- | --- |
-| `cuda` | Windows, Linux, WSL | NVIDIA driver, CUDA Toolkit, LLVM NVPTX; `--cuda-root PATH`. |
+| `cuda` | Windows, Linux, WSL | NVIDIA driver, CUDA Toolkit, LLVM NVPTX. Optional `--cuda-root PATH`. |
 | `hip` | Linux, supported native Windows setups | ROCm/HIP SDK, AMDGPU, supported driver and device bitcode; `--rocm-root PATH`. |
 | `opencl` | Linux, supported Windows setups | OpenCL headers, loader, vendor ICD, SPIR-V translator and USM; `--prefix-path PATH` or explicit `OpenCL_INCLUDE_DIR` / `OpenCL_LIBRARY`. |
 | `level-zero` | Linux | Level Zero loader/headers, Intel GPU driver, matching SPIR-V translator; use `--prefix-path`. |
@@ -82,13 +82,11 @@ python install-supernova.py `
     --backend cuda `
     --jobs 18 `
     --llvm-version 20 `
-    --cuda-root "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3" `
-    --acpp-cmake-arg "CMAKE_MT:FILEPATH=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\mt.exe" `
     "build-supernova-windows" `
     2>&1 | Tee-Object -FilePath ".\supernova-build.log"
 ```
 
-Use the actual SDK and manifest tool paths. The backticks continue PowerShell lines; `Tee-Object` saves a log while showing output and is not an installer argument. The `CMAKE_MT` override is optional. LLVM source preparation, bootstrap reuse/build, integrated build, device checks and SuperNova compilation happen in that order. The first build is expensive; rerun incrementally if interrupted.
+The backticks continue PowerShell lines. `Tee-Object` saves a log while showing output. CUDA discovery includes the standard Windows Toolkit directory. To choose a particular SDK, add `--cuda-root "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3"` with your actual path. If you need to select a manifest tool explicitly, use `--acpp-cmake-arg "CMAKE_MT:FILEPATH=C:/path/to/mt.exe"`. The first Windows build prepares an integrated LLVM compiler. Rerun incrementally if interrupted.
 
 ### Check and reuse an existing Windows toolchain
 
@@ -115,10 +113,10 @@ Look for `SYCL cpu kernel passed` and `SYCL gpu kernel passed`. Remove `--check`
 ```bash
 python3 install-supernova.py \
     --rebuild-acpp --cpu_acpp --gpu_acpp --backend cuda \
-    --llvm-version 18 --cuda-root /usr/local/cuda --jobs 8 gpu-build-linux
+    --llvm-version 18 --jobs 8 gpu-build-linux
 ```
 
-Bash/Zsh use backslash, not PowerShell backtick. Confirm `nvcc --version` and the Toolkit path in WSL itself.
+Bash and Zsh use backslashes for command continuation. The installer also finds Toolkits under `/usr/local` when `nvcc` is absent from the shell's `PATH`. See [CUDA discovery](../install-files/readme.md#3-important-options-explained) for the locations checked and how to select a specific version.
 
 ### AMD GPU with ROCm on Linux
 
