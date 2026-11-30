@@ -128,9 +128,19 @@ def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings
     cmake_args += extra
     package_hint = (" Verify the installed package version and add its installation prefix "
                     "with --prefix-path." if args.require_package else "")
+    fresh = args.fresh or bool(acpp and args.rebuild_acpp)
+    if HOST == "linux" and not (fresh or acpp or args.cxx or env.get("CXX")):
+        cache = read_cache(directory)
+        previous = cache.get("CMAKE_CXX_COMPILER")
+        if (cache.get("CMAKE_GENERATOR") == "Ninja"
+                and cache.get("SUPERNOVA_ENABLE_ADAPTIVECPP", "OFF") == "OFF"
+                and previous and Path(previous) != Path(compiler)):
+            print(f"Refreshing CMake cache for the automatically selected compiler: "
+                  f"{previous} -> {compiler}", flush=True)
+            fresh = True
     configure(tools.cmake, tools.ninja, ROOT / "core", directory, args.config,
               compiler, cmake_args, env, BUILD_HINT + (f" {ACPP_HINT}" if acpp else "") + package_hint,
-              fresh=args.fresh or bool(acpp and args.rebuild_acpp))
+              fresh=fresh)
     if not args.no_intellisense:
         editor = ROOT / "install-files" / "IntelliSenseCompDB.py"
         command = [sys.executable, editor, directory]

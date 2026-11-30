@@ -42,7 +42,7 @@ A plain `--python-bindings` builds only the extension; a plain test request buil
 | `--jobs N` | Maximum parallel build jobs; default at most 4. |
 | `--config Release\|Debug\|RelWithDebInfo\|MinSizeRel` | Build type; default Release. Dependencies build in Release. |
 | `--fresh` | Reset CMake's cache, retaining the build folder. |
-| `--cxx PATH` | Select the native host compiler; AdaptiveCpp resolves its own compatible compiler. |
+| `--cxx PATH` | Select a compiler executable or path. Overrides `CXX` and native auto-selection. AdaptiveCpp toolchain selection follows its own options below. |
 | `--cmake-arg NAME=VALUE` | Extra SuperNova CMake option; repeat as needed. |
 | `--prefix-path PATH` | Extra CMake package search prefix; repeat as needed. |
 | `--require-package Package=Version` | Verify an installed CMake package and minimum version. Does not link it. |
@@ -144,7 +144,9 @@ In WSL, `nvidia-smi` reports driver capabilities. A working installation still n
 
 **SDK overrides and reuse.** When reusing AdaptiveCpp, the installer prefers its recorded CUDA Toolkit or matching build cache. `--cuda-root` is accepted with an existing toolchain, including `--check`, and points to the Toolkit that supplies the package's compatible runtime. `--rocm-root` also applies to oneMath rocBLAS when reusing AdaptiveCpp. Metal overrides, `--acpp-source` and `--acpp-cmake-arg` require `--rebuild-acpp`.
 
-**`--fresh` and `--jobs`.** A cache contains CMake's remembered paths and options. A reset does not deliberately delete `_deps`. An internal device probe refreshes when its compiler/package changes. A different main compiler may require `--fresh` or a new build directory. Build jobs are compiler concurrency, not GPU threads; LLVM compilation can consume substantial RAM and disk space. Start with 4–8 if memory is limited.
+**Native compiler selection.** The installer honors `--cxx` first, then the `CXX` environment variable. On Linux/WSL it otherwise selects the highest GCC 12+ C++ driver on `PATH`, with `c++` as the fallback if it finds no eligible GCC. Windows uses MSVC 19.30+ by default. See the [compiler setup and retry commands](dependencies.md#common-tools).
+
+**`--fresh` and `--jobs`.** A cache contains CMake's remembered paths and options. A reset does not deliberately delete `_deps`. An internal device probe refreshes when its compiler/package changes. On Linux/WSL, a different automatically selected compiler refreshes the native Ninja build cache. For an explicit compiler change, use `--fresh` or a new build directory. Build jobs are compiler concurrency, not GPU threads; LLVM compilation can consume substantial RAM and disk space. Start with 4–8 if memory is limited.
 
 **`--acpp-cmake-arg` vs `--cmake-arg`.** The first configures AdaptiveCpp and its integrated LLVM source build; the second configures SuperNova. For example, `--acpp-cmake-arg "CMAKE_MT:FILEPATH=C:/path/to/mt.exe"` selects the Windows manifest tool for the integrated build, while `--cmake-arg SUPERNOVA_ENABLE_NUMA=OFF` changes SuperNova. Do not override variables owned by the installer through these escape hatches. Use `--prefix-path` for package prefixes.
 
@@ -173,6 +175,7 @@ For a Windows source-build example see [Windows CPU + CUDA](../core/readme.md#wi
 | Missing CMake, Ninja or compiler | Follow [prerequisites](../readme.md#1-install-the-prerequisites). |
 | `command not found` on a flag | Correct shell continuation syntax or use a single line. |
 | Unrecognized flag | Run `--help`; `-acpp` is not a valid flag. |
+| Unsupported compiler or C++20 atomic check failure | Follow the [platform compiler setup](dependencies.md#common-tools). Check the compiler path and the failed probe in the CMake log. |
 | Compiler/cache mismatch | Use a new build directory, or `--fresh` with the desired configuration. |
 | Missing oneMath package or failed GEMM | Check the adapter, development files and runtime in the [oneMath guide](../external/onemath.md#troubleshoot-onemath). |
 | Missing UseCase headers | Initialize submodules; use `--core-only` when you do not need the CLI. |

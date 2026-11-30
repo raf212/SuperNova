@@ -10,7 +10,7 @@ The long-term goal is to unify PyTorch-compatible dense modeling, fast backpropa
 
 ## 1. Install the prerequisites
 
-For the installer, put **Git, Python 3.11+, CMake 3.24+, Ninja, and a C++20 compiler and standard library** on your PATH. The dependency reference lists platform setup commands for [Windows](install-files/dependencies.md#windows-x64), [Linux and WSL](install-files/dependencies.md#linux--wsl-ubuntu-or-debian-example), and [macOS](install-files/dependencies.md#macos), including how to set up a [Python environment](install-files/dependencies.md#optional-python-environment). The native CPU core is the smallest build profile.
+For the installer, put **Git, Python 3.11+, CMake 3.24+, Ninja, and a C++20 toolchain** on your PATH. For native builds, use **GCC 12+** on Linux/WSL or **MSVC 19.30+** (Visual Studio 2022, v143 or newer) on Windows. Other compilers need a standard library that passes the C++20 checks. The dependency reference lists platform setup commands for [Windows](install-files/dependencies.md#windows-x64), [Linux and WSL](install-files/dependencies.md#linux--wsl-ubuntu-or-debian-example), and [macOS](install-files/dependencies.md#macos), including how to set up a [Python environment](install-files/dependencies.md#optional-python-environment). The native CPU core is the smallest build profile.
 
 ## 2. Download and check the tools
 

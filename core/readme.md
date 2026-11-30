@@ -282,12 +282,12 @@ Use the `--check` examples above to compile/run the small SYCL probe for the req
 | Windows error 126 | Inspect transitive DLLs with `dumpbin /DEPENDENTS` or `llvm-readobj --coff-imports`; check actual runtime paths. |
 | `libkernel-sscp-ptx-full.bc` missing | Keep the complete installed JIT resources and tools; rerun the correct deployment. |
 | Exit `3221226505` / `0xC0000409` | Windows fail-fast; enable `ACPP_DEBUG_LEVEL=3` and rerun the device probe. Not a unique diagnosis. |
-| Atomic configure check fails | Verify the C++20 standard library and, on Linux, `libatomic` when required. |
+| Atomic configure check fails | Check the selected C++20 standard library and the failed CMake probe. See the [compiler requirements and retry commands](../install-files/dependencies.md#common-tools). |
 | GPU listed but test fails | Inspect kernel errors and USM capabilities; device enumeration alone is not sufficient. |
 
 ## Native CPU using CMake directly
 
-In Windows use the x64 developer shell, then activate the intended Python environment if needed. In Linux or macOS use your normal terminal.
+In Windows use the x64 developer shell, then activate the intended Python environment if needed. In Linux or macOS use your normal terminal. Direct CMake builds choose the shell’s default compiler unless you pass `-DCMAKE_CXX_COMPILER=...`. On Linux/WSL, add `-DCMAKE_CXX_COMPILER=/usr/bin/g++-12` to the configure command if GCC 12 is installed alongside an older default.
 
 ```text
 cmake -S core -B manual-native -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERNOVA_ENABLE_ADAPTIVECPP=OFF -DSUPERNOVA_BUILD_CLI=ON -DSUPERNOVA_BUILD_PYTHON=OFF

@@ -6,15 +6,19 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
 from .common import HOST, InstallError, root_path, run, tool, version
 
-WINDOWS_HELP = ("Install Visual Studio Build Tools with Desktop development with C++, "
-                "MSVC x64/x86 tools, and the Windows SDK. Open x64 Native Tools "
+WINDOWS_HELP = ("Install Visual Studio 2022 Build Tools or newer with Desktop development with C++, "
+                "MSVC 19.30+ (v143 or newer), and the Windows SDK. Open x64 Native Tools "
                 "Command Prompt, activate your Python environment, then rerun.")
+LINUX_CXX_HELP = ("On Ubuntu/WSL or Debian, run: sudo apt install g++-12\n"
+                  "Then run: python install-supernova.py --just-supernova\n"
+                  "Use --cxx PATH to select a compatible compiler explicitly.")
 LLVM_HELP = ("Install an official matching LLVM/Clang release with LLVM and Clang CMake "
              "development files and OpenMP. Use --llvm-prefix PATH or --llvm-version N. "
              "See docs-source/MenualBuild.md for platform commands.")
@@ -90,14 +94,63 @@ def compiler_path(name, env):
         if candidate.is_file():
             return str(candidate)
         raise InstallError(f"C++ compiler was not found at {candidate}. Check --cxx.")
-    return tool(name, env, WINDOWS_HELP if HOST == "windows" else
-                "Install a C++20 compiler and standard library, or provide --cxx PATH.")
+    hint = {"windows": WINDOWS_HELP, "linux": LINUX_CXX_HELP}.get(
+        HOST, "Install a C++20 compiler and standard library, or provide --cxx PATH.")
+    return tool(name, env, hint)
+
+
+def newest_gcc(env):
+    """Find the highest native GCC version among C++ drivers on PATH."""
+    best = None
+    best_version = (0, 0, 0)
+    for directory in dict.fromkeys(os.get_exec_path(env)):
+        try:
+            # Prefer the versioned name over its aliases within this directory.
+            candidates = sorted(
+                (path for path in Path(directory).iterdir()
+                 if re.fullmatch(r"(?:g\+\+(?:-\d+)?|c\+\+)", path.name)),
+                key=lambda path: (not path.name.startswith("g++-"), path.name),
+            )
+        except OSError:
+            continue
+        for candidate in candidates:
+            if not candidate.is_file() or not os.access(candidate, os.X_OK):
+                continue
+            executable = candidate.absolute()
+            try:
+                probe = subprocess.run(
+                    [executable, "-dM", "-E", "-x", "c++", "-"], env=env,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL, text=True, errors="replace", timeout=5,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            # Clang also defines __GNUC__ for compatibility.
+            if probe.returncode or re.search(r"^#define __clang__\b", probe.stdout, re.M):
+                continue
+            macros = dict(re.findall(
+                r"^#define (__GNUC__|__GNUC_MINOR__|__GNUC_PATCHLEVEL__) (\d+)$",
+                probe.stdout, re.M,
+            ))
+            if "__GNUC__" not in macros:
+                continue
+            found = tuple(int(macros.get(name, "0")) for name in (
+                "__GNUC__", "__GNUC_MINOR__", "__GNUC_PATCHLEVEL__"))
+            if found[0] >= 12 and found > best_version:
+                best, best_version = str(executable), found
+    return best
 
 
 def host_compiler(args, env):
     default = {"windows": "cl.exe", "macos": "clang++", "linux": "c++"}[HOST]
-    requested = args.cxx or env.get("CXX") or default
-    return compiler_path(requested, env)
+    requested = args.cxx or env.get("CXX")
+    if requested:
+        return compiler_path(requested, env)
+    if HOST == "linux":
+        gcc = newest_gcc(env)
+        if gcc:
+            return gcc
+    return compiler_path(default, env)
 
 
 def llvm_bounds(source):
