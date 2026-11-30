@@ -45,7 +45,7 @@ python install-supernova.py --core-only
 **REASON**
 Our current wsl have GCC-11 and dosent support c++ 20 atomic_ref -> what is a requirement. But thrown error is not specific
 
-### 3. We install GCC 11 on ubuntu and try to run exect commands in - 2 and 3
+### 4. We install GCC 11 on ubuntu and try to run exect commands in - 2 and 3
 
 1. RANNED:
 ```bash
@@ -61,3 +61,99 @@ SuperNova CLI: /mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNo
 ```
 **UPDATE**
 If gcc < 12 throws clear error next we well check Adaptivecpp installetion
+
+### 5. Try to build the python bindings just on Gcc.
+We get the expected pybind error.
+**resolve**
+
+```bash
+python -m pip install pybind11
+python -m pybind11 --cmakedir
+```
+**UPDATE**
+Build succeeds
+
+### 6. Try to run the tests without installing ADaptivecpp
+
+```bash
+python install-supernova.py --run-tests
+```
+**RESULT**
+Test runs successfully.
+
+### 7. Try to install ACpp without LLVM
+
+```bash
+python install-supernova.py --cpu-acpp
+```
+We get expected output -> ``Install an official matching LLVM/Clang release with LLVM and Clang CMake development files and OpenMP. Use --llvm-prefix PATH or --llvm-version N. See docs-source/MenualBuild.md for platform commands.``
+
+**RESOLVE**
+Install llvm - chek adaptivecpp-support - we are installing LLVM18 we ranned:
+```bash
+sudo apt install clang-18 llvm-18 llvm-18-dev libclang-18-dev libomp-18-dev lld-18 libboost-dev libboost-test-dev
+```
+**ERROR**
+```bash
+E: Package 'clang-18' has no installation candidate
+E: Package 'llvm-18' has no installation candidate
+E: Unable to locate package llvm-18-dev
+E: Unable to locate package libclang-18-dev
+E: Unable to locate package libomp-18-dev
+E: Package 'lld-18' has no installation candidate
+```
+**SOLLUTION**
+Updated installation guide ??
+
+**UPDATE-01**
+We got expect error of not using rebuild tag / not specifying a new directory its trying on the same directory `build-supernova-linux` - Example in my system. <br>
+``ERROR: /mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux was configured with Ninja and /usr/bin/g++-12. Requested Ninja and /usr/lib/llvm-18/bin/clang++. Choose another build directory or use --fresh.``
+
+### 7.1 Try to install AdaptiveCpp with rebuild tag same directory
+```bash
+python install-supernova.py --rebuild-acpp --cpu-acpp
+```
+If you have multiple llvm installed specify the version
+```bash
+LLVM_VERSION=18
+python install-supernova.py \
+    --cpu-acpp \
+    --llvm-version "$LLVM_VERSION"
+```
+**UPDATE**
+Adaptivecpp compiles for linux
+**CHECK**
+We ran the installetion checks for [linux](../core/readme.md#linux--wsl-bash)
+**OUTPUT**
+Expected as we just installed for cpu.
+``` bash
+=================Backend information===================
+Loaded backend 0: OpenMP
+  Found device: AdaptiveCpp OpenMP host device
+=================Backend information===================
+Loaded backend 0: OpenMP
+  Found device: AdaptiveCpp OpenMP host device
+
+=================Device information===================
+***************** Devices for backend OpenMP *****************
+Device 0:
+```
+### 8. Try to impliment oneMath with AdaptiveCpp in same directory
+1. Install [OpenBlas](../external/onemath.md#ubuntu-and-wsl-setup)
+
+2. Runned:
+```bash
+python install-supernova.py --onemath --cpu-acpp
+```
+**RESULT**
+Successfully 
+
+### 9. Try to install AdaptiveCpp with cuda
+1. we Installed [cuda-12.3](https://developer.nvidia.com/cuda-12-3-0-download-archive?target_os=Linux&target_arch=x86_64&Distribution=WSL-Ubuntu&target_version=2.0&target_type=deb_local)
+
+2. We ranned
+```bash
+python install-supernova.py --cpu-acpp --gpu-acpp --backend cuda
+```
+**ISSUE**
+If you didnt 

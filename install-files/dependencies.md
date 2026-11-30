@@ -51,7 +51,11 @@ python install-supernova.py --just-supernova --cxx cl.exe --fresh
 
 ```bash
 sudo apt update
-sudo apt install build-essential g++-12 git cmake ninja-build python3 python3-venv
+sudo apt install build-essential git cmake ninja-build python3 python3-venv
+```
+Only if you get any error mentioning ``gcc vesion mismatch`` then install any ``gcc version >= 12``
+```bash
+sudo apt install gcc-12 g++-12
 ```
 
 If your distribution already supplies GCC 13 or newer, use its matching G++ package. If Python or CMake is older than the versions in the common tools table, use a newer supported package or a Conda environment. Some toolchains also need `libatomic`. The `libnuma-dev` package is optional.
@@ -105,12 +109,48 @@ Use `python3` instead of `python` on Unix if that is the executable name. Use th
 
 AdaptiveCpp provides SYCL execution on different devices. Install the driver and development SDK for your hardware first; SuperNova does not install GPU drivers or vendor SDKs.
 
-- **Windows:** the automatic source build uses a bootstrap compiler and an integrated LLVM/AdaptiveCpp build. LLVM 20.1.8 is the default source tag when no checkout exists.
 - **Linux/WSL:** install matching official LLVM/Clang development packages and OpenMP. The installer does not build LLVM from source. Example for LLVM 18 on a distro that provides it:
-
+1. Try to install using apt it will fail in ubuntu 22.04 if so follow from step 2
   ```bash
   sudo apt install clang-18 llvm-18 llvm-18-dev libclang-18-dev libomp-18-dev lld-18 libboost-dev libboost-test-dev
   ```
+``Warning: if step 1 succeeds Do not continue. ``<br>
+``FOR- Ubuntu-22.04 or where direct package manager dosent provide LLVM``<br>
+
+1. Install Prerequisits
+```bash
+sudo apt update
+sudo apt install wget lsb-release software-properties-common gnupg ca-certificates
+```
+2. Select LLVM version change ``LLVM_VERSION=your_required_version``
+```bash
+LLVM_VERSION=18
+
+wget -O /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+chmod +x /tmp/llvm.sh
+sudo /tmp/llvm.sh "$LLVM_VERSION"
+```
+3. Install LLVM
+```bash
+sudo apt install \
+    clang-${LLVM_VERSION} \
+    llvm-${LLVM_VERSION} \
+    llvm-${LLVM_VERSION}-dev \
+    libclang-${LLVM_VERSION}-dev \
+    libomp-${LLVM_VERSION}-dev \
+    lld-${LLVM_VERSION} \
+    libboost-dev \
+    libboost-test-dev
+```
+4. Optionally verify
+```bash
+llvm-config-${LLVM_VERSION} --version
+clang++-${LLVM_VERSION} --version
+llvm-config-${LLVM_VERSION} --targets-built
+llvm-config-${LLVM_VERSION} --cmakedir
+```
+
+- **Windows:** the automatic source build uses a bootstrap compiler and an integrated LLVM/AdaptiveCpp build. LLVM 20.1.8 is the default source tag when no checkout exists. if needed different LLVM version check [menual build](../docs-source/MenualBuild.md)
 
 - **macOS:** use a compatible official LLVM and OpenMP for standalone AdaptiveCpp, or an integrated build for the generic JIT. Metal GPU support is conditional on hardware, OS and AdaptiveCpp revision.
 
