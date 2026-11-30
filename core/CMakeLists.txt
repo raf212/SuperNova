@@ -102,16 +102,26 @@ option(
     OFF
 )
 
+option(SUPERNOVA_ENABLE_ONEMATH "Link the optional oneMath BLAS dispatcher" OFF)
+if(SUPERNOVA_ENABLE_ONEMATH)
+    if(WIN32)
+        message(FATAL_ERROR "Native Windows oneMath integration is pending. Disable SUPERNOVA_ENABLE_ONEMATH to build SuperNova on Windows.")
+    endif()
+    if(NOT SUPERNOVA_ENABLE_ADAPTIVECPP)
+        message(FATAL_ERROR "This oneMath integration requires SUPERNOVA_ENABLE_ADAPTIVECPP=ON.")
+    endif()
+endif()
+
 # AdaptiveCpp requires ACPP_TARGETS for its CMake integration. Keep the normal
 # SuperNova build independent from AdaptiveCpp, and use the portable generic
 # SSCP flow as the default only when AdaptiveCpp is explicitly enabled.
 if(SUPERNOVA_ENABLE_ADAPTIVECPP)
-    if(NOT DEFINED ACPP_TARGETS OR "${ACPP_TARGETS}" STREQUAL "")
+    if("${ACPP_TARGETS}" STREQUAL "")
         set(
             ACPP_TARGETS
             "generic"
             CACHE STRING
-            "AdaptiveCpp compilation targets"
+            "AdaptiveCpp compilation targets" FORCE
         )
     endif()
 endif()
@@ -133,8 +143,8 @@ set(SUPERNOVA_PYTHON_OUTPUT_DIR "" CACHE PATH "Output directory for SuperNovaBin
 # Paths
 # =============================================================================
 
-set(HEADERS_DIR  "${CMAKE_SOURCE_DIR}/headers")
-set(SRC_DIR      "${CMAKE_SOURCE_DIR}/src")
+set(HEADERS_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/headers")
+set(SRC_DIR      "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # =============================================================================
 # Optional AdaptiveCpp / SYCL integration
@@ -153,6 +163,11 @@ if(SUPERNOVA_ENABLE_ADAPTIVECPP)
 
     message(STATUS "SuperNova: AdaptiveCpp enabled")
     message(STATUS "SuperNova: ACPP_TARGETS = ${ACPP_TARGETS}")
+endif()
+
+if(SUPERNOVA_ENABLE_ONEMATH)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../install-files/onemath-package.cmake")
+    supernova_find_onemath()
 endif()
 
 # =============================================================================
@@ -334,7 +349,6 @@ file(GLOB_RECURSE CORE_HEADERS CONFIGURE_DEPENDS
 # the extensionless `SuperNova` shim is appended explicitly so IDE generators
 # and installation/export tooling can also see it as part of the public surface.
 set(SUPERNOVA_UMBRELLA_HEADER "${HEADERS_DIR}/SuperNova")
-set(SUPERNOVA_UMBRELLA_HPP    "${HEADERS_DIR}/SuperNova.hpp")
 
 if(EXISTS "${SUPERNOVA_UMBRELLA_HEADER}")
     list(APPEND CORE_HEADERS "${SUPERNOVA_UMBRELLA_HEADER}")
@@ -533,13 +547,8 @@ function(supernova_optimize_compile TARGET_NAME)
 
     endif()
 
-    # Explicit for consistency even though most Release toolchains already
-    # define NDEBUG.
-    target_compile_definitions(
-        ${TARGET_NAME}
-        PRIVATE
-            $<$<CONFIG:Release>:NDEBUG>
-    )
+    # Keep Release assertions disabled even with caller-supplied Release flags.
+    target_compile_definitions(${TARGET_NAME} PRIVATE $<$<CONFIG:Release>:NDEBUG>)
 
     if(SUPERNOVA_IPO_SUPPORTED)
         set_property(
@@ -660,6 +669,11 @@ function(supernova_configure_core_target TARGET_NAME)
         )
     endif()
 
+    if(SUPERNOVA_ENABLE_ONEMATH)
+        target_link_libraries(${TARGET_NAME} PRIVATE ONEMATH::onemath)
+        target_compile_definitions(${TARGET_NAME} PRIVATE SN_ONEMATH_ENABLED=1)
+    endif()
+
     supernova_optimize_compile(${TARGET_NAME})
 
 endfunction()
@@ -742,7 +756,7 @@ endif()
 # Optional CLI executable
 # =============================================================================
 
-set(MAIN_SRC "${CMAKE_SOURCE_DIR}/main.cpp")
+set(MAIN_SRC "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
 
 if(SUPERNOVA_BUILD_CLI)
     if(EXISTS "${MAIN_SRC}")
@@ -755,12 +769,6 @@ if(SUPERNOVA_BUILD_CLI)
             SuperNova
             PRIVATE
                 atomiccim_core
-        )
-
-        target_include_directories(
-            SuperNova
-            PRIVATE
-                "${HEADERS_DIR}"
         )
 
         supernova_enable_adaptivecpp(
@@ -895,6 +903,7 @@ message(STATUS "  MSVC AVX2              : ${SUPERNOVA_MSVC_AVX2}")
 message(STATUS "  Fast FP                : ${SUPERNOVA_FAST_FP}")
 message(STATUS "  Warnings as errors     : ${SUPERNOVA_WARNINGS_AS_ERRORS}")
 message(STATUS "  AdaptiveCpp            : ${SUPERNOVA_ENABLE_ADAPTIVECPP}")
+message(STATUS "  oneMath BLAS           : ${SUPERNOVA_ENABLE_ONEMATH}")
 if(SUPERNOVA_ENABLE_ADAPTIVECPP)
     message(STATUS "  AdaptiveCpp targets    : ${ACPP_TARGETS}")
 endif()

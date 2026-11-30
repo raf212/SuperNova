@@ -21,14 +21,16 @@ checkout, even when invoked from another working directory.
 For an AdaptiveCpp build, pass installer options after `--`:
 
 ```bash
-python IntelliSenseCompDB.py editor-acpp --configure -- --cpu_acpp --gpu_acpp
-python IntelliSenseCompDB.py editor-cuda --configure -- --gpu_acpp --backend cuda
+python IntelliSenseCompDB.py editor-acpp --configure -- --cpu-acpp --gpu-acpp
+python IntelliSenseCompDB.py editor-cuda --configure -- --backend cuda
 ```
 
 The requested device probes must pass. To reuse an existing installation,
 supply `--acpp-prefix PATH` after `--`. Add `--no-fetch-boost` after `--` for
 offline configuration with existing Boost headers. Use a new folder if the
-compiler changes. For an existing matching build, regenerate without configuring:
+compiler changes. For a oneMath build, generate the database from the configured build
+folder. The generator checks the installed oneMath headers in the core compiler commands. For a missing package see the [oneMath guide](../external/onemath.md#troubleshoot-onemath).
+For an existing matching build, regenerate without configuring:
 
 ```bash
 python IntelliSenseCompDB.py editor-build
@@ -51,7 +53,7 @@ commands. The generator rejects foreign/stale CMake cache paths instead of
 guessing replacements.
 
 Open the repository root in VS Code on the same OS that configured the build.
-For WSL, open it using Remote - WSL (`code .` from WSL). The supplied settings
+For WSL, open it using Remote - WSL (`code .` from WSL). The repository workspace settings
 select clangd and disable Microsoft's competing C++ language engine. Install
 clangd on that host, then run **clangd: Restart language server** after switching
 builds. If you prefer Microsoft's C/C++ extension, disable clangd for the
@@ -91,6 +93,3 @@ local copies. Keep workspace settings tracked.
 | Windows and WSL share checkout | Each OS needs separate build folders. The shared active database represents only one host at a time. Regenerate on switching hosts; do not use it concurrently. |
 
 For binding source IntelliSense, configure a binding-enabled build using the [bindings guide](../core/bindings/readme.md), then select that build in the generator. The editor uses the actual compiler flags, not a manually assembled global include list. A configuration that excludes tests/bindings cannot provide their real compile commands.
-
-## Tips:
-If you are using same folder for both linux and windows build just ran a build with ```--fresh``` and restert vscode for proper intellisense

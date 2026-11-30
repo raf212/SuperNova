@@ -6,8 +6,9 @@ import argparse
 import os
 import re
 import sys
+from dataclasses import dataclass
 
-from . import adaptivecpp, project
+from . import adaptivecpp, onemath, project
 from .bindings import environment_site_packages, install_binding
 from .cuda_runtime import check_windows_cuda_driver
 from .common import CONFIGS, HOST, ROOT, InstallError, build_lock, build_path, root_path
@@ -29,17 +30,17 @@ def parser_for_install():
                                      allow_abbrev=False)
     parser.add_argument("directory", nargs="?", help="Build directory (relative to repository root)")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--just_supernova", "--just_supenova", "--just-supernova",
+    mode.add_argument("--just-supernova",
                       action="store_true", help="Build SuperNova using native CPU or an existing AdaptiveCpp")
-    mode.add_argument("--auto_all", "--auto-all", action="store_true",
+    mode.add_argument("--auto-all", action="store_true",
                       help="Require SYCL CPU, a working GPU, CLI and Python bindings")
-    mode.add_argument("--auto_any", "--auto-any", action="store_true",
+    mode.add_argument("--auto-any", action="store_true",
                       help="Try installed AdaptiveCpp CPU/GPU, fall back to native CPU")
     mode.add_argument("--install-bindings-only", action="store_true",
                       help="Install an existing extension without running CMake")
-    parser.add_argument("--cpu_acpp", "--cpu-acpp", action="store_true", help="Require AdaptiveCpp CPU execution")
-    parser.add_argument("--gpu_acpp", "--gpu-acpp", action="store_true", help="Require AdaptiveCpp GPU execution")
-    parser.add_argument("--python_bindings", "--python-bindings", action="store_true",
+    parser.add_argument("--cpu-acpp", action="store_true", help="Require AdaptiveCpp CPU execution")
+    parser.add_argument("--gpu-acpp", action="store_true", help="Require AdaptiveCpp GPU execution")
+    parser.add_argument("--python-bindings", action="store_true",
                         help="Build and install bindings. By itself this builds no CLI")
     parser.add_argument("--stage-bindings", action="store_true", help="Keep bindings in the build directory")
     parser.add_argument("--with-cli", action="store_true", help="Build the CLI alongside bindings or tests")
@@ -70,7 +71,6 @@ def parser_for_install():
                        help="Use local Boost headers only, without downloading")
 
     acpp = parser.add_argument_group("AdaptiveCpp")
-    acpp.add_argument("--custom_acpp", "--custom-acpp", help="Use this existing prefix or CMake config directory")
     acpp.add_argument("--acpp-prefix", help="AdaptiveCpp prefix (source build destination with --rebuild-acpp)")
     acpp.add_argument("--acpp-version", help="Minimum installed AdaptiveCpp package version")
     acpp.add_argument("--acpp-targets", default="generic", help="AdaptiveCpp compilation targets")
@@ -85,31 +85,39 @@ def parser_for_install():
     acpp.add_argument("--llvm-source", help="LLVM monorepo checkout for a Windows source build")
     acpp.add_argument("--llvm-tag", help="Official llvmorg-X.Y.Z tag for a Windows source build")
     acpp.add_argument("--cuda-root", help="Override the automatically discovered CUDA Toolkit prefix")
-    acpp.add_argument("--rocm-root", help="ROCm/HIP prefix for an AdaptiveCpp source build")
+    acpp.add_argument("--rocm-root", help="ROCm/HIP prefix for an AdaptiveCpp source build or oneMath rocBLAS")
     acpp.add_argument("--metal-include", help="Directory containing Metal/Metal.hpp for a source build")
     acpp.add_argument("--acpp-cmake-arg", action="append", default=[], metavar="NAME=VALUE",
                       help="Additional CMake definition for an AdaptiveCpp source build (repeatable)")
+    math = parser.add_argument_group("oneMath BLAS")
+    math.add_argument("--onemath", action="store_true", help="Enable oneMath BLAS")
+    math.add_argument("--rebuild-onemath", action="store_true",
+                      help="Build oneMath from source even if a compatible installation exists")
+    math.add_argument("--onemath-prefix", help="Existing oneMath prefix or explicit rebuild destination")
+    math.add_argument("--onemath-source", help="Alternative oneMath source checkout")
+    math.add_argument("--onemath-backend", choices=onemath.BACKENDS, action="append", default=[],
+                      help="Select BLAS backends explicitly (repeatable)")
+    math.add_argument("--onemath-cmake-arg", action="append", default=[], metavar="NAME=VALUE",
+                      help="Additional oneMath source-build CMake definition (repeatable)")
     return parser
-
-
-def normalized_argv(argv):
-    # Support --custom_acpp:PATH as well as the standard space and '=' forms.
-    return [f"--custom_acpp={arg.partition(':')[2]}"
-            if arg.startswith(("--custom_acpp:", "--custom-acpp:")) else arg for arg in argv]
 
 
 def validate(args, parser):
     if HOST not in adaptivecpp.SUPPORTED:
         parser.error(f"Unsupported platform: {HOST}")
-    if args.custom_acpp:
-        if args.acpp_prefix or args.rebuild_acpp:
-            parser.error("--custom_acpp selects an existing install. Use --acpp-prefix PATH --rebuild-acpp to build to a prefix.")
-        args.acpp_prefix = args.custom_acpp
-        args.cpu_acpp = True
+    math_options = (args.rebuild_onemath, args.onemath_prefix, args.onemath_source,
+                    args.onemath_backend, args.onemath_cmake_arg)
+    args.onemath = args.onemath or any(math_options)
+    if args.onemath and HOST == "windows":
+        parser.error(onemath.WINDOWS_UNAVAILABLE)
+    if args.rebuild_onemath and (args.check or args.just_supernova):
+        parser.error("--rebuild-onemath conflicts with --check and --just-supernova")
+    if args.onemath_prefix and (args.onemath_source or args.onemath_cmake_arg) and not args.rebuild_onemath:
+        parser.error("Source options with an explicit --onemath-prefix require --rebuild-onemath.")
     if args.core_only and (args.with_cli or args.python_bindings or args.auto_all):
         parser.error("--core-only conflicts with a CLI or bindings request")
     if args.stage_bindings and not (args.python_bindings or args.auto_all):
-        parser.error("--stage-bindings requires --python_bindings or --auto_all")
+        parser.error("--stage-bindings requires --python-bindings or --auto-all")
     if args.test_prefix is not None:
         if not re.fullmatch(r"[A-Za-z0-9_]+", args.test_prefix):
             parser.error("--test-prefix expects a nonempty suite prefix using letters, digits or underscores")
@@ -124,7 +132,7 @@ def validate(args, parser):
     if args.install_bindings_only and any((
         args.python_bindings, args.with_cli, args.cpu_acpp, args.gpu_acpp, args.rebuild_acpp,
         args.acpp_prefix, args.check, args.core_only, args.backend, args.cmake_arg, args.fresh,
-        args.require_package, args.cuda_root, args.build_tests,
+        args.require_package, args.cuda_root, args.build_tests, args.onemath,
     )):
         parser.error("--install-bindings-only accepts an existing build directory and optional --module")
     for spec in args.require_package:
@@ -135,12 +143,12 @@ def validate(args, parser):
     if args.rebuild_llvm_bootstrap and (HOST != "windows" or not args.rebuild_acpp or args.llvm_prefix):
         parser.error("--rebuild-llvm-bootstrap requires --rebuild-acpp on Windows without --llvm-prefix")
     if args.rebuild_acpp and (args.just_supernova or args.check):
-        parser.error("--rebuild-acpp conflicts with --just_supernova and --check")
+        parser.error("--rebuild-acpp conflicts with --just-supernova and --check")
     if args.llvm_tag and not re.fullmatch(r"llvmorg-\d+\.\d+\.\d+", args.llvm_tag):
         parser.error("--llvm-tag must use the official llvmorg-X.Y.Z form")
     if args.acpp_version and not re.fullmatch(r"\d+(\.\d+){0,3}", args.acpp_version):
         parser.error("--acpp-version must be a numeric CMake version")
-    if args.acpp_source or args.acpp_cmake_arg or args.rocm_root or args.metal_include:
+    if args.acpp_source or args.acpp_cmake_arg or args.metal_include or (args.rocm_root and not args.onemath):
         if not args.rebuild_acpp:
             parser.error("AdaptiveCpp source/SDK overrides require --rebuild-acpp")
     if args.cuda_root and HOST not in {"windows", "linux"}:
@@ -152,37 +160,81 @@ def validate(args, parser):
     for backend in set(args.backend) - {"auto"}:
         if backend not in adaptivecpp.SUPPORTED[HOST]:
             parser.error(f"Backend {backend} is outside this installer's {HOST} pipeline")
-    if args.backend:
-        args.gpu_acpp = True
 
 
-def select_adaptivecpp(args, tools, directory):
-    requested = any((args.cpu_acpp, args.gpu_acpp, args.auto_all, args.rebuild_acpp,
-                     args.acpp_prefix, args.llvm_prefix, args.llvm_version, args.acpp_version, args.cuda_root,
-                     args.acpp_targets != "generic"))
-    if not (requested or args.auto_any):
-        return None
-    requires_cpu = args.cpu_acpp or args.auto_all or not args.gpu_acpp
-    requires_gpu = args.gpu_acpp or args.auto_all
-    # With no requested backend, discover supported SDKs for GPU profiles and
-    # explicitly turn GPU builds off for a source CPU profile.
-    backends = tuple(dict.fromkeys(args.backend)) or (("auto",) if requires_gpu else ())
-    allow_build = requested and not (args.check or args.just_supernova or args.acpp_prefix)
+@dataclass(frozen=True)
+class InstallPlan:
+    cli: bool
+    bindings: bool
+    required_acpp: bool
+    optional_acpp: bool
+    cpu: bool
+    gpu: bool
+    backends: tuple[str, ...]
+    math_backends: tuple[str, ...]
+
+
+def plan_install(args, parser):
+    math_backends = tuple(name for name in onemath.BACKENDS if name in args.onemath_backend)
+    math_devices = tuple(onemath.BACKENDS[name] for name in math_backends)
+    math_gpu = tuple(device for device in math_devices if device != "omp")
+    selected = tuple(dict.fromkeys(args.backend))
+    gpu = bool(args.gpu_acpp or args.auto_all or selected or math_gpu)
+    cpu = args.cpu_acpp or args.auto_all or not gpu or "omp" in math_devices
+    backends = selected or math_gpu or (("auto",) if gpu else ())
+    if args.onemath:
+        if "auto" in backends and math_gpu:
+            backends = math_gpu
+        unsupported = set(backends) - {"auto", "cuda", "hip"}
+        if unsupported:
+            parser.error("No oneMath BLAS adapter for " + ", ".join(sorted(unsupported))
+                         + ". Select CPU OpenBLAS, CUDA cuBLAS or HIP rocBLAS.")
+        if math_backends and (("omp" in math_devices) != cpu or
+                              set(math_gpu) != set(backends)):
+            parser.error("--onemath-backend selections must cover the requested CPU/GPU devices. "
+                         "Use openblas for CPU, cublas for CUDA and rocblas for HIP.")
+        if any(backend not in adaptivecpp.SUPPORTED[HOST] for backend in math_gpu):
+            parser.error("The selected oneMath GPU backend has no AdaptiveCpp execution path on this OS.")
+        if HOST == "macos" and gpu:
+            parser.error("No oneMath BLAS adapter is configured for Metal. Use OpenBLAS on CPU.")
+    required_acpp = any((args.cpu_acpp, gpu, args.rebuild_acpp, args.onemath, args.acpp_prefix,
+                         args.llvm_prefix, args.llvm_version, args.acpp_version, args.cuda_root,
+                         args.acpp_targets != "generic"))
+    bindings = args.python_bindings or args.auto_all
+    implicit_auto = not any((required_acpp, args.just_supernova, args.install_bindings_only,
+                            bindings, args.core_only, args.build_tests))
+    optional_acpp = args.auto_any or implicit_auto
+    if args.build_tests:
+        cli = args.with_cli or args.auto_all
+    else:
+        cli = not args.core_only and (
+            not bindings or args.with_cli or args.just_supernova or args.cpu_acpp or gpu
+            or optional_acpp or args.acpp_prefix or args.rebuild_acpp
+        )
+    return InstallPlan(cli, bindings, required_acpp, optional_acpp, cpu, gpu, backends, math_backends)
+
+
+def select_adaptivecpp(args, plan, tools, directory):
+    if not (plan.required_acpp or plan.optional_acpp):
+        return None, ()
+    backends = plan.backends
+    allow_build = plan.required_acpp and not (args.check or args.just_supernova or args.acpp_prefix)
     try:
         if HOST == "windows" and "cuda" in backends:
             check_windows_cuda_driver()
         acpp = adaptivecpp.resolve(args, tools, directory, backends, allow_build=allow_build)
-        adaptivecpp.probe(args, tools, acpp, directory, backends, cpu=requires_cpu, gpu=requires_gpu,
-                          optional_gpu=args.auto_any and not requires_gpu)
+        backends = adaptivecpp.probe(args, tools, acpp, directory, backends, cpu=plan.cpu, gpu=plan.gpu,
+                                     optional_gpu=plan.optional_acpp and not plan.gpu and not args.onemath,
+                                     math_auto=args.onemath and backends == ("auto",))
     except InstallError as error:
-        if requested:
+        if plan.required_acpp:
             raise
         print(f"AdaptiveCpp unavailable. Selecting native CPU.\n{error}", file=sys.stderr, flush=True)
-        return None
-    return acpp
+        return None, ()
+    return acpp, backends
 
 
-def run_install(args):
+def run_install(args, plan):
     directory = build_path(args.directory)
     if directory == ROOT or directory == ROOT / "core":
         raise InstallError(f"Use a dedicated build directory. Got {directory}.")
@@ -193,18 +245,11 @@ def run_install(args):
             install_binding(directory, module=root_path(args.module) if args.module else None)
         return
     with build_lock(directory):
-        configure_install(args, directory)
+        configure_install(args, plan, directory)
 
 
-def configure_install(args, directory):
-    bindings = args.python_bindings or args.auto_all
-    if args.build_tests:
-        cli = args.with_cli or args.auto_all
-    else:
-        cli = not args.core_only and (
-            not bindings or args.with_cli or args.just_supernova or args.cpu_acpp or args.gpu_acpp
-            or args.auto_all or args.auto_any or args.acpp_prefix or args.rebuild_acpp
-        )
+def configure_install(args, plan, directory):
+    cli, bindings = plan.cli, plan.bindings
     targets = (["SuperNova CLI"] if cli else []) + (["SuperNovaBind"] if bindings else [])
     if args.build_tests:
         targets.append("SuperNovaTests")
@@ -216,10 +261,13 @@ def configure_install(args, directory):
         python_args = project.python_definitions(args, tools.env)
         if not (args.stage_bindings or args.check):
             environment_site_packages()
-    acpp = select_adaptivecpp(args, tools, directory)
+    if args.onemath:
+        onemath.warn_unverified_platform()
+    acpp, backends = select_adaptivecpp(args, plan, tools, directory)
+    math = onemath.resolve(args, plan, tools, directory, acpp, backends) if args.onemath else None
     compiler = acpp.compiler if acpp else host_compiler(args, tools.env)
     print(f"Compiler: {compiler}\nMode: {'AdaptiveCpp' if acpp else 'native CPU'}", flush=True)
-    project.build_project(args, tools, directory, compiler, acpp, cli=cli,
+    project.build_project(args, tools, directory, compiler, acpp, math, cli=cli,
                           bindings=bindings, python_args=python_args)
 
 
@@ -228,17 +276,11 @@ def main(argv=None):
         print("ERROR: The installer requires Python 3.11 or newer.", file=sys.stderr)
         return 1
     parser = parser_for_install()
-    args = parser.parse_args(normalized_argv(sys.argv[1:] if argv is None else argv))
+    args = parser.parse_args(sys.argv[1:] if argv is None else argv)
     validate(args, parser)
-    # Running with no explicit mode is the documented auto-any preset. A plain
-    # binding request uses native CPU and only the binding target.
-    if not any((args.just_supernova, args.auto_all, args.install_bindings_only, args.cpu_acpp,
-                args.gpu_acpp, args.python_bindings, args.core_only, args.rebuild_acpp, args.build_tests,
-                args.acpp_prefix, args.llvm_version, args.llvm_prefix, args.acpp_version, args.cuda_root,
-                args.acpp_targets != "generic")):
-        args.auto_any = True
+    plan = plan_install(args, parser)
     try:
-        run_install(args)
+        run_install(args, plan)
     except (InstallError, OSError) as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

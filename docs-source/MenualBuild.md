@@ -6,7 +6,7 @@ Use this guide if you want to configure LLVM, AdaptiveCpp and their CMake integr
 
 ## 1. Prepare your machine
 
-Follow [common prerequisites](../readme.md#1-install-the-prerequisites) and [AdaptiveCpp prerequisites](../core/readme.md#adaptivecpp-prerequisites). Initialize missing Git submodules recursively. Python is still needed by AdaptiveCpp's compiler driver; a source-only ZIP may omit dependencies.
+Follow [common tools](../install-files/dependencies.md#common-tools) and [AdaptiveCpp prerequisites](../install-files/dependencies.md#adaptivecpp-prerequisites). Initialize missing Git submodules recursively. Python is still needed by AdaptiveCpp's compiler driver; a source-only ZIP may omit dependencies.
 
 ## 2. Native CPU build (all three OSes)
 
@@ -28,20 +28,13 @@ The version of AdaptiveCpp checked out in `external/AdaptiveCpp` determines the 
 | Apple Metal | Apple Silicon, supported macOS and metal-cpp | `WITH_METAL_BACKEND=ON`, `METAL_INCLUDE_DIR` |
 | Vulkan | Compatible Vulkan driver/SDK and SPIR-V tools | `WITH_VULKAN_BACKEND=ON` (experimental) |
 
-For the installer-supported platform/backend matrix and SDK prerequisites, see the [core guide](../core/readme.md#backend-matrix). You can skip building AdaptiveCpp if you already have a compatible installed package; proceed to section 7 with its real prefix and compiler.
+For installer-supported platform and SDK combinations see the [dependency reference](../install-files/dependencies.md#gpu-sdk-and-driver-matrix). You can skip building AdaptiveCpp if you already have a compatible installed package; proceed to section 7 with its real prefix and compiler.
 
 SDKs: [CUDA](https://developer.nvidia.com/cuda-downloads), [ROCm](https://rocm.docs.amd.com/), [Intel GPU runtime](https://github.com/intel/compute-runtime), [Level Zero](https://github.com/oneapi-src/level-zero), [metal-cpp](https://developer.apple.com/metal/cpp/). On WSL, follow [NVIDIA's WSL guide](https://docs.nvidia.com/cuda/wsl-user-guide/): install the Linux Toolkit in WSL, not a Linux display driver. The Windows host provides GPU driver support. Windows and Linux binaries are not interchangeable.
 
 ## 4. Linux / WSL: build AdaptiveCpp using system LLVM
 
-Example for Ubuntu/Debian with LLVM 18 packages available:
-
-```bash
-sudo apt update
-sudo apt install clang-18 llvm-18 llvm-18-dev libclang-18-dev libomp-18-dev lld-18 libboost-dev libboost-test-dev
-```
-
-Use your distro packages or [apt.llvm.org](https://apt.llvm.org/) for a compatible official LLVM release. Install further Boost components if the chosen AdaptiveCpp revision asks for them. Verify:
+Install the matching development packages from the [dependency reference](../install-files/dependencies.md#adaptivecpp-prerequisites). Check the installed tools before configuring:
 
 ```bash
 llvm-config-18 --version
@@ -290,57 +283,13 @@ For a compatible OpenMP-only library-flow installation, use `-DACPP_TARGETS=omp.
 
 ### Verify actual device execution
 
-`acpp-info -l` lists devices but does not prove kernels run. The CLI's GPU-bank test exercises device memory and descriptor operations. A skipped test (exit 77) is not a GPU pass. For an independent small SYCL check, create `manual-tools/sycl-check.cpp` with this code (create the folder first if using an existing installation):
-
-```cpp
-#include <sycl/sycl.hpp>
-#include <iostream>
-#include <exception>
-#include <string_view>
-int main(int argc, char** argv) {
-    try {
-        const bool gpu = argc > 1 && std::string_view(argv[1]) == "gpu";
-        sycl::queue q = gpu ? sycl::queue{sycl::gpu_selector_v}
-                            : sycl::queue{sycl::cpu_selector_v};
-        int value = 0;
-        {
-            sycl::buffer<int, 1> b(&value, sycl::range<1>{1});
-            q.submit([&](sycl::handler& h) {
-                auto out = b.get_access<sycl::access::mode::write>(h);
-                h.single_task<class ManualCheck>([=] { out[0] = 42; });
-            });
-            q.wait_and_throw();
-        }
-        std::cout << q.get_device().get_info<sycl::info::device::name>()
-                  << ": " << value << '\n';
-        return value == 42 ? 0 : 1;
-    } catch (const std::exception& e) {
-        std::cerr << e.what() << '\n';
-        return 1;
-    }
-}
-```
-
-Compile/run with the selected AdaptiveCpp driver from section 5 or 7:
-
-```powershell
-& "$acpp\bin\acpp.exe" --acpp-targets=generic -std=c++20 manual-tools/sycl-check.cpp -o manual-tools/sycl-check.exe
-& ".\manual-tools\sycl-check.exe" cpu
-& ".\manual-tools\sycl-check.exe" gpu
-```
-
-```bash
-"$ACPP/bin/acpp" --acpp-targets=generic -std=c++20 manual-tools/sycl-check.cpp -o manual-tools/sycl-check
-./manual-tools/sycl-check cpu
-./manual-tools/sycl-check gpu
-```
-
-The printed value should be 42 on the intended device. This buffer-based smoke test is not a complete USM or coherent atomics test. Check `acpp-info -l` with no visibility mask first. To isolate OpenMP use `$env:ACPP_VISIBILITY_MASK = "omp"` in PowerShell or `ACPP_VISIBILITY_MASK=omp ./manual-sycl-unix/SuperNova` in Bash; to expose CUDA use `omp;cuda` (quote the semicolon). The runtime may still expose a CPU; a visibility mask is not a guarantee that the application selects a GPU. Remove the variable when done (`Remove-Item Env:ACPP_VISIBILITY_MASK -ErrorAction SilentlyContinue` or `unset ACPP_VISIBILITY_MASK`).
+`acpp-info -l` lists devices. Use the [standalone device probe](../install-files/BuildTest/readme.md#build-a-standalone-device-probe) to run a kernel, then use the [GPU descriptor-bank check](../core/tests/readme.md#legacy-cli-and-gpu-checks) to exercise device memory and descriptor operations. Exit 77 on the GPU-bank check means the test was skipped. For device masks and loader failures see [core diagnostics](../core/readme.md#verify-and-troubleshoot-adaptivecpp).
 
 ## 8. Other manual build workflows
 
 - [Build Python bindings directly](../core/bindings/readme.md#direct-cmake-build).
 - [Build and run C++ tests directly](../core/tests/readme.md#direct-cmake-build).
+- [Build or link oneMath manually](../external/onemath.md#manual-onemath-build-on-linux).
 - [Core CMake options and targets](../core/readme.md#cmake-targets-and-configuration).
 - [Generate the editor database](../.vscode/readme.md).
 - [Device and runtime troubleshooting](../core/readme.md#verify-and-troubleshoot-adaptivecpp).

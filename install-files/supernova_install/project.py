@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.machinery
-import os
 import struct
 import sys
 import sysconfig
@@ -31,7 +30,7 @@ def ensure_usecase(args, env):
         raise InstallError("The CLI requires missing UseCase files:\n  "
                            + "\n  ".join(map(str, missing))
                            + "\nRun git submodule update --init --recursive. "
-                           "Build just the extension with --python_bindings, or the library with --core-only.")
+                           "Build just the extension with --python-bindings, or the library with --core-only.")
 
 
 def python_definitions(args, env):
@@ -86,8 +85,8 @@ def cli_entry(build):
     return build / ("SuperNova.exe" if HOST == "windows" else "SuperNova")
 
 
-def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, python_args):
-    env = acpp.env if acpp else tools.env
+def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings, python_args):
+    env = math.env if math else acpp.env if acpp else tools.env
     if cli:
         ensure_usecase(args, env)
     if args.run_tests:
@@ -95,14 +94,16 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
     binding_output = directory / "python" / args.config
     options = {
         "SUPERNOVA_ENABLE_ADAPTIVECPP": bool(acpp),
+        "SUPERNOVA_ENABLE_ONEMATH": bool(math),
         "SUPERNOVA_BUILD_CLI": cli,
         "SUPERNOVA_BUILD_PYTHON": bindings,
         "SUPERNOVA_BUILD_TESTS": args.build_tests,
         "SUPERNOVA_FETCH_BOOST": not args.no_fetch_boost,
         "SUPERNOVA_FETCH_PYBIND11": bindings and args.fetch_pybind11,
-        "CMAKE_EXPORT_COMPILE_COMMANDS": True,
         "SUPERNOVA_REQUIRED_PACKAGES": ";".join(args.require_package),
     }
+    if math:
+        options.update(math.definitions())
     # Optional dependencies can expose native CMake options without coupling
     # their discovery/build to a particular CLI preset.
     if args.prefix_path:
@@ -116,8 +117,8 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
         options["SUPERNOVA_ENABLE_IPO"] = not acpp
     extra = extra_definitions(args.cmake_arg, {
         *(key.split(":", 1)[0] for key in options),
-        "AdaptiveCpp_DIR", "ACPP_TARGETS", "ACPP_CLANG", "CMAKE_CXX_COMPILER",
-        "CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE",
+        "oneMath_DIR", "SUPERNOVA_ONEMATH_BACKENDS", "AdaptiveCpp_DIR", "ACPP_TARGETS", "ACPP_CLANG", "CMAKE_CXX_COMPILER",
+        "CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "CMAKE_EXPORT_COMPILE_COMMANDS",
         "CMAKE_TOOLCHAIN_FILE", "Python_EXECUTABLE", "Python_INCLUDE_DIR", "Python_LIBRARY",
         "SUPERNOVA_PYTHON_OUTPUT_DIR",
     })

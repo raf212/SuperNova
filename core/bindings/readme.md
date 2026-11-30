@@ -18,28 +18,34 @@ Use `--pybind11-source PATH` for an existing source checkout or `--fetch-pybind1
 ## Build and install
 
 ```bash
-python install-supernova.py --python_bindings bindings-build
+python install-supernova.py --python-bindings bindings-build
 python -I -c "import SuperNovaBind; print(SuperNovaBind.__file__)"
 ```
 
 By itself, this builds native CPU bindings, without the CLI. Add `--with-cli` if needed. To build both CPU and GPU AdaptiveCpp bindings with the CLI, use an existing working toolchain:
 
 ```bash
-python install-supernova.py --cpu_acpp --gpu_acpp --backend cuda --python_bindings bindings-cuda
+python install-supernova.py --cpu-acpp --backend cuda --python-bindings bindings-cuda
 ```
 
-For first-time accelerator builds, see [core builds](../readme.md#build-adaptivecpp-and-supernova). `--auto_all` requires both device probes, CLI and bindings. Add `--run-tests` if you also want the [C++ tests](../tests/readme.md). With tests requested, `--with-cli` or `--auto_all` is needed to include the CLI.
+For first-time accelerator builds, see [core builds](../readme.md#build-adaptivecpp-and-supernova). `--auto-all` requires both device probes, CLI and bindings. Add `--run-tests` if you also want the [C++ tests](../tests/readme.md). With tests requested, `--with-cli` or `--auto-all` is needed to include the CLI.
 
 ## Stage or reinstall without compiling
 
 ```bash
-python install-supernova.py --python_bindings --stage-bindings staged-build
+python install-supernova.py --python-bindings --stage-bindings staged-build
 python install-supernova.py --install-bindings-only staged-build
 ```
 
-Staging leaves the ABI-specific `.pyd` (Windows) or `.so` (Unix) in `<build>/python/<config>/` and checks the import. Install-only copies an existing matching extension into the active Python environment. `--module PATH` may select a particular compiled file. Keep the same interpreter and matching runtime libraries.
+Staging leaves the ABI-specific `.pyd` (Windows) or `.so` (Unix) in `<build>/python/<config>/` and checks the import. Install-only copies an existing matching extension into the active Python environment. `--module PATH` may select a particular compiled file. Keep the same interpreter and matching runtime libraries. To check which interpreter and ABI you are using, run:
 
-The compatibility entry points are `python integrations/InstallSuperNovaBindings.py staged-build --no-build` and `python install-files/InstallSuperNovaBindings.py staged-build --no-build`. Both use the same underlying implementation. Without `--no-build`, the helper can build `SuperNovaBind` in an already configured tree. Its options are positional `build_dir`, `--no-build`, `--config` (default Release), `--module` and `--no-verify` (not recommended; skips import validation).
+```bash
+python -c "import sys, sysconfig; print(sys.executable); print(sysconfig.get_config_var('EXT_SUFFIX')); print(sysconfig.get_path('platlib'))"
+```
+
+Then verify the installed import from a separate shell with the same environment using the [isolated import command](#build-and-install).
+
+The checkout also contains the compatibility helper `python integrations/InstallSuperNovaBindings.py staged-build --no-build`. Without `--no-build` it can build `SuperNovaBind` in an already configured tree. Its options are positional `build_dir`, `--no-build`, `--config` (default Release), `--module` and `--no-verify` (which skips import validation).
 
 ## Binding API and implementation
 
@@ -65,6 +71,8 @@ core/bindings/
 | `SuperNovaBind.compute` | Runtime configuration, computer, checkpoint and transfer information. |
 
 Inspect the exported namespaces with `help(SuperNovaBind.apc)` after `import SuperNovaBind`. Source registration in `src/Module.cpp` and the binding implementations are authoritative; [Python type stubs](../../integrations/typings/SuperNovaBind/) are editor aids and may lag the implementation. For high-level model capture, use the [integration guide](../../integrations/readme.md).
+
+For optional oneMath on Linux or macOS, add `--onemath` to a binding build. Keep the selected native dependency prefixes available at import time. See [oneMath runtime setup](../../external/onemath.md#custom-paths-and-runtime-loading).
 
 ## Troubleshooting
 

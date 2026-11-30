@@ -24,7 +24,11 @@ A test request defaults to native CPU and builds the test executable and core li
 
 A prefix matches suite names from the beginning, so `Dense` selects both Dense suites. A prefix that matches nothing fails the command. `--build-tests --check` checks configuration and headers without building the executable.
 
+### Boost headers
+
 Boost.Test is compiled into `SuperNovaTests` from headers. On the first test build, CMake downloads the [Boost 1.88.0 release archive](https://archives.boost.io/release/1.88.0/source/), verifies its SHA-256 and extracts the headers and license into `external/boost/boost_1_88_0`. All build directories in the checkout reuse that folder. For an offline setup, transfer and extract that release under `external/boost`. A system Boost installation is not the discovery mechanism for this snapshot. Confirm the path is `external/boost/boost_1_88_0/boost/test/included/unit_test.hpp`, then add `--no-fetch-boost`. The ordinary core, CLI and bindings builds skip this download.
+
+### Rerun suites with CTest
 
 To list or rerun suites without rebuilding:
 
@@ -45,14 +49,14 @@ python install-supernova.py --build-tests --check test-build
 The second command configures only (it may download headers). Do not combine `--check` with `--run-tests` or `--test-prefix`. For an existing compatible AdaptiveCpp install:
 
 ```bash
-python install-supernova.py --cpu_acpp --gpu_acpp --backend cuda --run-tests test-build-cuda
+python install-supernova.py --cpu-acpp --backend cuda --run-tests test-build-cuda
 ```
 
-Device probes must pass before tests run. For source builds or other backends follow the [core guide](../readme.md#build-adaptivecpp-and-supernova) and add the test option. The current Boost suites are host-side checks, not GPU training tests.
+For an AdaptiveCpp build, the requested [dependency probes](../../install-files/BuildTest/readme.md) run before the tests. For source builds or other backends follow the [core guide](../readme.md#build-adaptivecpp-and-supernova) and add the test option. The current Boost suites are host-side checks, not GPU training tests.
 
 ### Read the output
 
-CTest registers three suites containing ten Boost cases in this snapshot. `ctest --test-dir test-build --verbose` prints successful suite output too; a nonzero result indicates failure. For individual assertions, run the executable directly:
+CTest registers three suites containing ten Boost cases in this snapshot. All three suites passed in the native Debian 13 validation. `ctest --test-dir test-build --verbose` prints successful suite output too; a nonzero result indicates failure. For individual assertions, run the executable directly:
 
 ```bash
 ./test-build/SuperNovaTests --log_level=all
@@ -60,6 +64,16 @@ CTest registers three suites containing ten Boost cases in this snapshot. `ctest
 ```
 
 PowerShell: use `& ".\test-build\SuperNovaTests.exe"` with the same options. `--test-prefix` filters CTest suite names, not individual case names; all source files still compile. A prefix with no matching tests is an error.
+
+## Troubleshoot CTest
+
+| Symptom | What to check |
+| --- | --- |
+| Boost download or missing header error | Check the [pinned Boost layout](#boost-headers). Use `--no-fetch-boost` after placing the headers there. |
+| CTest reports zero tests | Verify that `SUPERNOVA_BUILD_TESTS=ON` in that build's CMake cache and use `ctest --test-dir test-build -N`. |
+| Test executable is missing | Run `--build-tests` without `--check`, then rerun CTest against the same folder and build configuration. |
+| A suite fails | Rerun with `--output-on-failure`. Use the executable's `--run_test=Suite/Case` option for a single case. |
+| An AdaptiveCpp probe fails first | Fix the reported device before running the host suites. See [dependency probes](../../install-files/BuildTest/readme.md). |
 
 ## Add a test
 
