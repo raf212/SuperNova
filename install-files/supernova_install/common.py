@@ -111,6 +111,15 @@ def configure(cmake, ninja, source, build, config, compiler, args, env, hint, *,
         raise InstallError(f"{build} was configured with {cache.get('CMAKE_GENERATOR')} and "
                            f"{previous_compiler}. Requested Ninja and {compiler}. "
                            "Choose another build directory or use --fresh.")
+    # Clang can make CMake prefer llvm-mt.exe even when that bootstrap tool
+    # lacks libxml2. Use the SDK manifest tool from the activated MSVC
+    # environment unless the caller explicitly selects a different tool.
+    if HOST == "windows" and not any(
+        arg.startswith(("-DCMAKE_MT=", "-DCMAKE_MT:")) for arg in args
+    ):
+        mt = tool("mt.exe", env, "Install the Windows SDK with Visual Studio C++ Build Tools.")
+        print(f"Windows manifest tool: {mt}", flush=True)
+        args = [*args, definition("CMAKE_MT:FILEPATH", mt)]
     run([cmake, *(["--fresh"] if fresh else []), "-S", source, "-B", build,
          "-G", "Ninja", definition("CMAKE_MAKE_PROGRAM", ninja),
          definition("CMAKE_BUILD_TYPE", config), definition("CMAKE_CXX_COMPILER", compiler),
