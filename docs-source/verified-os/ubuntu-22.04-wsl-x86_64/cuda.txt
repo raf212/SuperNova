@@ -1,0 +1,71 @@
+===== CUDA_PATH =====
+
+===== nvcc location =====
+===== Installed CUDA directories =====
+lrwxrwxrwx  1 root root   22 Nov 30 16:30 /usr/local/cuda -> /etc/alternatives/cuda
+lrwxrwxrwx  1 root root   25 Nov 30 16:30 /usr/local/cuda-12 -> /etc/alternatives/cuda-12
+drwxr-xr-x 15 root root 4096 Nov 30 16:30 /usr/local/cuda-12.3
+===== Installed CUDA packages =====
+ii  cuda-cccl-12-3                  12.3.52-1                                                        amd64        CUDA CCCL
+ii  cuda-command-line-tools-12-3    12.3.0-1                                                         amd64        CUDA command-line tools
+ii  cuda-compiler-12-3              12.3.0-1                                                         amd64        CUDA compiler
+ii  cuda-crt-12-3                   12.3.52-1                                                        amd64        CUDA crt
+ii  cuda-cudart-12-3                12.3.52-1                                                        amd64        CUDA Runtime native Libraries
+ii  cuda-cudart-dev-12-3            12.3.52-1                                                        amd64        CUDA Runtime native dev links, headers
+ii  cuda-cuobjdump-12-3             12.3.52-1                                                        amd64        CUDA cuobjdump
+ii  cuda-cupti-12-3                 12.3.52-1                                                        amd64        CUDA profiling tools runtime libs.
+ii  cuda-cupti-dev-12-3             12.3.52-1                                                        amd64        CUDA profiling tools interface.
+ii  cuda-cuxxfilt-12-3              12.3.52-1                                                        amd64        CUDA cuxxfilt
+ii  cuda-documentation-12-3         12.3.52-1                                                        amd64        CUDA documentation
+ii  cuda-driver-dev-12-3            12.3.52-1                                                        amd64        CUDA Driver native dev stub library
+ii  cuda-gdb-12-3                   12.3.52-1                                                        amd64        CUDA-GDB
+ii  cuda-libraries-12-3             12.3.0-1                                                         amd64        CUDA Libraries 12.3 meta-package
+ii  cuda-libraries-dev-12-3         12.3.0-1                                                         amd64        CUDA Libraries 12.3 development meta-package
+ii  cuda-nsight-12-3                12.3.52-1                                                        amd64        CUDA nsight
+ii  cuda-nsight-compute-12-3        12.3.0-1                                                         amd64        NVIDIA Nsight Compute
+ii  cuda-nsight-systems-12-3        12.3.0-1                                                         amd64        NVIDIA Nsight Systems
+ii  cuda-nvcc-12-3                  12.3.52-1                                                        amd64        CUDA nvcc
+ii  cuda-nvdisasm-12-3              12.3.52-1                                                        amd64        CUDA disassembler
+ii  cuda-nvml-dev-12-3              12.3.52-1                                                        amd64        NVML native dev links, headers
+ii  cuda-nvprof-12-3                12.3.52-1                                                        amd64        CUDA Profiler tools
+ii  cuda-nvprune-12-3               12.3.52-1                                                        amd64        CUDA nvprune
+ii  cuda-nvrtc-12-3                 12.3.52-1                                                        amd64        NVRTC native runtime libraries
+ii  cuda-nvrtc-dev-12-3             12.3.52-1                                                        amd64        NVRTC native dev links, headers
+ii  cuda-nvtx-12-3                  12.3.52-1                                                        amd64        NVIDIA Tools Extension
+ii  cuda-nvvm-12-3                  12.3.52-1                                                        amd64        CUDA nvvm
+ii  cuda-nvvp-12-3                  12.3.52-1                                                        amd64        CUDA Profiler tools
+ii  cuda-opencl-12-3                12.3.52-1                                                        amd64        CUDA OpenCL native Libraries
+ii  cuda-opencl-dev-12-3            12.3.52-1                                                        amd64        CUDA OpenCL native dev links, headers
+ii  cuda-profiler-api-12-3          12.3.52-1                                                        amd64        CUDA Profiler API
+ii  cuda-repo-wsl-ubuntu-12-3-local 12.3.0-1                                                         amd64        cuda repository configuration files
+ii  cuda-sanitizer-12-3             12.3.52-1                                                        amd64        CUDA Sanitizer
+ii  cuda-toolkit-12-3               12.3.0-1                                                         amd64        CUDA Toolkit 12.3 meta-package
+ii  cuda-toolkit-12-3-config-common 12.3.52-1                                                        all          Common config package for CUDA Toolkit 12.3.
+ii  cuda-toolkit-12-config-common   12.3.52-1                                                        all          Common config package for CUDA Toolkit 12.
+ii  cuda-toolkit-config-common      12.3.52-1                                                        all          Common config package for CUDA Toolkit.
+ii  cuda-tools-12-3                 12.3.0-1                                                         amd64        CUDA Tools meta-package
+ii  cuda-visual-tools-12-3          12.3.0-1                                                         amd64        CUDA visual tools
+ii  libcublas-12-3                  12.3.2.9-1                                                       amd64        CUBLAS native runtime libraries
+ii  libcublas-dev-12-3              12.3.2.9-1                                                       amd64        CUBLAS native dev links, headers
+===== NVIDIA Driver =====
+Mon Nov 30 19:23:13 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 615.78.05              KMD Version: 617.42        CUDA UMD Version: 13.4     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 3080        On  |   00000000:02:00.0  On |                  N/A |
+| 63%   51C    P0            112W /  370W |    2367MiB /  10240MiB |      0%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|    0   N/A  N/A              28      G   /Xwayland                             N/A      |
+|    0   N/A  N/A              28      G   /Xwayland                             N/A      |
++-----------------------------------------------------------------------------------------+
