@@ -96,7 +96,7 @@ Python 3.12 is an example; the installer needs 3.11 or newer. You can also use a
 If you prefer to install CMake or Ninja in your active Python environment:
 
 ```bash
-python -m pip install 'cmake>=3.24' ninja
+python -m pip install 'cmake>=3.25' ninja
 ```
 
 Use `python3` instead of `python` on Unix if that is the executable name. Use the same interpreter throughout, especially when building bindings.
