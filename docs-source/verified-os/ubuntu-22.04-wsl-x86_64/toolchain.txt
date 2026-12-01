@@ -1,0 +1,56 @@
+===== Git =====
+git version 2.34.1
+===== Python =====
+Python 3.12.16
+===== CMake =====
+cmake version 4.4.5
+
+CMake suite maintained and supported by Kitware (kitware.com/cmake).
+===== Ninja =====
+1.13.2.git.kitware.jobserver-pipe-1
+===== GCC =====
+gcc-12 (Ubuntu 12.3.0-1ubuntu1~22.04.3) 12.3.0
+Copyright (C) 2022 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+===== G++ =====
+g++-12 (Ubuntu 12.3.0-1ubuntu1~22.04.3) 12.3.0
+Copyright (C) 2022 Free Software Foundation, Inc.
+This is free software; see the source for copying conditions.  There is NO
+warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+===== Clang =====
+Ubuntu clang version 18.1.8 (++20240731024944+3b5b5c1ec4a3-1~exp1~20240731145000.144)
+Target: x86_64-pc-linux-gnu
+Thread model: posix
+InstalledDir: /usr/bin
+===== LLVM =====
+18.1.8
+AArch64 AMDGPU ARM AVR BPF Hexagon Lanai LoongArch Mips MSP430 NVPTX PowerPC RISCV Sparc SystemZ VE WebAssembly X86 XCore M68k Xtensa
+/usr/lib/llvm-18/lib/cmake/llvm
+===== CUDA =====
+Command 'nvcc' not found, but can be installed with:
+sudo apt install nvidia-cuda-toolkit
+===== NVIDIA Driver =====
+Mon Nov 30 19:22:43 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 615.78.05              KMD Version: 617.42        CUDA UMD Version: 13.4     |
++-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA GeForce RTX 3080        On  |   00000000:02:00.0  On |                  N/A |
+| 63%   50C    P0            100W /  370W |    2383MiB /  10240MiB |     11%      Default |
+|                                         |                        |                  N/A |
++-----------------------------------------+------------------------+----------------------+
+
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI              PID   Type   Process name                        GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|    0   N/A  N/A              28      G   /Xwayland                             N/A      |
+|    0   N/A  N/A              37      G   /Xwayland                             N/A      |
++-----------------------------------------------------------------------------------------+

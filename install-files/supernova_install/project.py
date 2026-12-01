@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import importlib.machinery
-import os
 import struct
 import sys
 import sysconfig
@@ -31,7 +30,7 @@ def ensure_usecase(args, env):
         raise InstallError("The CLI requires missing UseCase files:\n  "
                            + "\n  ".join(map(str, missing))
                            + "\nRun git submodule update --init --recursive. "
-                           "Build just the extension with --python_bindings, or the library with --core-only.")
+                           "Build just the extension with --python-bindings, or the library with --core-only.")
 
 
 def python_definitions(args, env):
@@ -86,8 +85,8 @@ def cli_entry(build):
     return build / ("SuperNova.exe" if HOST == "windows" else "SuperNova")
 
 
-def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, python_args):
-    env = acpp.env if acpp else tools.env
+def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings, python_args):
+    env = math.env if math else acpp.env if acpp else tools.env
     if cli:
         ensure_usecase(args, env)
     if args.run_tests:
@@ -95,14 +94,16 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
     binding_output = directory / "python" / args.config
     options = {
         "SUPERNOVA_ENABLE_ADAPTIVECPP": bool(acpp),
+        "SUPERNOVA_ENABLE_ONEMATH": bool(math),
         "SUPERNOVA_BUILD_CLI": cli,
         "SUPERNOVA_BUILD_PYTHON": bindings,
         "SUPERNOVA_BUILD_TESTS": args.build_tests,
         "SUPERNOVA_FETCH_BOOST": not args.no_fetch_boost,
         "SUPERNOVA_FETCH_PYBIND11": bindings and args.fetch_pybind11,
-        "CMAKE_EXPORT_COMPILE_COMMANDS": True,
         "SUPERNOVA_REQUIRED_PACKAGES": ";".join(args.require_package),
     }
+    if math:
+        options.update(math.definitions())
     # Optional dependencies can expose native CMake options without coupling
     # their discovery/build to a particular CLI preset.
     if args.prefix_path:
@@ -116,8 +117,8 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
         options["SUPERNOVA_ENABLE_IPO"] = not acpp
     extra = extra_definitions(args.cmake_arg, {
         *(key.split(":", 1)[0] for key in options),
-        "AdaptiveCpp_DIR", "ACPP_TARGETS", "ACPP_CLANG", "CMAKE_CXX_COMPILER",
-        "CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE",
+        "oneMath_DIR", "SUPERNOVA_ONEMATH_BACKENDS", "AdaptiveCpp_DIR", "ACPP_TARGETS", "ACPP_CLANG", "CMAKE_CXX_COMPILER",
+        "CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE", "CMAKE_EXPORT_COMPILE_COMMANDS",
         "CMAKE_TOOLCHAIN_FILE", "Python_EXECUTABLE", "Python_INCLUDE_DIR", "Python_LIBRARY",
         "SUPERNOVA_PYTHON_OUTPUT_DIR",
     })
@@ -127,9 +128,19 @@ def build_project(args, tools, directory, compiler, acpp, *, cli, bindings, pyth
     cmake_args += extra
     package_hint = (" Verify the installed package version and add its installation prefix "
                     "with --prefix-path." if args.require_package else "")
+    fresh = args.fresh or bool(acpp and args.rebuild_acpp)
+    if HOST == "linux" and not (fresh or acpp or args.cxx or env.get("CXX")):
+        cache = read_cache(directory)
+        previous = cache.get("CMAKE_CXX_COMPILER")
+        if (cache.get("CMAKE_GENERATOR") == "Ninja"
+                and cache.get("SUPERNOVA_ENABLE_ADAPTIVECPP", "OFF") == "OFF"
+                and previous and Path(previous) != Path(compiler)):
+            print(f"Refreshing CMake cache for the automatically selected compiler: "
+                  f"{previous} -> {compiler}", flush=True)
+            fresh = True
     configure(tools.cmake, tools.ninja, ROOT / "core", directory, args.config,
               compiler, cmake_args, env, BUILD_HINT + (f" {ACPP_HINT}" if acpp else "") + package_hint,
-              fresh=args.fresh or bool(acpp and args.rebuild_acpp))
+              fresh=fresh)
     if not args.no_intellisense:
         editor = ROOT / "install-files" / "IntelliSenseCompDB.py"
         command = [sys.executable, editor, directory]

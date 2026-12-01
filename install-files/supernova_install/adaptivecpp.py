@@ -13,9 +13,9 @@ from pathlib import Path
 
 from .common import (HOST, ROOT, InstallError, build_lock, compile_targets, configure, definition,
                      extra_definitions, read_cache, root_path, run, tool, version)
-from .cuda_runtime import cuda_environment, cuda_root, prepend_paths, validate_cuda_sdk
+from .cuda_runtime import CUDA_LIBDEVICE, cuda_environment, cuda_nvcc, cuda_root, prepend_paths, select_cuda_sdk
 from .toolchain import host_compiler, llvm_tools
-from .windows_llvm import BOOTSTRAP_ROOT, integrated_options
+from .windows_llvm import BOOTSTRAP_ROOT, integrated_options, windows_llvm_source
 from .windows_runtime import install_runtime
 
 BACKENDS = {
@@ -53,6 +53,7 @@ class AdaptiveCpp:
     targets: str
     env: dict[str, str]
     cuda_root: Path | None = None
+    rocm_root: Path | None = None
 
     def definitions(self):
         return [
@@ -116,8 +117,7 @@ def backend_definitions(args, backends, source):
     files = [source / "CMakeLists.txt", source / "src" / "runtime" / "CMakeLists.txt"]
     text = "\n".join(path.read_text(encoding="utf-8", errors="replace")
                      for path in files if path.is_file())
-    # Auto leaves SDK discovery to AdaptiveCpp. Clear any selected backend
-    # flags left by a previous explicit profile, including disabled ones.
+    # Auto leaves other SDKs to AdaptiveCpp. Clear flags from earlier profiles.
     possible = {name for name, _ in BACKENDS.values() if re.search(r"\b" + name + r"\b", text)}
     selected = set(backends)
     explicit = selected - {"auto"}
@@ -132,7 +132,6 @@ def backend_definitions(args, backends, source):
         result = [definition(name, backend in selected) for backend, (name, _) in BACKENDS.items()
                   if name in possible]
     for attribute, variable, sentinel, backend in (
-        ("cuda_root", "CUDA_TOOLKIT_ROOT_DIR", "nvvm/libdevice/libdevice.10.bc", "cuda"),
         ("rocm_root", "ROCM_PATH", None, "hip"),
         ("metal_include", "METAL_INCLUDE_DIR", "Metal/Metal.hpp", "metal"),
     ):
@@ -141,11 +140,34 @@ def backend_definitions(args, backends, source):
             if not path.is_dir() or (sentinel and not (path / sentinel).is_file()):
                 raise InstallError(f"{backend}: missing {path / sentinel if sentinel else path}. {HINTS[backend]}")
             result.append(definition(variable, path))
-            if backend == "cuda":
-                # AdaptiveCpp caches its own libdevice discovery independently
-                # of FindCUDA, so pin it when the Toolkit is explicit.
-                result.append(definition("CUDA_DEVICE_LIBS_PATH:PATH", path / "nvvm" / "libdevice"))
     return result
+
+
+def wants_cuda_sdk(args, backends):
+    return HOST in {"windows", "linux"} and bool(args.cuda_root or {"cuda", "auto"}.intersection(backends))
+
+
+def cuda_build_options(args, tools, backends, llvm_version, header):
+    if not wants_cuda_sdk(args, backends):
+        return tools, [], None
+    try:
+        root = select_cuda_sdk(tools.env, llvm_version, header, explicit=args.cuda_root)
+    except InstallError as error:
+        if args.cuda_root or "cuda" in backends:
+            raise
+        print(f"Skipping the CUDA backend in auto mode.\n{error}", flush=True)
+        return tools, [definition("WITH_CUDA_BACKEND", False)], None
+
+    env = cuda_environment(tools.env, root)
+    nvcc = cuda_nvcc(root)
+    # FindCUDA clears its cached nvcc when the Toolkit root changes.
+    env["CUDA_NVCC_EXECUTABLE"] = str(nvcc)
+    options = [
+        definition("CUDA_TOOLKIT_ROOT_DIR:PATH", root),
+        definition("CUDA_NVCC_EXECUTABLE:FILEPATH", nvcc),
+        definition("CUDA_DEVICE_LIBS_PATH:PATH", (root / CUDA_LIBDEVICE).parent),
+    ]
+    return replace(tools, env=env), options, root
 
 
 def install_acpp(tools, args, source, build, clang, definitions, env, jobs):
@@ -153,7 +175,7 @@ def install_acpp(tools, args, source, build, clang, definitions, env, jobs):
         "CMAKE_INSTALL_PREFIX", "CMAKE_CXX_COMPILER", "CMAKE_BUILD_TYPE",
         "CMAKE_MAKE_PROGRAM", "CMAKE_TOOLCHAIN_FILE", "ACPP_COMPILER_FEATURE_PROFILE",
         *(name for name, _ in BACKENDS.values()),
-        *(item[2:].split("=", 1)[0] for item in definitions if item.startswith("-D")),
+        *(item[2:].split("=", 1)[0].split(":", 1)[0] for item in definitions if item.startswith("-D")),
     }
     options = [*definitions, definition("ACPP_COMPILER_FEATURE_PROFILE", "full"),
                *extra_definitions(args.acpp_cmake_arg, fixed)]
@@ -177,23 +199,28 @@ def rebuild(args, tools, build, backends):
     dependency_build = build / "_deps" / "adaptivecpp-build"
     if prefix in (source, ROOT, build, dependency_build) or prefix.is_relative_to(dependency_build):
         raise InstallError(f"Choose a dedicated AdaptiveCpp installation prefix, got {prefix}.")
-    if args.cuda_root:
-        cuda = root_path(args.cuda_root)
-        validate_cuda_sdk(cuda)
-        tools = replace(tools, env=cuda_environment(tools.env, cuda))
     backend_args = backend_definitions(args, backends, source)
     if HOST == "windows":
         if prefix.is_relative_to(BOOTSTRAP_ROOT) or build.is_relative_to(BOOTSTRAP_ROOT):
             raise InstallError(f"Choose build and install directories outside {BOOTSTRAP_ROOT}.")
         # Keep the shared compiler stable while the integrated build uses it.
         with build_lock(BOOTSTRAP_ROOT):
-            llvm, integrated_build, clang, definitions, env = integrated_options(
-                args, tools, source, prefix, dependency_build, args.jobs
+            llvm, llvm_version = windows_llvm_source(args, tools, source)
+            tools, cuda_args, cuda = cuda_build_options(
+                args, tools, backends, llvm_version, llvm / "clang/include/clang/Basic/Cuda.h"
             )
-            install_acpp(tools, args, llvm, integrated_build, clang,
-                         definitions + backend_args, env, args.jobs)
+            integrated_source, integrated_build, clang, definitions, env = integrated_options(
+                args, tools, source, prefix, dependency_build, args.jobs, llvm, llvm_version
+            )
+            install_acpp(tools, args, integrated_source, integrated_build, clang,
+                         definitions + backend_args + cuda_args, env, args.jobs)
     else:
         clang, cmake_dir = llvm_tools(args, tools.env, source=source)
+        cuda_args, cuda = [], None
+        if wants_cuda_sdk(args, backends):
+            llvm_version = version(run([clang, "--version"], env=tools.env, capture=True).splitlines()[0])
+            header = cmake_dir / "../../../include/clang/Basic/Cuda.h"
+            tools, cuda_args, cuda = cuda_build_options(args, tools, backends, llvm_version, header)
         # Integrated LLVM remains an alternative on macOS where the standalone
         # plugin can be unsuitable. The kernel check verifies the actual result.
         definitions = [definition("CMAKE_INSTALL_PREFIX", prefix),
@@ -201,29 +228,44 @@ def rebuild(args, tools, build, backends):
                        definition("Clang_DIR", cmake_dir.parent / "clang"),
                        definition("CLANG_EXECUTABLE_PATH", clang)]
         install_acpp(tools, args, source, dependency_build, clang,
-                     definitions + backend_args, tools.env, args.jobs)
-    return prefix
+                     definitions + backend_args + cuda_args, tools.env, args.jobs)
+    return prefix, cuda
 
 
-def init_submodules(env):
+def init_submodules(env, *paths):
     if not (ROOT / ".gitmodules").is_file() or not (ROOT / ".git").exists():
         raise InstallError("Missing checkout submodule metadata. Apply this ZIP over the repository "
                            "and run git submodule update --init --recursive.")
     git = tool("git", env, "Install Git to initialize repository submodules.")
-    run([git, "-C", ROOT, "submodule", "update", "--init", "--recursive"], env=env,
+    run([git, "-C", ROOT, "submodule", "update", "--init", "--recursive", *paths], env=env,
         hint="Check submodule access and local changes. See .gitmodules for upstream URLs.")
+
+
+def selected_rocm_root(args, tools, build, prefix):
+    if args.rocm_root:
+        root = root_path(args.rocm_root)
+        if not root.is_dir():
+            raise InstallError(f"ROCm root not found: {root}. Check --rocm-root.")
+        return root
+    cache = read_cache(build / "_deps" / "adaptivecpp-build")
+    recorded = cache.get("ROCM_PATH") if cache.get("CMAKE_INSTALL_PREFIX") == str(prefix) else None
+    locations = [recorded, tools.env.get("ROCM_PATH"), tools.env.get("HIP_PATH"), "/opt/rocm"]
+    return next((root_path(path) for path in locations if path and root_path(path).is_dir()), None)
 
 
 def resolve(args, tools, build, backends, *, allow_build):
     locations = candidates(args, tools.env)
     local = build / "_deps" / "adaptivecpp-install"
+    built_cuda = None
     if not args.acpp_prefix:
         locations.insert(0, local)
     if args.rebuild_acpp:
-        locations = [rebuild(args, tools, build, backends)]
+        prefix, built_cuda = rebuild(args, tools, build, backends)
+        locations = [prefix]
     elif (allow_build and not args.acpp_prefix
           and not any(package_dir(location) for location in locations)):
-        locations = [rebuild(args, tools, build, backends)]
+        prefix, built_cuda = rebuild(args, tools, build, backends)
+        locations = [prefix]
     errors = []
     for location in locations:
         config = package_dir(location)
@@ -235,12 +277,13 @@ def resolve(args, tools, build, backends, *, allow_build):
             if not prefix:
                 raise InstallError(f"{config} exists but its acpp-info executable could not be located.")
             # A CPU-only installation must not acquire a vendor runtime dependency.
-            cuda_enabled = (args.cuda_root or "cuda" in backends or
+            cuda_enabled = (args.cuda_root or "cuda" in backends or (args.onemath and "auto" in backends) or
                             (prefix / "bin" / "hipSYCL" / "rt-backend-cuda.dll").is_file() or
                             any((prefix / lib / "hipSYCL" / "librt-backend-cuda.so").is_file()
                                 for lib in ("lib", "lib64")))
-            cuda = (cuda_root(prefix, tools.env, explicit=args.cuda_root, build=build)
-                    if HOST in {"windows", "linux"} and cuda_enabled else None)
+            cuda = built_cuda
+            if cuda is None and HOST in {"windows", "linux"} and cuda_enabled:
+                cuda = cuda_root(prefix, tools.env, explicit=args.cuda_root, build=build)
             env = runtime_environment(prefix, tools.env, cuda=cuda)
             if cuda is not None:
                 print(f"CUDA runtime SDK: {cuda}", flush=True)
@@ -261,7 +304,12 @@ def resolve(args, tools, build, backends, *, allow_build):
                 # Use the compiler this installation records when available,
                 # then try a matching, separately installed LLVM.
                 clang = configured_clang(prefix) or llvm_tools(args, env)[0]
-            result = AdaptiveCpp(prefix, config, clang, args.acpp_targets, env, cuda)
+            rocm = None
+            if args.onemath and (args.rocm_root or {"hip", "auto"}.intersection(backends)):
+                rocm = selected_rocm_root(args, tools, build, prefix)
+                if rocm:
+                    prepend_paths(env, "LD_LIBRARY_PATH", [rocm / "lib", rocm / "lib64"])
+            result = AdaptiveCpp(prefix, config, clang, args.acpp_targets, env, cuda, rocm)
             validate_installed_version(result, args)
             print(f"AdaptiveCpp package: {config}\nAdaptiveCpp compiler: {clang}", flush=True)
             return result
@@ -295,9 +343,9 @@ def validate_installed_version(acpp, args):
     # AdaptiveCpp package reports its actual version and search location.
 
 
-def probe(args, tools, acpp, build, backends, *, cpu, gpu, optional_gpu=False):
-    source = ROOT / "install-files" / "probe"
-    probe_build = build / "_deps" / "device-probe"
+def probe(args, tools, acpp, build, backends, *, cpu, gpu, optional_gpu=False, math_auto=False):
+    source = ROOT / "install-files" / "BuildTest"
+    probe_build = build / "_deps" / "build-test" / "device"
     definitions = acpp.definitions()
     if args.prefix_path:
         definitions.append(definition("CMAKE_PREFIX_PATH",
@@ -316,8 +364,6 @@ def probe(args, tools, acpp, build, backends, *, cpu, gpu, optional_gpu=False):
     compile_targets(tools.cmake, probe_build, "Release", args.jobs, ["supernova-device-probe"],
                     acpp.env, ACPP_HINT)
     executable = device_probe_binary(probe_build)
-    if not (cpu or gpu or optional_gpu):
-        return
     if HOST == "windows":
         with (
             tempfile.TemporaryDirectory(prefix="runtime-", dir=probe_build) as temporary,
@@ -340,14 +386,32 @@ def probe(args, tools, acpp, build, backends, *, cpu, gpu, optional_gpu=False):
                 # runtime, with no CUDA SDK or AdaptiveCpp DLLs on PATH.
                 windows = Path(env.get("SYSTEMROOT") or r"C:\Windows")
                 env["PATH"] = os.pathsep.join(map(str, (windows / "System32", windows)))
-            run_probe(acpp, build, deployed, backends, env, cpu=cpu, gpu=gpu,
+            run_probe(acpp, deployed, backends, env, cpu=cpu, gpu=gpu,
                       optional_gpu=optional_gpu, cwd=deployed.parent)
     else:
-        run_probe(acpp, build, executable, backends, acpp.env, cpu=cpu, gpu=gpu,
+        if math_auto:
+            backends = available_math_backends(acpp, executable)
+        run_probe(acpp, executable, backends, acpp.env, cpu=cpu, gpu=gpu and not math_auto,
                   optional_gpu=optional_gpu)
+    return backends
 
 
-def run_probe(acpp, build, executable, backends, env, *, cpu, gpu, optional_gpu, cwd=None):
+def available_math_backends(acpp, executable):
+    available = []
+    errors = []
+    for backend in ("cuda", "hip"):
+        try:
+            probe_gpu(acpp, (backend,), executable=executable)
+        except InstallError as error:
+            errors.append(str(error))
+        else:
+            available.append(backend)
+    if not available:
+        raise InstallError("No usable CUDA or HIP device for oneMath GPU BLAS.\n" + "\n".join(errors))
+    return tuple(available)
+
+
+def run_probe(acpp, executable, backends, env, *, cpu, gpu, optional_gpu, cwd=None):
     if cpu:
         hint = ACPP_HINT
         if HOST == "windows":
@@ -359,7 +423,7 @@ def run_probe(acpp, build, executable, backends, env, *, cpu, gpu, optional_gpu,
             timeout=90, hint=hint, cwd=cwd)
     if gpu or optional_gpu:
         try:
-            probe_gpu(acpp, build, backends or ("auto",), executable=executable, env=env, cwd=cwd)
+            probe_gpu(acpp, backends or ("auto",), executable=executable, env=env, cwd=cwd)
         except InstallError as error:
             if gpu:
                 raise
@@ -367,9 +431,7 @@ def run_probe(acpp, build, executable, backends, env, *, cpu, gpu, optional_gpu,
                   file=sys.stderr, flush=True)
 
 
-def probe_gpu(acpp, build, backends, *, executable=None, env=None, cwd=None):
-    if executable is None:
-        executable = device_probe_binary(build / "_deps" / "device-probe")
+def probe_gpu(acpp, backends, *, executable, env=None, cwd=None):
     base_env = acpp.env if env is None else env
     for backend in backends:
         env = base_env.copy()

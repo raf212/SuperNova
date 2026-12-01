@@ -3,7 +3,7 @@
 
     python IntelliSenseCompDB.py "x" --configure
     python IntelliSenseCompDB.py "x"
-    python IntelliSenseCompDB.py "x" --configure -- --cpu_acpp --gpu_acpp
+    python IntelliSenseCompDB.py "x" --configure -- --cpu-acpp --gpu-acpp
 
 Paths are relative to the repository root. The default directory is
 build-supernova-windows, build-supernova-linux or build-supernova-macos.
@@ -395,6 +395,18 @@ def validate_test_entries(sources: list[dict], root: Path, cache: dict) -> int:
     return len(test_entries)
 
 
+def validate_onemath_entries(sources: list[dict], cache: dict) -> None:
+    if cache.get("SUPERNOVA_ENABLE_ONEMATH", "").upper() not in {"ON", "TRUE", "1", "YES"}:
+        return
+    core_entries = [entry for entry in sources if "-DSN_ONEMATH_ENABLED=1" in entry["arguments"]]
+    if not core_entries:
+        raise ValueError("oneMath is enabled, but no oneMath core compile commands were found.")
+    for entry in core_entries:
+        roots = include_directories(entry["arguments"], entry["directory"])
+        if not any((path / "oneapi/math/blas.hpp").is_file() for path in roots):
+            raise ValueError(f"Missing the installed oneMath include path for {entry['file']}.")
+
+
 def configure_local_build(root: Path, build: Path, extra: list[str]) -> None:
     # The installer owns all compiler, SDK and dependency resolution.
     command = [sys.executable, str(root / "install-supernova.py"),
@@ -473,6 +485,7 @@ def main() -> int:
     if platform == HOST == "windows":
         add_windows_sdk_paths(sources)
     test_count = validate_test_entries(sources, root, cache)
+    validate_onemath_entries(sources, cache)
     owners = find_owners(root)
     if not owners:
         raise ValueError(f"No header-owned .tpp files found below {root / 'core/headers'}")

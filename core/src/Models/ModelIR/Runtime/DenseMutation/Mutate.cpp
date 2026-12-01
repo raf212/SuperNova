@@ -389,7 +389,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         );
         const ViewModelIndividually view = ir.ModelView(Cache_.Instance);
         Require(view && view.Description->StructuralADaptationAllowed,
-                std::string(std::format("Structural adaptation disabled for {} this dense model", Cache_.Instance)));
+                "Structural adaptation disabled for this dense model");
         Require(std::ranges::none_of(ir.Dependencies, [&](const auto& edge){
             return edge.Producer == Cache_.Instance || edge.Consumer == Cache_.Instance;
         }), "Dense model require independent model instance");
@@ -443,7 +443,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
 
             Require(schema.ModelInstance == model && handle.ResolveBridgeRegion(
                 schema.Region, 0, raw, true
-            ), std::string(std::format("Cannot resolve the dense APC : {} Region {}", apc.Slot, static_cast<size_t>(schema.Region))));
+            ), "Cannot resolve the dense APC Region");
             Require(Maps_.RegionIndex.emplace(RegionKey{apc.Slot, schema.Region}, 
                 Vectors_.Regions.size()).second, "A provisioned Dense APC may belong to only one block");
             Vectors_.Regions.push_back({
@@ -470,7 +470,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
             for (const ModelAPC& apc : block.APCs) 
             {
                 Require(leases.LeaseModelSlots.insert(apc.Slot).second, 
-                    std::string(std::format("Dense APC : {} is leased by another model.", apc.Slot)));
+                    "Dense APC : {} is leased by another model.");
                 Vectors_.Claimed.push_back(apc.Slot);
             }
         }

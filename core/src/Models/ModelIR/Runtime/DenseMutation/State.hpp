@@ -16,11 +16,6 @@ namespace BidirectionalInMemGraph::GMI::Dense
             if (!valid) throw std::invalid_argument(reason);
         }
 
-        inline void Require(bool valid, const std::string reason)
-        {
-            if (!valid) throw std::invalid_argument(reason);
-        }
-
         struct CapacityError {};
 
         struct Revision final

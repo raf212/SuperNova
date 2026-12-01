@@ -1,0 +1,14 @@
+===== SuperNova commit =====
+4cb6a4b6e7dfb11304903bc9004110a09d9cf564
+===== SuperNova branch =====
+OII-UbuntuOneMath
+===== Submodule revisions =====
+ 57af260ac03c2bb579144fc2f62c06083856db01 external/AdaptiveCpp (remotes/origin/supernova-windows-fix)
+ 2eaf3bbe72e238a8e40c6dce7b95465dfc924337 external/UseCase (heads/main)
+ d941ff6b7df2634ff95cdf6f9d0fa8262e21c069 external/oneMath (heads/develop)
+===== Working tree =====
+?? docs-source/verified-os/
+===== Submodule working trees =====
+Entering 'external/AdaptiveCpp'
+Entering 'external/UseCase'
+Entering 'external/oneMath'

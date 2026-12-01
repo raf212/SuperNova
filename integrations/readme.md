@@ -23,6 +23,15 @@ python -m pip install -e "./integrations[dev]"
 
 **Packaging note:** in this snapshot the setuptools search starts inside `integrations/` but includes `integrations*`, while `pytorch/` is directly inside that directory. The native extension is not built by this package, and the package discovery configuration may not install the intended namespace. Until packaging is validated/fixed, execute examples from the repository root (or put the checkout root on Python's module search path). Verify the actual import instead of assuming editable installation works from arbitrary directories.
 
+### Diagnose an import or capture failure
+
+| Symptom | What to check |
+| --- | --- |
+| `SuperNovaBind` is missing or its DLL fails to load | Verify the interpreter and compiled extension with the [binding troubleshooting guide](../core/bindings/readme.md#troubleshooting). |
+| `integrations.pytorch` cannot be imported | Run from the checkout root and check `python -c "import integrations.pytorch.capture as c; print(c.__file__)"`. |
+| Capture rejects parameters or buffers | Check dtype, CPU placement, initialization, strided layout and storage sharing in `parameters.py`. |
+| PyTorch export fails | Confirm that the example arguments match `forward()`. Pass the model and the same inputs to PyTorch export to isolate graph errors. |
+
 ## 2. Responsibilities
 
 | File | What it does |
@@ -50,7 +59,7 @@ dense = capture(module, example_args=(x,))
 print(dense.forward(x))
 ```
 
-This illustrates the current source API; it has not been executed as part of this documentation update. `capture_graph(module, example_args, example_kwargs=None)` returns a strict PyTorch `ExportedProgram`. `capture()` optionally exports the graph, constructs native storage, attaches the reference adapter and stores state. Pass `(x,)` for a single positional example input. `chunk_elements` controls packing capacity (default 4096); `segment_pool_path` optionally selects a storage path. The declared `DenseModelLike` protocol is narrower than the returned `DenseModel` implementation, so a static checker may need a type narrowing/cast when calling the concrete reference methods.
+This example was checked on Debian 13 with PyTorch 2.7.1 CPU and the staged `SuperNovaBind` extension. `capture_graph(module, example_args, example_kwargs=None)` returns a strict PyTorch `ExportedProgram`. `capture()` optionally exports the graph, constructs native storage, attaches the reference adapter and stores state. Pass `(x,)` for a single positional example input. `chunk_elements` controls packing capacity (default 4096); `segment_pool_path` optionally selects a storage path. The declared `DenseModelLike` protocol is narrower than the returned `DenseModel` implementation, so a static checker may need a type narrowing/cast when calling the concrete reference methods.
 
 ### Reference learning and state ownership
 
@@ -73,12 +82,13 @@ optimizer.step()
 dense.store_state(state)
 ```
 
-This illustrative workflow uses PyTorch's optimizer and autograd; the native Fabric owns the stored state. It does not execute native backpropagation. Like the capture example, this is a source-level example, not a verified runtime result.
+PyTorch runs the optimizer and backward pass. The native Fabric stores the committed state. The reference SGD step was checked in the same Debian environment as the capture example.
 
 ## 4. Current limitations and development
 
 - Capture validates initialized, strided CPU tensors and supported dtypes; it rejects distinct tensors sharing storage. Check `parameters.py` for the actual dtype map and native support before using lower-precision types.
 - Export is PyTorch-owned. Native operator metadata lowering covers only a supported Linear/ReLU subset, not arbitrary ATen graphs. Model capture and packing are not proof of native execution coverage.
+- The optional native BLAS package can be built with the SuperNova installer. See [oneMath dependencies](../external/onemath.md).
 - The reference adapter uses explicit copies and PyTorch autograd. Native oneMath-backed forward/backward execution, automatic optimizer-state migration across mutations and unified GHGF/dense learning are development goals, not established end-to-end capabilities of this adapter.
 - Some comments in `capture.py` still describe the reference adapter as unimplemented, although `reference.py` contains `DenseModel`. The actual definitions, not those stale comments, inform this guide.
 

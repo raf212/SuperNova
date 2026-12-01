@@ -63,7 +63,7 @@ def bootstrap_clang(args, tools, llvm, llvm_version, dependency_build, jobs):
     return clang
 
 
-def integrated_options(args, tools, source, prefix, build, jobs):
+def windows_llvm_source(args, tools, source):
     llvm = root_path(args.llvm_source or "external/llvm-project")
     if not (llvm / "llvm" / "CMakeLists.txt").is_file():
         if args.llvm_source or (llvm.exists() and any(llvm.iterdir())):
@@ -96,6 +96,10 @@ def integrated_options(args, tools, source, prefix, build, jobs):
     validate_llvm(llvm_version, source, args.llvm_version)
     if args.llvm_tag and llvm_version != version(args.llvm_tag):
         raise InstallError(f"{version_file} disagrees with requested LLVM tag {args.llvm_tag}.")
+    return llvm, llvm_version
+
+
+def integrated_options(args, tools, source, prefix, build, jobs, llvm, llvm_version):
     if args.llvm_prefix:
         clang, _ = llvm_tools(args, tools.env, source=source)
         bootstrap_cl = Path(clang).parent / "clang-cl.exe"

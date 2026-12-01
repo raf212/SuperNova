@@ -6,7 +6,7 @@ The core is a C++20 library containing APC/Fabric storage, model metadata, GHGF 
 
 ## Contents
 
-[Build profiles](#choose-a-build-profile) · [AdaptiveCpp prerequisites](#adaptivecpp-prerequisites) · [Backend matrix](#backend-matrix) · [Platform build commands](#build-adaptivecpp-and-supernova) · [Device diagnostics](#verify-and-troubleshoot-adaptivecpp) · [Direct CMake](#native-cpu-using-cmake-directly) · [CMake targets](#cmake-targets-and-configuration)
+[Build profiles](#choose-a-build-profile) · [oneMath BLAS](#optional-onemath-blas) · [AdaptiveCpp prerequisites](#adaptivecpp-prerequisites) · [Backend matrix](#backend-matrix) · [Platform build commands](#build-adaptivecpp-and-supernova) · [Device diagnostics](#verify-and-troubleshoot-adaptivecpp) · [Direct CMake](#native-cpu-using-cmake-directly) · [CMake targets](#cmake-targets-and-configuration)
 
 ## Choose a build profile
 
@@ -15,50 +15,27 @@ Install the [common prerequisites](../readme.md#1-install-the-prerequisites) fir
 | Profile | Installer command |
 | --- | --- |
 | Native library only | `python install-supernova.py --core-only library-build` |
-| Native CLI | `python install-supernova.py --just_supernova native-build` |
-| Try existing AdaptiveCpp with fallback | `python install-supernova.py --auto_any auto-build` |
-| Require AdaptiveCpp CPU | `python install-supernova.py --cpu_acpp cpu-acpp-build` |
-| Require AdaptiveCpp GPU | `python install-supernova.py --gpu_acpp gpu-acpp-build` |
-| Require CPU and GPU | `python install-supernova.py --cpu_acpp --gpu_acpp sycl-build` |
+| Native CLI | `python install-supernova.py --just-supernova native-build` |
+| Try existing AdaptiveCpp with fallback | `python install-supernova.py --auto-any auto-build` |
+| Require AdaptiveCpp CPU | `python install-supernova.py --cpu-acpp cpu-acpp-build` |
+| Require AdaptiveCpp GPU | `python install-supernova.py --gpu-acpp gpu-acpp-build` |
+| Require CPU and GPU | `python install-supernova.py --cpu-acpp --gpu-acpp sycl-build` |
 
 Add `--core-only` to an explicit device profile when you need only the library. Device flags are requirements for the installer probe, not permanent runtime device-selection flags. The default compilation flow is `generic`. A compatible OpenMP-only package may instead support `omp.library-only`.
 
 The CLI is located in the chosen build folder as `SuperNova.exe` on Windows or `SuperNova` on Unix. For its CPU/GPU verification modes, see [tests](tests/readme.md#legacy-cli-and-gpu-checks). For extension builds, see [bindings](bindings/readme.md).
 
+## Optional oneMath BLAS
+
+Follow the [oneMath guide](../external/onemath.md) for vendor packages, installer profiles, manual CMake linkage and GEMM checks. The [core CMake options](#cmake-targets-and-configuration) list the feature toggle.
+
 ## AdaptiveCpp prerequisites
 
-AdaptiveCpp provides SYCL execution on different devices. Install the driver and development SDK for your hardware first; SuperNova does not install GPU drivers or vendor SDKs.
-
-- **Windows:** the automatic source build uses a bootstrap compiler and an integrated LLVM/AdaptiveCpp build. LLVM 20.1.8 is the default source tag when no checkout exists.
-- **Linux/WSL:** install matching official LLVM/Clang development packages and OpenMP. The installer does not build LLVM from source. Example for LLVM 18 on a distro that provides it:
-
-  ```bash
-  sudo apt install clang-18 llvm-18 llvm-18-dev libclang-18-dev libomp-18-dev lld-18 libboost-dev libboost-test-dev
-  ```
-
-- **macOS:** use a compatible official LLVM and OpenMP for standalone AdaptiveCpp, or an integrated build for the generic JIT. Metal GPU support is conditional on hardware, OS and AdaptiveCpp revision.
-
-For an AdaptiveCpp source build, also install the Boost development components required by its revision (Boost.Test for its own tests); this is separate from [SuperNova’s optional Boost.Test suite](tests/readme.md). On Windows/macOS consult the upstream prerequisites.
-
-The installer checks the supported LLVM range against the AdaptiveCpp source; its fallback is 15–21 (18–21 for Windows source builds). Choose an official release, not an LLVM development snapshot. LLVM 18 on Linux and 20.1.8 on Windows are examples, not requirements for every GPU. Check the [AdaptiveCpp compatibility table](https://adaptivecpp.github.io/AdaptiveCpp/installing/) for your exact revision and SDK. Do not mix LLVM headers, libraries or Clang from different releases.
+Check the [AdaptiveCpp toolchain and package requirements](../install-files/dependencies.md#adaptivecpp-prerequisites) before choosing a build below. A native CPU profile uses the [common tools](../install-files/dependencies.md#common-tools).
 
 ## Backend matrix
 
-These are the backends accepted by the current installer, not a guarantee of support on every GPU. See the [upstream requirements](https://adaptivecpp.github.io/AdaptiveCpp/installing/) for the exact AdaptiveCpp revision and compiler/SDK pairing.
-
-| Backend | Where to try | Requirements / path selection |
-| --- | --- | --- |
-| `cuda` | Windows, Linux, WSL | NVIDIA driver, CUDA Toolkit, LLVM NVPTX; `--cuda-root PATH`. |
-| `hip` | Linux, supported native Windows setups | ROCm/HIP SDK, AMDGPU, supported driver and device bitcode; `--rocm-root PATH`. |
-| `opencl` | Linux, supported Windows setups | OpenCL headers, loader, vendor ICD, SPIR-V translator and USM; `--prefix-path PATH` or explicit `OpenCL_INCLUDE_DIR` / `OpenCL_LIBRARY`. |
-| `level-zero` | Linux | Level Zero loader/headers, Intel GPU driver, matching SPIR-V translator; use `--prefix-path`. |
-| `vulkan` | Linux | Experimental, compatible Vulkan SDK/driver and SPIR-V tools. |
-| `metal` | macOS | Experimental, supported Apple hardware/OS and metal-cpp headers; `--metal-include PATH`. |
-| `auto` | Supported OS | Ask AdaptiveCpp to discover available SDKs/devices; respects existing visibility settings. |
-
-OpenMP is the CPU backend; use `--cpu_acpp`, not `--backend omp`. Explicit GPU profiles turn off other detected GPU backend flags when rebuilding. `--backend auto` cannot be mixed with explicit names. For an OpenMP-only prebuilt package that lacks generic compiler support, try `--cpu_acpp --acpp-targets omp.library-only` if supported by that package.
-
-Typical Toolkit locations are `C:/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.3`, `/usr/local/cuda`, `/opt/rocm`, and the Windows `HIP_PATH` environment variable. For Intel use the SDK's actual headers and loader/library paths (there is no `--intel-root` flag); the runtime driver is a separate installation. Do not add NVIDIA driver stubs to `LD_LIBRARY_PATH`. WSL uses the Windows NVIDIA driver with a Linux CUDA Toolkit; see [NVIDIA's WSL guide](https://docs.nvidia.com/cuda/wsl-user-guide/).
+Use the [GPU SDK and driver matrix](../install-files/dependencies.md#gpu-sdk-and-driver-matrix) to select your backend. The examples below show how to configure a build with each one. A compatible OpenMP-only package may use the `omp.library-only` target flow.
 
 ## Build AdaptiveCpp and SuperNova
 
@@ -67,7 +44,7 @@ The following commands use examples of compatible toolchains and SDK locations, 
 ### AdaptiveCpp CPU from source
 
 ```bash
-python3 install-supernova.py --rebuild-acpp --cpu_acpp --llvm-version 18 --jobs 8 cpu-build-linux
+python3 install-supernova.py --rebuild-acpp --cpu-acpp --llvm-version 18 --jobs 8 cpu-build-linux
 ```
 
 Install the LLVM 18 development packages first. For Windows use `python`, `--llvm-version 20` and `cpu-build-windows`; the installer prepares integrated LLVM. No GPU SDK is needed for this CPU profile.
@@ -77,27 +54,24 @@ Install the LLVM 18 development packages first. For Windows use `python`, `--llv
 ```powershell
 python install-supernova.py `
     --rebuild-acpp `
-    --cpu_acpp `
-    --gpu_acpp `
+    --cpu-acpp `
     --backend cuda `
     --jobs 18 `
     --llvm-version 20 `
-    --cuda-root "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3" `
-    --acpp-cmake-arg "CMAKE_MT:FILEPATH=C:\Program Files (x86)\Windows Kits\10\bin\10.0.26100.0\x64\mt.exe" `
     "build-supernova-windows" `
     2>&1 | Tee-Object -FilePath ".\supernova-build.log"
 ```
 
-Use the actual SDK and manifest tool paths. The backticks continue PowerShell lines; `Tee-Object` saves a log while showing output and is not an installer argument. The `CMAKE_MT` override is optional. LLVM source preparation, bootstrap reuse/build, integrated build, device checks and SuperNova compilation happen in that order. The first build is expensive; rerun incrementally if interrupted.
+The backticks continue PowerShell lines. `Tee-Object` saves a log while showing output. CUDA discovery includes the standard Windows Toolkit directory. To choose a particular SDK, add `--cuda-root "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3"` with your actual path. If you need to select a manifest tool explicitly, use `--acpp-cmake-arg "CMAKE_MT:FILEPATH=C:/path/to/mt.exe"`. The first Windows build prepares an integrated LLVM compiler. Rerun incrementally if interrupted.
 
 ### Check and reuse an existing Windows toolchain
 
 For an existing working toolchain in the default Windows folder, the short forms are:
 
 ```powershell
-python install-supernova.py --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-supernova-windows"
-python install-supernova.py --fresh --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-supernova-windows"
-python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --jobs 18 "build-supernova-windows"
+python install-supernova.py --cpu-acpp --backend cuda --jobs 18 "build-supernova-windows"
+python install-supernova.py --fresh --cpu-acpp --backend cuda --jobs 18 "build-supernova-windows"
+python install-supernova.py --check --cpu-acpp --backend cuda --jobs 18 "build-supernova-windows"
 ```
 
 Use one command at a time. The first builds incrementally; the second resets the CMake configuration; the third checks dependencies and compiles only the small device probe if needed. `-acpp` is not a valid flag. If several AdaptiveCpp installations exist, use the explicit selection below.
@@ -105,7 +79,7 @@ Use one command at a time. The first builds incrementally; the second resets the
 ```powershell
 $acpp = "$PWD\build-supernova-windows\_deps\adaptivecpp-install"
 $cuda = "C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v12.3"
-python install-supernova.py --check --cpu_acpp --gpu_acpp --backend cuda --llvm-version 20 --acpp-prefix "$acpp" --cuda-root "$cuda" build-supernova-windows
+python install-supernova.py --check --cpu-acpp --backend cuda --llvm-version 20 --acpp-prefix "$acpp" --cuda-root "$cuda" build-supernova-windows
 ```
 
 Look for `SYCL cpu kernel passed` and `SYCL gpu kernel passed`. Remove `--check` to build. If using a new project folder, keep the original `$acpp` path. Add `--fresh` only if a CMake cache mismatch requires it. Do not use `--rebuild-acpp` for this task.
@@ -114,16 +88,16 @@ Look for `SYCL cpu kernel passed` and `SYCL gpu kernel passed`. Remove `--check`
 
 ```bash
 python3 install-supernova.py \
-    --rebuild-acpp --cpu_acpp --gpu_acpp --backend cuda \
-    --llvm-version 18 --cuda-root /usr/local/cuda --jobs 8 gpu-build-linux
+    --rebuild-acpp --cpu-acpp --backend cuda \
+    --llvm-version 18 --jobs 8 gpu-build-linux
 ```
 
-Bash/Zsh use backslash, not PowerShell backtick. Confirm `nvcc --version` and the Toolkit path in WSL itself.
+Bash and Zsh use backslashes for command continuation. The installer also finds Toolkits under `/usr/local` when `nvcc` is absent from the shell's `PATH`. See [CUDA discovery](../install-files/readme.md#3-important-options-explained) for the locations checked and how to select a specific version.
 
 ### AMD GPU with ROCm on Linux
 
 ```bash
-python3 install-supernova.py --rebuild-acpp --cpu_acpp --gpu_acpp --backend hip --llvm-version 18 --rocm-root /opt/rocm --jobs 8 hip-build-linux
+python3 install-supernova.py --rebuild-acpp --cpu-acpp --backend hip --llvm-version 18 --rocm-root /opt/rocm --jobs 8 hip-build-linux
 ```
 
 LLVM 18 here is an example; replace it with the major compatible with your ROCm version and AdaptiveCpp. If the build needs an explicit bitcode directory, add `--acpp-cmake-arg "ROCM_DEVICE_LIBS_PATH=/opt/rocm/amdgcn/bitcode"` after verifying the directory. On supported Windows HIP SDK combinations, use PowerShell `--rocm-root "$env:HIP_PATH"` (if set) and a compatible Windows LLVM tag/major. Follow the vendor's runtime DLL setup; the installer does not bundle arbitrary ROCm DLLs.
@@ -131,8 +105,8 @@ LLVM 18 here is an example; replace it with the major compatible with your ROCm 
 ### Intel GPU via OpenCL or Level Zero
 
 ```bash
-python3 install-supernova.py --rebuild-acpp --cpu_acpp --gpu_acpp --backend opencl --llvm-version 18 --jobs 8 opencl-build-linux
-python3 install-supernova.py --rebuild-acpp --cpu_acpp --gpu_acpp --backend level-zero --llvm-version 18 --jobs 8 ze-build-linux
+python3 install-supernova.py --rebuild-acpp --cpu-acpp --backend opencl --llvm-version 18 --jobs 8 opencl-build-linux
+python3 install-supernova.py --rebuild-acpp --cpu-acpp --backend level-zero --llvm-version 18 --jobs 8 ze-build-linux
 ```
 
 Choose one command. Install a compatible SPIR-V translator and the vendor driver/loader first. When the SDK is not found automatically, add `--prefix-path /actual/sdk/prefix`. For OpenCL, you can also add `--acpp-cmake-arg "OpenCL_INCLUDE_DIR=/actual/include" --acpp-cmake-arg "OpenCL_LIBRARY=/actual/lib/libOpenCL.so"` (use the real `.lib` on Windows). A prefix alone does not install drivers. Level Zero is a Linux installer option. Upstream support depends on the revision.
@@ -140,10 +114,10 @@ Choose one command. Install a compatible SPIR-V translator and the vendor driver
 ### macOS AdaptiveCpp
 
 ```bash
-python3 install-supernova.py --cpu_acpp --acpp-prefix /actual/acpp/prefix mac-sycl-build
+python3 install-supernova.py --cpu-acpp --acpp-prefix /actual/acpp/prefix mac-sycl-build
 ```
 
-For a compatible standalone source build, use `--rebuild-acpp --cpu_acpp --llvm-prefix /actual/llvm/prefix` instead of the existing AdaptiveCpp prefix. If generic JIT fails, use the upstream integrated LLVM build (see [manual guide](../docs-source/MenualBuild.md)). For Metal, add `--gpu_acpp --backend metal` to the reuse command, or `--metal-include /actual/metal-cpp` to an appropriate source build. Hardware and OS support must be verified.
+For a compatible standalone source build, use `--rebuild-acpp --cpu-acpp --llvm-prefix /actual/llvm/prefix` instead of the existing AdaptiveCpp prefix. If generic JIT fails, use the upstream integrated LLVM build (see [manual guide](../docs-source/MenualBuild.md)). For Metal, add `--backend metal` to the reuse command, or `--metal-include /actual/metal-cpp` to an appropriate source build. Hardware and OS support must be verified.
 
 ### Reuse a working installation on any supported OS
 
@@ -308,12 +282,12 @@ Use the `--check` examples above to compile/run the small SYCL probe for the req
 | Windows error 126 | Inspect transitive DLLs with `dumpbin /DEPENDENTS` or `llvm-readobj --coff-imports`; check actual runtime paths. |
 | `libkernel-sscp-ptx-full.bc` missing | Keep the complete installed JIT resources and tools; rerun the correct deployment. |
 | Exit `3221226505` / `0xC0000409` | Windows fail-fast; enable `ACPP_DEBUG_LEVEL=3` and rerun the device probe. Not a unique diagnosis. |
-| Atomic configure check fails | Verify the C++20 standard library and, on Linux, `libatomic` when required. |
+| Atomic configure check fails | Check the selected C++20 standard library and the failed CMake probe. See the [compiler requirements and retry commands](../install-files/dependencies.md#common-tools). |
 | GPU listed but test fails | Inspect kernel errors and USM capabilities; device enumeration alone is not sufficient. |
 
 ## Native CPU using CMake directly
 
-In Windows use the x64 developer shell, then activate the intended Python environment if needed. In Linux or macOS use your normal terminal.
+In Windows use the x64 developer shell, then activate the intended Python environment if needed. In Linux or macOS use your normal terminal. Direct CMake builds choose the shell’s default compiler unless you pass `-DCMAKE_CXX_COMPILER=...`. On Linux/WSL, add `-DCMAKE_CXX_COMPILER=/usr/bin/g++-12` to the configure command if GCC 12 is installed alongside an older default.
 
 ```text
 cmake -S core -B manual-native -G Ninja -DCMAKE_BUILD_TYPE=Release -DSUPERNOVA_ENABLE_ADAPTIVECPP=OFF -DSUPERNOVA_BUILD_CLI=ON -DSUPERNOVA_BUILD_PYTHON=OFF
@@ -363,6 +337,7 @@ Optional native settings: `-DCMAKE_CXX_COMPILER=/path/to/compiler` on a new buil
 | CMake option | Purpose / default in CMake |
 | --- | --- |
 | `SUPERNOVA_ENABLE_ADAPTIVECPP` | SYCL compilation, OFF. |
+| `SUPERNOVA_ENABLE_ONEMATH` | Optional BLAS dispatcher linkage, OFF. |
 | `SUPERNOVA_BUILD_CLI` | CLI, ON. |
 | `SUPERNOVA_ENABLE_IPO` | Supported Release optimization, ON; installer normally disables it for AdaptiveCpp. |
 | `SUPERNOVA_ENABLE_NUMA` | Optional libnuma when available, ON. |
@@ -371,4 +346,4 @@ Optional native settings: `-DCMAKE_CXX_COMPILER=/path/to/compiler` on a new buil
 | `SUPERNOVA_FAST_FP` | Relaxed FP semantics, OFF. |
 | `SUPERNOVA_WARNINGS_AS_ERRORS` | Treat warnings as errors, OFF. |
 
-Use `cmake -LAH -N library-build` to inspect the cache. Pass core-specific options through `--cmake-arg NAME=VALUE` when using the installer. For direct AdaptiveCpp CMake builds, see [manual toolchain guide](../docs-source/MenualBuild.md#7-build-supernova-with-the-installed-adaptivecpp). For future oneMath integration, consult [oneMath with AdaptiveCpp](https://uxlfoundation.github.io/oneMath/building_the_project_with_adaptivecpp.html); oneMath is not integrated into the current CMake targets.
+Use `cmake -LAH -N library-build` to inspect the cache. Pass core-specific options through `--cmake-arg NAME=VALUE` when using the installer. For direct AdaptiveCpp CMake builds, see [manual toolchain guide](../docs-source/MenualBuild.md#7-build-supernova-with-the-installed-adaptivecpp).
