@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .common import HOST, InstallError, root_path, run, tool, version
+from .dependencies import MIN_CMAKE, MIN_WINDOWS_MATH_CMAKE, WINDOWS_TOOLCHAIN_TOOLS
 
 WINDOWS_HELP = ("Install Visual Studio 2022 Build Tools or newer with Desktop development with C++, "
                 "MSVC 19.30+ (v143 or newer), and the Windows SDK. Open x64 Native Tools "
@@ -32,9 +33,8 @@ class Tools:
 
 
 def windows_environment(env):
-    required_tools = ("cl.exe", "link.exe", "mt.exe")
     correct_arch = env.get("VSCMD_ARG_TGT_ARCH", "x64").lower() in {"amd64", "x64"}
-    tools_found = all(shutil.which(name, path=env.get("PATH", "")) for name in required_tools)
+    tools_found = all(shutil.which(name, path=env.get("PATH", "")) for name in WINDOWS_TOOLCHAIN_TOOLS)
     if correct_arch and tools_found and env.get("INCLUDE") and env.get("LIB"):
         return env
     installer = Path(env.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Microsoft Visual Studio" / "Installer"
@@ -68,22 +68,25 @@ def windows_environment(env):
                  for k, v in [line.split("=", 1)]}
     activated.pop("SUPERNOVA_VCVARS", None)
     activated.pop("SUPERNOVA_VCVARS_WRAPPER", None)
-    for name in required_tools:
+    for name in WINDOWS_TOOLCHAIN_TOOLS:
         tool(name, activated, WINDOWS_HELP)
     if not activated.get("INCLUDE") or not activated.get("LIB"):
         raise InstallError(WINDOWS_HELP)
     return activated
 
 
-def discover_tools():
+def discover_tools(*, windows_math=False):
     env = os.environ.copy()
     if HOST == "windows":
         env = windows_environment(env)
     cmake = tool("cmake", env, "Install CMake 3.24 or newer. For LLVM source builds, try CMake 3.31 first.")
     ninja = tool("ninja", env, "Install Ninja, for example python -m pip install ninja.")
     cmake_version = version(run([cmake, "--version"], env=env, capture=True))
-    if cmake_version < (3, 24, 0):
-        raise InstallError(f"CMake {'.'.join(map(str, cmake_version))} is too old. Install CMake >= 3.24.")
+    minimum = MIN_WINDOWS_MATH_CMAKE if windows_math else MIN_CMAKE
+    if cmake_version < minimum:
+        feature = " for Windows oneMath" if windows_math else ""
+        raise InstallError(f"CMake {'.'.join(map(str, cmake_version))} is too old. "
+                           f"Install CMake >= {minimum[0]}.{minimum[1]}{feature}.")
     return Tools(cmake, ninja, env)
 
 

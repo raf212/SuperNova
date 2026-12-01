@@ -123,7 +123,7 @@ python install-supernova.py \
 **UPDATE**
 Adaptivecpp compiles for linux
 **CHECK**
-We ran the installetion checks for [linux](../core/readme.md#linux--wsl-bash)
+We ran the installetion checks for [linux](../external/AdaptiveCpp.md#linux--wsl-bash)
 **OUTPUT**
 Expected as we just installed for cpu.
 ``` bash
@@ -162,7 +162,7 @@ If you didnt  used ``--rebuild-acpp`` then same directory will show error even i
 python install-supernova.py --rebuild-acpp --cpu-acpp --gpu-acpp --backend cuda
 ```
 **CHECK**
-We ran the installetion checks for [linux](../core/readme.md#linux--wsl-bash)<br>
+We ran the installetion checks for [linux](../external/AdaptiveCpp.md#linux--wsl-bash)<br>
 **OUTPUT**
 ```bash
 =================Backend information===================
@@ -188,7 +188,7 @@ Device 0:
 python install-supernova.py --rebuild-onemath --cpu-acpp --gpu-acpp --backend cuda --run-tests
 ```
 **OUTPUT**
-```bash
+```text
 (SuperNova) raf@DESKTOP-V7DU7KB:/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova$ ./build-supernova-linux/SuperNova --gpu-banks
 
 ========== SuperNova DenseMutation tests ==========
@@ -200,4 +200,4 @@ Build: AdaptiveCpp enabled (backend selected per session)
 (SuperNova) raf@DESKTOP-V7DU7KB:/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova$ 
 ```
 **RESULT**
-We have resolved and Recorded dependencies for Ubuntu-22.04 might work on highier ubuntu versions but onemath dosent specifies 
+We have resolved and Recorded dependencies for Ubuntu-22.04 might work on highier ubuntu versions but onemath dosent specifies

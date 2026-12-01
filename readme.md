@@ -10,7 +10,7 @@ The long-term goal is to unify PyTorch-compatible dense modeling, fast backpropa
 
 ## 1. Install the prerequisites
 
-For the installer, put **Git, Python 3.11+, CMake 3.24+, Ninja, and a C++20 toolchain** on your PATH. For native builds, use **GCC 12+** on Linux/WSL or **MSVC 19.30+** (Visual Studio 2022, v143 or newer) on Windows. Other compilers need a standard library that passes the C++20 checks. The dependency reference lists platform setup commands for [Windows](install-files/dependencies.md#windows-x64), [Linux and WSL](install-files/dependencies.md#linux--wsl-ubuntu-or-debian-example), and [macOS](install-files/dependencies.md#macos), including how to set up a [Python environment](install-files/dependencies.md#optional-python-environment). The native CPU core is the smallest build profile.
+For the installer, put **Git, Python 3.11+, CMake 3.24+, Ninja, and a C++20 toolchain** on your PATH. Windows oneMath uses CMake 3.25+. The dependency reference lists platform setup commands for [Windows](install-files/dependencies.md#windows-x64), [Linux and WSL](install-files/dependencies.md#linux--wsl-ubuntu-or-debian-example), and [macOS](install-files/dependencies.md#macos), including how to set up a [Python environment](install-files/dependencies.md#optional-python-environment). The native CPU core is the smallest build profile.
 
 ## 2. Download and check the tools
 
@@ -42,15 +42,13 @@ The library-only command creates a static library. The CLI uses the `external/Us
 
 A final folder argument chooses another build directory. Give Windows, WSL and different compilers separate build folders.
 
-### Add oneMath BLAS
+### Add an optional feature
 
-After installing the [oneMath prerequisites](external/onemath.md), start with the CPU OpenBLAS profile on Linux or WSL.
-
-```bash
-python3 install-supernova.py --onemath cpu-blas-build
-```
-
-The [oneMath guide](external/onemath.md#build-and-check-with-the-installer) covers CPU, NVIDIA, AMD and macOS paths, verification and native Windows status.
+| Goal | Start here |
+| --- | --- |
+| SYCL CPU or GPU execution | [Install and check AdaptiveCpp](external/AdaptiveCpp.md#build-adaptivecpp-and-supernova) |
+| CPU OpenBLAS or GPU BLAS | [Install and check oneMath](external/onemath.md) |
+| Python extension | [Build and import SuperNovaBind](core/bindings/readme.md#build-and-install) |
 
 ## 4. Choose a guide
 
@@ -58,14 +56,15 @@ The [oneMath guide](external/onemath.md#build-and-check-with-the-installer) cove
 | --- | --- |
 | Find the packages, SDKs and source revisions for a feature | [Dependency reference](install-files/dependencies.md) |
 | Look up installer flags, reuse a build or diagnose a failed setup | [Installer reference](install-files/readme.md) |
-| Build the C++ core or run an AdaptiveCpp device | [Core build guide](core/readme.md) |
+| Build the C++ core and configure its targets | [Core build guide](core/readme.md) |
 | Install OpenBLAS, cuBLAS or rocBLAS through oneMath | [oneMath guide](external/onemath.md) |
 | Run the device or GEMM smoke probe | [Dependency probes](install-files/BuildTest/readme.md) |
 | Build, filter or write C++ tests | [C++ testing guide](core/tests/readme.md) |
 | Build, stage or import the native extension | [Bindings guide](core/bindings/readme.md) |
 | Capture or evaluate a PyTorch model | [Python integration guide](integrations/readme.md) |
 | Set up VS Code, clangd or an editor compilation database | [Editor guide](.vscode/readme.md) |
-| Configure LLVM and AdaptiveCpp directly with CMake | [Manual toolchain guide](docs-source/MenualBuild.md) |
+| Configure SuperNova directly with CMake | [Manual CMake guide](docs-source/MenualBuild.md) |
+| Review verified platform experiments | [Windows 11](docs-source/Windows-11.md) · [Ubuntu 22.04](docs-source/Ubuntu22.04.md) |
 | Look up storage terms | [Core terminology](docs-source/docs.md) |
 
 For a failed installation, start with [the stage that failed](install-files/readme.md#5-troubleshooting-installer-orchestration). The table there routes toolchain, package, probe, linker and Python errors to the relevant guide.

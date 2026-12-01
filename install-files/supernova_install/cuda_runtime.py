@@ -10,22 +10,10 @@ import re
 from pathlib import Path
 
 from .common import HOST, InstallError, read_cache, root_path, run
+from .dependencies import CLANG_CUDA_LIMITS, CUDA_LIBDEVICE
 
 
 CUDA_RUNTIME_NAME = re.compile(r"cudart64_\d+\.dll", re.IGNORECASE)
-CUDA_LIBDEVICE = "nvvm/libdevice/libdevice.10.bc"
-
-# Clang's Cuda.h declares both limits. Use these release values when the
-# selected installation does not ship the Clang development header.
-CLANG_CUDA_LIMITS = {
-    15: ((11, 5), (11, 5)),
-    16: ((11, 5), (11, 8)),
-    17: ((11, 8), (12, 1)),
-    18: ((12, 3), (12, 3)),
-    19: ((12, 3), (12, 5)),
-    20: ((12, 3), (12, 8)),
-    21: ((12, 3), (12, 8)),
-}
 
 
 def cuda_install_locations(env):

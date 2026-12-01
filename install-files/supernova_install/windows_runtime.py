@@ -1,4 +1,4 @@
-"""Deploy AdaptiveCpp runtime libraries and generic JIT resources."""
+"""Deploy Windows DLLs and AdaptiveCpp JIT resources with ownership tracking."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
-from .common import InstallError
+from .common import InstallError, root_path
 from .cuda_runtime import cuda_root, cuda_runtime_dlls
 
 MANIFEST = ".SuperNovaBind-runtime.json"
@@ -128,10 +128,43 @@ def valid_runtime_path(name):
     }
 
 
-def install_runtime(cache, destination, *, cuda=None):
+def installed_math_runtime(build, cache):
+    """Recover the installer-verified DLL set for --install-bindings-only."""
+    if cache.get("SUPERNOVA_ENABLE_ONEMATH", "").upper() not in {"ON", "TRUE", "YES", "1"}:
+        return {}
+    manifest = build / "_deps" / "dependency-manifest.json"
+    try:
+        data = json.loads(manifest.read_text(encoding="utf-8"))
+        if (root_path(data["oneMath_package"]) != root_path(cache["oneMath_DIR"])
+                or set(data["oneMath"]["backends"]) != set(cache["SUPERNOVA_ONEMATH_BACKENDS"].split(";"))):
+            raise ValueError("package or backends differ from CMake cache")
+        sources = {}
+        for name, entry in data["windows_runtime"].items():
+            path = Path(entry["path"])
+            if (path.name != name or path.suffix.lower() != ".dll"
+                    or not path.is_absolute() or sha256(path) != entry["sha256"]):
+                raise ValueError(f"runtime DLL has changed: {path}")
+            sources[name] = path
+        if "onemath.dll" not in {name.lower() for name in sources}:
+            raise ValueError("missing dispatcher")
+        return sources
+    except (OSError, ValueError, KeyError, AttributeError, TypeError) as error:
+        raise InstallError(f"Cannot reuse Windows oneMath runtime from {manifest}: {error}. "
+                           "Rerun the oneMath binding build with the original profile.") from error
+
+
+def install_runtime(cache, destination, *, cuda=None, math_runtime=None):
     adaptive = cache.get("SUPERNOVA_ENABLE_ADAPTIVECPP", "").upper() in {"ON", "TRUE", "YES", "1"}
     generic = "generic" in cache.get("ACPP_TARGETS", "").split(";")
     sources = runtime_files(cache.get("AdaptiveCpp_DIR"), cuda=cuda, generic=generic) if adaptive else {}
+    existing_names = {name.lower(): name for name in sources}
+    for name, source in (math_runtime or {}).items():
+        if existing := existing_names.get(name.lower()):
+            if sha256(source) != sha256(sources[existing]):
+                raise InstallError(f"Selected runtime dependencies provide conflicting DLLs named {name}: "
+                                   f"{sources[existing]} and {source}.")
+        else:
+            sources[name] = source
     manifest = destination / MANIFEST
     if not sources and not manifest.exists():
         return
@@ -181,4 +214,4 @@ def install_runtime(cache, destination, *, cuda=None):
     finally:
         temporary.unlink(missing_ok=True)
     if sources:
-        print(f"AdaptiveCpp runtime: checked {len(sources)} file(s) under {destination}", flush=True)
+        print(f"Windows runtime: checked {len(sources)} file(s) under {destination}", flush=True)

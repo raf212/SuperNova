@@ -1,3 +1,9 @@
+# Windows 11 verification record
+
+[Windows oneMath installation](../external/onemath.md#install-on-windows) · [AdaptiveCpp setup](../external/AdaptiveCpp.md#windows-x64)
+
+These are the recorded manual recipes. The supplied `windows-onemath-build-vcpkg.log` ends with passing `openblas_cpu_gemm` and `cublas_cuda_gemm` tests. Its consumer configure reports Clang 20.1.8 and AdaptiveCpp 25.10.0. These results cover the PowerShell wrapper used in this record. The Python installer runs a separate deployment check.
+
 ### 1. SuperNova Onemath test with Adaptivecpp + LLVM (using conda)
 1. Install openblas  on conda.
 

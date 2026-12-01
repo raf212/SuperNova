@@ -1,8 +1,8 @@
 # Install oneMath BLAS for SuperNova
 
-[Start here](../readme.md) · [All dependencies](../install-files/dependencies.md) · [Installer options](../install-files/readme.md#onemath-blas-options) · [Dependency probes](../install-files/BuildTest/readme.md)
+[Start here](../readme.md) · [AdaptiveCpp setup](AdaptiveCpp.md) · [Common tools](../install-files/dependencies.md) · [Installer options](../install-files/readme.md#onemath-blas-options) · [Dependency probes](../install-files/BuildTest/readme.md)
 
-The installer uses the pinned `external/oneMath` source and the same AdaptiveCpp compiler and target flow as the core. It builds shared BLAS libraries using the dedicated OpenBLAS adapter for CPU, cuBLAS for CUDA and rocBLAS for HIP. OpenBLAS uses the LP64 integer interface. The earlier Netlib/ATLAS trial encountered a CBLAS linkage error. The automatic profile disables Netlib, MKL, generic BLAS, examples and oneMath's own functional tests.
+The installer uses the pinned `external/oneMath` source and the same AdaptiveCpp compiler and target flow as the core. It builds shared BLAS libraries using the dedicated OpenBLAS adapter for CPU, cuBLAS for CUDA and rocBLAS for HIP on Linux. OpenBLAS uses the LP64 integer interface. The earlier Netlib/ATLAS trial encountered a CBLAS linkage error. The automatic profile disables Netlib, MKL, generic BLAS, examples and oneMath's own functional tests.
 
 ## Compatibility record
 
@@ -14,13 +14,13 @@ The installer uses the pinned `external/oneMath` source and the same AdaptiveCpp
 | AMD Linux or WSL | rocBLAS configuration follows upstream. ROCm 6.4 and 7.x are candidates where the AMD OS, driver and GPU matrices permit them. Hardware execution needs validation. |
 | Intel GPU | AdaptiveCpp OpenCL and Level Zero can run supported SYCL kernels. This oneMath profile has no Intel GPU BLAS adapter. Intel CPUs can use OpenBLAS. |
 | macOS | OpenBLAS CPU build is experimental. Use a compatible AdaptiveCpp and LLVM toolchain. Metal BLAS is pending. |
-| Native Windows | Explicit oneMath options report that native support is pending. AdaptiveCpp and its Windows CUDA and runtime setup are separate from oneMath. |
+| Native Windows | The manual OpenBLAS + cuBLAS build has recorded passing GEMM tests. The automatic path uses the same Windows adapter and needs native Windows validation. See the [Windows 11 record](../docs-source/Windows-11.md). |
 
 The [dependency reference](../install-files/dependencies.md#source-revisions) records the repository's source revisions. Consult the [upstream oneMath AdaptiveCpp guide](https://uxlfoundation.github.io/oneMath/building_the_project_with_adaptivecpp.html) when changing them.
 
 ## Ubuntu and WSL setup
 
-Complete the [common tool setup](../install-files/dependencies.md#common-tools) and [AdaptiveCpp prerequisites](../install-files/dependencies.md#adaptivecpp-prerequisites). On Ubuntu, install the OpenBLAS development package for CPU BLAS.
+Complete the [common tool setup](../install-files/dependencies.md#common-tools) and [AdaptiveCpp prerequisites](AdaptiveCpp.md#adaptivecpp-prerequisites). On Ubuntu, install the OpenBLAS development package for CPU BLAS.
 
 ```bash
 sudo apt update
@@ -28,7 +28,7 @@ sudo apt install libopenblas-pthread-dev
 git submodule update --init --recursive
 ```
 
-Choose an [matching LLVM/Clang toolchain](../install-files/dependencies.md#adaptivecpp-prerequisites) before running
+Choose an [matching LLVM/Clang toolchain](AdaptiveCpp.md#adaptivecpp-prerequisites) before running
 the installer. In WSL, the NVIDIA driver runs on Windows and the Linux Toolkit goes inside
 the WSL distribution. For the CUDA 12.1 trial, the Toolkit package is `cuda-toolkit-12-1`
 from the configured NVIDIA repository. Check `nvcc --version` as well as `nvidia-smi`.
@@ -42,16 +42,16 @@ working AdaptiveCpp package and compatible LLVM.
 | --- | --- |
 | No GPU requested | OpenBLAS |
 | `--backend cuda` | cuBLAS |
-| `--backend hip` | rocBLAS |
+| `--backend hip` | rocBLAS on Linux |
 | GPU request plus `--cpu-acpp` | The GPU adapter plus OpenBLAS |
-| `--backend auto` or `--gpu-acpp` | CUDA and HIP adapters for devices that pass the device probe |
+| `--backend auto` or `--gpu-acpp` | CUDA on Windows. CUDA and HIP on Linux, subject to the device probe. |
 | OpenCL, Level Zero, Vulkan or Metal | No adapter for those GPU targets in this BLAS profile |
 
 To name the adapters directly, repeat `--onemath-backend`. For CPU + CUDA use `--onemath-backend openblas --onemath-backend cublas`. With explicit device flags, the adapter list must cover all requested devices. See the [argument reference](../install-files/readme.md#onemath-blas-options) for combinations and overrides.
 
 ## Build and check with the installer
 
-Run these commands from the repository root. For the first WSL build, use a checkout on the Linux filesystem. The two LLVM 18 examples below use the recorded Ubuntu toolchain. Substitute the installed compatible major for another setup.
+Run these commands from the repository root. For Windows, see the [Windows commands](#install-on-windows). For the first WSL build, use a checkout on the Linux filesystem. The two LLVM 18 examples below use the recorded Ubuntu toolchain. Substitute the installed compatible major for another setup.
 
 ```bash
 # CPU only
@@ -70,15 +70,70 @@ python3 install-supernova.py --onemath --backend hip --rocm-root /opt/rocm \
 
 Look for a successful device kernel and `[ PASS ] oneMath GEMM` for each selected adapter. Keep the build directory and dependency prefixes when checking from a new shell. The installer check compiles and runs probes using an existing package. See [check semantics](../install-files/readme.md#verify-an-installation).
 
-On macOS, after installing OpenBLAS and preparing a compatible AdaptiveCpp CPU package, try `python3 install-supernova.py --onemath --cpu-acpp --acpp-prefix /path/to/adaptivecpp-install mac-blas-build`. Native Windows users can build AdaptiveCpp using the [Windows core profile](../core/readme.md#windows-cpu--cuda-source-build) while native oneMath support is pending.
+On macOS, after installing OpenBLAS and preparing a compatible AdaptiveCpp CPU package, try `python3 install-supernova.py --onemath --cpu-acpp --acpp-prefix /path/to/adaptivecpp-install mac-blas-build`.
 
 Use `--rebuild-acpp` if the existing AdaptiveCpp package needs a different SDK or GPU
 backend. Use `--rebuild-onemath` to rebuild BLAS from source. For bindings, add
 `--python-bindings --stage-bindings` to build and verify without installing into CPython.
 
+## Install on Windows
+
+Requirements are Windows x64, CMake 3.25+, [MSVC x64 Build Tools and a Windows SDK](../install-files/dependencies.md#windows-x64), including `dumpbin.exe`, and the [integrated AdaptiveCpp toolchain](AdaptiveCpp.md#windows-x64). A CUDA profile also requires an NVIDIA driver and the CUDA Toolkit used by AdaptiveCpp. CUDA supplies cuBLAS. Install OpenBLAS separately for any profile that includes CPU math.
+
+### Install OpenBLAS
+
+Choose one provider. The Python installer discovers development files in an existing installation.
+
+**Conda-forge.** Activate the environment you use to run SuperNova and install:
+
+```powershell
+conda install -c conda-forge openblas libopenblas
+```
+
+**vcpkg.** Use a bootstrapped vcpkg checkout in classic mode. From a directory without a vcpkg manifest, run:
+
+```powershell
+vcpkg install openblas:x64-windows
+```
+
+If PowerShell cannot find vcpkg, run the checkout's `vcpkg.exe` directly and set `VCPKG_ROOT` to the directory containing it. For the current shell, for example:
+
+```powershell
+$env:VCPKG_ROOT = 'C:\dev\vcpkg'
+& "$env:VCPKG_ROOT\vcpkg.exe" install openblas:x64-windows
+```
+
+If you set a persistent user variable or update your user PATH, open a fresh terminal. See [vcpkg setup](https://learn.microsoft.com/en-us/vcpkg/get_started/get-started-vcpkg). Conda is optional for the vcpkg route.
+
+### Build and verify on Windows
+
+Run from the SuperNova root. Use separate build directories when trying different profiles or toolchains.
+
+| Profile | Command |
+| --- | --- |
+| OpenBLAS CPU | `python install-supernova.py --onemath win-openblas` |
+| cuBLAS GPU | `python install-supernova.py --onemath --gpu-acpp win-cublas` |
+| OpenBLAS and cuBLAS | `python install-supernova.py --onemath --cpu-acpp --gpu-acpp` |
+| Force a combined rebuild | `python install-supernova.py --rebuild-onemath --cpu-acpp --gpu-acpp` |
+| Verify a combined build | `python install-supernova.py --onemath --cpu-acpp --gpu-acpp --check` |
+
+If the requested build directory already contains AdaptiveCpp, the installer uses it. To share a separately installed toolchain, give its installed prefix with `--acpp-prefix`. A package with the wrong device backend needs a new toolchain or `--rebuild-acpp`. For CPU-only builds on a machine without CUDA, use a CPU-only AdaptiveCpp toolchain. Start with `--onemath --cpu-acpp` or the OpenBLAS-only row above. For CUDA-only math no OpenBLAS package is needed.
+
+For the combined profile, look for both SYCL device passes and two `[ PASS ] oneMath GEMM` results. Check the selected OpenBLAS provider in the output. The Windows probe runs from a temporary directory containing only the selected application-local dependencies and the system DLL search paths. The NVIDIA driver and system C++ redistributable come from Windows.
+
+### Windows discovery and overrides
+
+The installer first honors an explicit `OPENBLAS_INCLUDE` and `OPENBLAS_LIBRARY` pair supplied with `--onemath-cmake-arg`, or `OPENBLAS_DIR` pointing to an installed OpenBLAS prefix. A `--prefix-path` that contains an OpenBLAS import library also selects that installation. For custom file paths, keep matching DLLs in the prefix's `bin` or in the import library directory. An unusable explicit selection produces an error.
+
+Otherwise, the installer checks the active `CONDA_PREFIX/Library`, then the classic `installed/x64-windows` tree under `VCPKG_ROOT` or beside `vcpkg.exe` on PATH. The candidate needs both headers, a release `.lib` and matching DLLs. The installer checks the LP64 interface and runs a CBLAS multiply in a clean process before using the provider. If Conda fails these checks, vcpkg is tried. Use `OPENBLAS_DIR` for a manifest-mode or nonstandard vcpkg installation.
+
+A managed package is rebuilt when its dependency identity changes, including when switching providers. `--check` and `--just-supernova` require a compatible existing package. To use an externally built package, select it with `--onemath-prefix` and keep the original OpenBLAS prefix and CUDA SDK available. With manual packages, choose the OpenBLAS provider used for the original link.
+
+Runtime deployment includes the dispatcher, selected BLAS adapters and their matched DLL dependencies. The build record at `_deps/dependency-manifest.json` lists their original paths, hashes and verification results. Windows builds place these files next to the CLI, C++ tests or Python extension as applicable. Keep the AdaptiveCpp JIT resources together with the deployed DLLs. For manual CMake work or adapter changes, see the [Windows adapter guide](oneMath/supernova-windows/README.md).
+
 ## Custom paths and runtime loading
 
-Use `--prefix-path` to point at a custom OpenBLAS prefix. For unusual layouts, pass
+On Linux and macOS, use `--prefix-path` to point at a custom OpenBLAS prefix. For unusual layouts, pass
 `--onemath-cmake-arg OPENBLAS_INCLUDE:PATH=/path/to/include` and
 `--onemath-cmake-arg OPENBLAS_LIBRARY:FILEPATH=/path/to/libopenblas.so`. The preflight
 compiles and runs a CBLAS call to check the integer ABI and library. Use
@@ -109,9 +164,7 @@ profile and GEMM results. Existing dependency stages reuse the same AdaptiveCpp 
 | Linux oneMath and Python | The staged `SuperNovaBind` extension imported from a separate process with the loader path cleared. |
 | Reuse, cleanup and failure paths | `--fresh --check` reused the managed oneMath package. Switching the same build directory to native CPU removed oneMath from the core compiler commands. An explicit package passed, and missing packages and adapters produced dependency errors. |
 
-Fresh WSL automation, native Windows builds, NVIDIA and AMD runtime execution with this patch,
-and macOS execution still need validation on their respective hosts. The separate Ubuntu
-22.04 WSL2 manual run remains the record for GPU cuBLAS.
+See the [Ubuntu 22.04 record](../docs-source/Ubuntu22.04.md) for the supplied WSL experiments and the [Windows 11 record](../docs-source/Windows-11.md) for the manual Windows tests. AMD and macOS numerical execution still need validation.
 
 On a fresh WSL checkout, validate the native core, CPU OpenBLAS and CPU plus CUDA profiles
 in that order. Repeat the CUDA command with `--check` and confirm it reuses the package.
@@ -124,10 +177,10 @@ with the build log and the output of `git submodule status --recursive`.
 | --- | --- |
 | No compatible installer-managed package in `--check` | Confirm the original build folder, compiler, SDK and backend flags. Run the same profile without `--check` to build a missing package, or supply an existing compatible `--onemath-prefix`. |
 | OpenBLAS development files or CBLAS check fail | Install both headers and library from the same LP64 OpenBLAS package. Check the custom paths with the options above. |
-| cuBLAS files are missing | In the Toolkit selected by AdaptiveCpp, look for `nvcc`, `cublas_v2.h` and `libcublas.so`. A working `nvidia-smi` verifies driver access. |
+| cuBLAS files are missing | In the Toolkit selected by AdaptiveCpp, look for `nvcc`, `cublas_v2.h` and the import/shared libraries (Windows `lib/x64/cublas.lib`, Linux `libcublas.so`). A working `nvidia-smi` verifies driver access. |
 | HIP or rocBLAS CMake package is missing | Check that the matching HIP and rocBLAS development packages are installed under the SDK root selected by `--rocm-root`. |
 | Export lacks the requested adapter | Check that the installed package was built for AdaptiveCpp and includes the requested shared adapters. Select that package or rerun the source build with the intended device flags. |
-| GEMM fails or cannot load a library | Read the device name and first error, then inspect the installed adapter with `ldd` or `otool -L`. Confirm the runtime comes from the SDK and package selected by the installer. Rerun the [GEMM probe](../install-files/BuildTest/readme.md) with the same device mask. |
+| GEMM fails or cannot load a library | Read the device name and first error, then inspect the installed adapter with `dumpbin /DEPENDENTS`, `ldd` or `otool -L`. Confirm the runtime comes from the SDK and package selected by the installer. Rerun the [GEMM probe](../install-files/BuildTest/readme.md) with the same device mask. |
 | Ubuntu/macOS version warning | Continue to the actual compiler, package and GEMM checks. Use the [compatibility record](#compatibility-record) to distinguish a verified host from an experimental path. |
 
 ## Manual oneMath build on Linux
@@ -191,3 +244,17 @@ cmake --build manual-onemath-core --target build_core --parallel 8
 ```
 
 Use the actual package directories if your layout uses `lib64` or a multiarch path.
+
+
+On Windows, use the [manual AdaptiveCpp core configuration](../docs-source/MenualBuild.md#windows-powershell), then append `@mathArgs` to that CMake configure invocation.
+
+```powershell
+$mathArgs = @(
+    '-DSUPERNOVA_ENABLE_ONEMATH=ON'
+    "-DoneMath_DIR=$mathInstall\lib\cmake\oneMath"
+    "-DSUPERNOVA_ADAPTIVECPP_PREFIX=$acpp"
+    '-DSUPERNOVA_ONEMATH_BACKENDS=openblas;cublas'
+)
+```
+
+Set `$mathInstall` to the installed package root and choose the backend list for that package. For direct builds, add the matching package and vendor DLL directories to the application environment. The installer normally handles this deployment.

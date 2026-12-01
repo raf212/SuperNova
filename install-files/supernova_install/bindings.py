@@ -11,7 +11,7 @@ import sys
 import sysconfig
 
 from .common import InstallError, build_lock, read_cache, run
-from .windows_runtime import copy_if_changed, install_runtime
+from .windows_runtime import copy_if_changed, install_runtime, installed_math_runtime
 
 MODULE = "SuperNovaBind"
 
@@ -155,7 +155,8 @@ def verify_import(target, *, staged=False, env=None):
              f"Verification exit code: {error.returncode}")
 
 
-def install_binding(build_dir, *, no_build=True, config="Release", module=None, no_verify=False, env=None, cuda=None):
+def install_binding(build_dir, *, no_build=True, config="Release", module=None, no_verify=False,
+                    env=None, cuda=None, math_runtime=None):
     if sys.implementation.name != "cpython":
         fail("SuperNovaBind requires CPython.")
     cache = cmake_cache(build_dir)
@@ -166,12 +167,14 @@ def install_binding(build_dir, *, no_build=True, config="Release", module=None, 
             env=env, hint="Check the CMake build output or use --no-build for an existing extension.")
     source = choose_module(build_dir, cache, module)
     if os.name == "nt":
-        install_runtime(cache, source.parent, cuda=cuda)
+        if math_runtime is None:
+            math_runtime = installed_math_runtime(build_dir, cache)
+        install_runtime(cache, source.parent, cuda=cuda, math_runtime=math_runtime)
     if not no_verify:
         verify_import(source, staged=True, env=env)
     with build_lock(destination):
         if os.name == "nt" and destination != source.parent:
-            install_runtime(cache, destination, cuda=cuda)
+            install_runtime(cache, destination, cuda=cuda, math_runtime=math_runtime)
         target = copy_if_changed(source, destination / source.name)
         if not no_verify:
             verify_import(target, env=env)

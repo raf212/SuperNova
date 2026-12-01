@@ -52,7 +52,7 @@ The second command configures only (it may download headers). Do not combine `--
 python install-supernova.py --cpu-acpp --backend cuda --run-tests test-build-cuda
 ```
 
-For an AdaptiveCpp build, the requested [dependency probes](../../install-files/BuildTest/readme.md) run before the tests. For source builds or other backends follow the [core guide](../readme.md#build-adaptivecpp-and-supernova) and add the test option. The current Boost suites are host-side checks, not GPU training tests.
+For an AdaptiveCpp build, the requested [dependency probes](../../install-files/BuildTest/readme.md) run before the tests. For source builds or other backends follow the [core guide](../../external/AdaptiveCpp.md#build-adaptivecpp-and-supernova) and add the test option. The current Boost suites are host-side checks, not GPU training tests.
 
 ### Read the output
 
@@ -118,7 +118,7 @@ Build the CLI using the [core guide](../readme.md). The executable currently cal
 ./gpu-build-linux/SuperNova
 ```
 
-For CPU-only builds run the CLI without `--gpu-banks`. For the GPU-bank check, exit 0 means pass; exit 77 means skipped (no eligible GPU with device-USM support), not a pass. The full CLI runner prints its selected CPU/GPU paths; do not infer that every test ran on the GPU merely because AdaptiveCpp is enabled. For device discovery and runtime loader errors see [core diagnostics](../readme.md#verify-and-troubleshoot-adaptivecpp).
+For CPU-only builds run the CLI without `--gpu-banks`. For the GPU-bank check, exit 0 means pass; exit 77 means skipped (no eligible GPU with device-USM support), not a pass. The full CLI runner prints its selected CPU/GPU paths; do not infer that every test ran on the GPU merely because AdaptiveCpp is enabled. For device discovery and runtime loader errors see [core diagnostics](../../external/AdaptiveCpp.md#verify-and-troubleshoot-adaptivecpp).
 
 ## Direct CMake build
 

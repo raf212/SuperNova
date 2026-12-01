@@ -6,11 +6,13 @@ import hashlib
 import json
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import sysconfig
 import tempfile
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -18,18 +20,20 @@ from .adaptivecpp import BACKENDS as DEVICE_BACKENDS, init_submodules
 from .common import (HOST, ROOT, InstallError, build_lock, compile_targets, configure,
                      definition, extra_definitions, read_cache, root_path, run)
 from .cuda_runtime import cuda_nvcc, prepend_paths
+from .dependencies import (MATH_BACKENDS as BACKENDS, OPENBLAS_DLL, OPENBLAS_HEADERS, OPENBLAS_PROBE,
+                           WINDOWS_CUBLAS_FILES, WINDOWS_MATH_BACKENDS, dll_imports,
+                           system_runtime_environment, windows_acpp_metadata,
+                           windows_dll_closure, windows_openblas)
+from .windows_runtime import install_runtime, sha256
 
-BACKENDS = {"openblas": "omp", "cublas": "cuda", "rocblas": "hip"}
-WINDOWS_UNAVAILABLE = ("Native Windows oneMath integration is pending. "
-                       "Omit the oneMath options for the existing Windows installer, or use Linux/WSL for oneMath.")
 OPENBLAS_HINT = ("Install LP64 OpenBLAS headers and libraries (Ubuntu: libopenblas-pthread-dev, "
                  "macOS: brew install openblas). For a custom installation use --prefix-path, "
                  "or --rebuild-onemath with OPENBLAS_INCLUDE and OPENBLAS_LIBRARY overrides. "
-                 "See install-files/dependencies.md.")
-MATH_HINT = ("Check the oneMath BLAS diagnostic above. See install-files/dependencies.md. "
+                 "See external/onemath.md.")
+MATH_HINT = ("Check the oneMath BLAS diagnostic above. See external/onemath.md. "
              "Use the repository's oneMath submodule or a compatible --onemath-source checkout.")
 PROBE_HINT = ("Check the selected AdaptiveCpp device, oneMath package, and runtime loader paths. "
-              "See install-files/dependencies.md.")
+              "See external/onemath.md.")
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,7 @@ class OneMath:
     config_dir: Path
     backends: tuple[str, ...]
     env: dict[str, str]
+    runtime: dict[str, Path] = field(default_factory=dict)
 
     def definitions(self):
         return {"oneMath_DIR:PATH": self.config_dir,
@@ -56,6 +61,8 @@ def host_record():
 
 
 def warn_unverified_platform():
+    if HOST == "windows":
+        return
     host = host_record()
     if (host["distribution"] != {"id": "ubuntu", "version_id": "22.04"}
             or not host["wsl"] or host["architecture"] != "x86_64"):
@@ -140,7 +147,7 @@ def openblas(args, acpp, build, overrides):
         headers = ([root_path(include_override)] if include_override else
                    [root / variant for root in include_roots for variant in variants])
         include = next((path for path in headers
-                        if all((path / name).is_file() for name in ("cblas.h", "openblas_config.h"))), None)
+                        if all((path / name).is_file() for name in OPENBLAS_HEADERS)), None)
         library = (root_path(library_override) if library_override else
                    first_file([root / variant for root in library_dirs(prefix) for variant in variants],
                               ["libopenblas.dylib" if HOST == "macos" else "libopenblas.so"]))
@@ -150,15 +157,7 @@ def openblas(args, acpp, build, overrides):
         raise InstallError("Could not find matching OpenBLAS development files. " + OPENBLAS_HINT)
     with tempfile.TemporaryDirectory(prefix="sn-openblas-", dir=build) as temporary:
         source = Path(temporary) / "openblas.cpp"
-        source.write_text("#include <cstdio>\n#include <cstring>\n"
-                          "#include <openblas_config.h>\n#include <cblas.h>\n"
-                          "static_assert(sizeof(blasint) == 4, \"OpenBLAS must use LP64 integers\");\n"
-                          "int main() { const char* config = openblas_get_config(); "
-                          "if (std::strstr(config, \"USE64BITINT\")) return 2; "
-                          "std::puts(config); float a = 1, c = 0; "
-                          "cblas_sgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, "
-                          "1, 1, 1, 1, &a, 1, &a, 1, 0, &c, 1); return c != 1; }\n",
-                          encoding="utf-8")
+        source.write_text(OPENBLAS_PROBE, encoding="utf-8")
         executable = Path(temporary) / "openblas-check"
         run([acpp.compiler, "-std=c++20", "-I", include, source, library,
              f"-Wl,-rpath,{library.parent}", "-o", executable], env=acpp.env, hint=OPENBLAS_HINT)
@@ -250,7 +249,9 @@ def verify(args, tools, acpp, math, build, env):
     probe = build / "_deps" / "build-test" / "onemath"
     definitions = math.definitions()
     definitions["SUPERNOVA_ENABLE_ONEMATH"] = True
-    definitions["SUPERNOVA_MIN_ADAPTIVECPP_VERSION"] = args.acpp_version or ""
+    definitions["SUPERNOVA_MIN_ADAPTIVECPP_VERSION"] = "" if HOST == "windows" else args.acpp_version or ""
+    if HOST == "windows":
+        definitions["SUPERNOVA_ADAPTIVECPP_PREFIX:PATH"] = acpp.prefix
     cmake_args = [*acpp.definitions(), *(definition(key, value) for key, value in definitions.items())]
     if args.prefix_path:
         cmake_args.append(definition("CMAKE_PREFIX_PATH",
@@ -264,11 +265,26 @@ def verify(args, tools, acpp, math, build, env):
               fresh=bool(cache and changed) or args.fresh or args.rebuild_acpp or args.rebuild_onemath)
     executable = "supernova-onemath-probe"
     compile_targets(tools.cmake, probe, "Release", args.jobs, [executable], math.env, MATH_HINT)
-    with tempfile.TemporaryDirectory(prefix="sn-onemath-jit-") as cache_root:
+    binary = probe / executable
+    runtime_dir = (tempfile.TemporaryDirectory(prefix="sn-math-runtime-")
+                   if HOST == "windows" else nullcontext())
+    with tempfile.TemporaryDirectory(prefix="sn-onemath-jit-") as cache_root, runtime_dir as staging:
+        cwd = None
+        if HOST == "windows":
+            cwd = Path(staging)
+            binary = cwd / f"{executable}.exe"
+            shutil.copy2(probe / binary.name, binary)
+            install_runtime({
+                "SUPERNOVA_ENABLE_ADAPTIVECPP": "ON",
+                "AdaptiveCpp_DIR": str(acpp.config_dir),
+                "ACPP_TARGETS": acpp.targets,
+            }, cwd, cuda=acpp.cuda_root, math_runtime=math.runtime)
+            env = dict(system_runtime_environment(env), LOCALAPPDATA=cache_root,
+                       ACPP_RT_NO_JIT_CACHE_POPULATION="0")
         for name in math.backends:
             device = BACKENDS[name]
             mask = "omp" if device == "omp" else DEVICE_BACKENDS[device][1]
-            run([probe / executable, "--cpu" if device == "omp" else "--gpu"],
+            run([binary, "--cpu" if device == "omp" else "--gpu"], cwd=cwd,
                 env=dict(env, ACPP_VISIBILITY_MASK=mask, ACPP_APPDB_DIR=cache_root),
                 timeout=120, hint=f"{name} GEMM failed. {PROBE_HINT}")
 
@@ -290,6 +306,8 @@ def write_manifest(path, record):
 def resolve(args, plan, tools, directory, acpp, devices):
     backends = plan.math_backends or tuple(
         name for name, device in BACKENDS.items() if device in devices or (device == "omp" and plan.cpu))
+    if HOST == "windows":
+        return resolve_windows(args, tools, directory, acpp, backends)
     if "rocblas" in backends:
         print("WARNING: rocBLAS is experimental in SuperNova. Continuing with HIP and GEMM checks.",
               file=sys.stderr, flush=True)
@@ -393,4 +411,201 @@ def check_package(args, tools, acpp, config, backends, directory, *, installed_h
         probe_env.pop(loader, None)
     math = OneMath(config, backends, env)
     verify(args, tools, acpp, math, directory, probe_env)
+    return math
+
+
+def hashed_file(path):
+    return {**file_record(path), "sha256": sha256(path)}
+
+
+def windows_source_identity(source):
+    adapter = source / "supernova-windows"
+    identity = source_identity(source)
+    if not identity.get("commit"):
+        # Unpacked snapshots have no Git diff to invalidate old builds.
+        digest = hashlib.sha256()
+        for directory in ("include", "src/blas", "src/include"):
+            for path in sorted((source / directory).rglob("*")):
+                if path.is_file():
+                    digest.update(path.relative_to(source).as_posix().encode("utf-8"))
+                    digest.update(bytes.fromhex(sha256(path)))
+        config_template = source / "src/config.hpp.in"
+        if config_template.is_file():
+            digest.update(bytes.fromhex(sha256(config_template)))
+        identity["sources_sha256"] = digest.hexdigest()
+    identity["adapter"] = {path.relative_to(adapter).as_posix(): sha256(path)
+                           for path in sorted(adapter.rglob("*"))
+                           if path.is_file() and path.suffix in {".cmake", ".in", ".def", ".txt"}}
+    identity["launcher"] = sha256(ROOT / "install-files/adaptivecpp-launcher.cmake")
+    return identity
+
+
+def windows_blas_options(args, acpp, build, backends):
+    options = {f"ENABLE_{name.upper()}_BACKEND": name in backends for name in WINDOWS_MATH_BACKENDS}
+    options["SUPERNOVA_ADAPTIVECPP_PREFIX:PATH"] = acpp.prefix
+    options["SUPERNOVA_SYCL_LAUNCHER:FILEPATH"] = ROOT / "install-files/adaptivecpp-launcher.cmake"
+    reserved = {key.split(":", 1)[0] for key in options} | {
+        "AdaptiveCpp_DIR", "ACPP_CLANG", "ACPP_TARGETS", "CUDAToolkit_ROOT",
+        "CMAKE_INSTALL_PREFIX", "CMAKE_TOOLCHAIN_FILE", "CMAKE_PREFIX_PATH",
+        "CMAKE_CXX_COMPILER", "CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE",
+    }
+    extra = extra_definitions(args.onemath_cmake_arg, reserved)
+    overrides = {}
+    for item in extra:
+        key, _, value = item[2:].partition("=")
+        overrides[key.split(":", 1)[0]] = value
+    vendor = {}
+    openblas_runtime = ()
+    if "openblas" in backends:
+        selected = windows_openblas(args, acpp, build, overrides)
+        options.update(OPENBLAS_INCLUDE=selected.include, OPENBLAS_LIBRARY=selected.library)
+        extra = [item for item in extra if item[2:].split("=", 1)[0].split(":", 1)[0]
+                 not in {"OPENBLAS_INCLUDE", "OPENBLAS_LIBRARY"}]
+        openblas_runtime = selected.runtime
+        vendor["openblas"] = {"provider": selected.provider,
+                              "headers": [hashed_file(selected.include / name)
+                                          for name in OPENBLAS_HEADERS],
+                              "library": hashed_file(selected.library), "version": selected.config,
+                              "runtime": [hashed_file(path) for path in openblas_runtime]}
+    if "cublas" in backends:
+        cuda = acpp.cuda_root
+        if (not cuda or not cuda_nvcc(cuda).is_file()
+                or any(not (cuda / path).is_file() for path in WINDOWS_CUBLAS_FILES)):
+            raise InstallError(f"cuBLAS development files are missing from AdaptiveCpp's CUDA Toolkit ({cuda}). "
+                               "Install the complete NVIDIA Toolkit or select it with --cuda-root.")
+        options["CUDAToolkit_ROOT"] = cuda
+        vendor["cuda"] = {"root": str(cuda), "files": [file_record(cuda / path) for path in WINDOWS_CUBLAS_FILES],
+                          "version": run([cuda_nvcc(cuda), "--version"], env=acpp.env, capture=True).strip()}
+    return [*acpp.definitions(), *(definition(key, value) for key, value in options.items()), *extra], vendor, openblas_runtime
+
+
+def windows_math_runtime(acpp, config, backends, openblas_runtime):
+    names = ("onemath.dll", *(f"onemath_blas_{name}.dll" for name in backends))
+    bin_dir = next((parent / "bin" for parent in (config, *config.parents[:3])
+                    if (parent / "bin" / names[0]).is_file()), None)
+    if not bin_dir:
+        raise InstallError(f"No onemath.dll in the bin directory of {config}.")
+    binaries = [bin_dir / name for name in names]
+    for path in binaries:
+        if not path.is_file():
+            raise InstallError(f"The installed oneMath package lacks {path}.")
+    if "openblas" in backends:
+        imported = {name.lower() for name in dll_imports(bin_dir / "onemath_blas_openblas.dll", acpp.env)
+                    if OPENBLAS_DLL.fullmatch(name)}
+        if not imported or not imported.issubset(path.name.lower() for path in openblas_runtime):
+            raise InstallError("This oneMath package imports a different OpenBLAS DLL. "
+                               "Select its original OpenBLAS prefix or rebuild oneMath.")
+    cuda_dirs = []
+    if "cublas" in backends:
+        cuda_dirs = [acpp.cuda_root / "bin", acpp.cuda_root / "bin/x64"]
+    runtime = {path.name.lower(): path for path in (*binaries, *openblas_runtime)}
+    # AdaptiveCpp is deployed by the existing Windows runtime installer.
+    # Look up CUDA imports in the same Toolkit used to link the cuBLAS adapter.
+    for path in windows_dll_closure(binaries, cuda_dirs, acpp.env):
+        key = path.name.lower()
+        if key in runtime and runtime[key] != path and sha256(runtime[key]) != sha256(path):
+            raise InstallError(f"OpenBLAS and CUDA provide conflicting DLLs named {path.name}.")
+        runtime.setdefault(key, path)
+    return {path.name: path for path in runtime.values()}
+
+
+def resolve_windows(args, tools, directory, acpp, backends):
+    deps = directory / "_deps"
+    deps.mkdir(parents=True, exist_ok=True)
+    managed = not args.onemath_prefix
+    location = root_path(args.onemath_prefix) if not managed else deps / "onemath-install"
+    config = package_dir(location)
+    source = root_path(args.onemath_source or "external/oneMath")
+    adapter = source / "supernova-windows"
+    build = deps / "onemath-windows-build"
+    stamp_root = location
+    if location == config and len(config.parents) >= 3 and config.parent.name.lower() == "cmake":
+        stamp_root = config.parents[2]
+    stamp = stamp_root / ".supernova-onemath-build.json"
+    can_build = not (args.check or args.just_supernova)
+    if (args.rebuild_onemath or (managed and can_build)) and not (adapter / "CMakeLists.txt").is_file() and not (
+            args.no_submodules or args.onemath_source):
+        init_submodules(tools.env, "external/oneMath")
+    release, metadata = windows_acpp_metadata(acpp.prefix)
+    package = first_file([acpp.config_dir], ["AdaptiveCppConfig.cmake", "adaptivecpp-config.cmake"])
+    if not package:
+        raise InstallError(f"Missing AdaptiveCpp package under {acpp.config_dir}.")
+    if not managed and not config and not args.rebuild_onemath:
+        raise InstallError(f"No installed oneMath package under {location}. Check --onemath-prefix "
+                           "or use --rebuild-onemath.")
+    options, vendor, openblas_runtime = windows_blas_options(args, acpp, deps, backends)
+    acpp_runtime = first_file([acpp.prefix / "bin"], ["acpp-rt.dll", "hipsycl-rt.dll"])
+    acpp_source = root_path(args.acpp_source or "external/AdaptiveCpp")
+    identity = {
+        "schema_version": 2, "platform": {**host_record(), "release": platform.release()},
+        "compiler": file_record(acpp.compiler),
+        "compiler_version": run([acpp.compiler, "--version"], env=acpp.env, capture=True).splitlines()[0],
+        "adaptivecpp": {"release": release, "metadata": hashed_file(metadata),
+                        "info": file_record(acpp.prefix / "bin/acpp-info.exe"),
+                        "config": hashed_file(package), "targets": acpp.targets,
+                        "runtime": hashed_file(acpp_runtime) if acpp_runtime else None,
+                        "checkout_commit": git_revision(acpp_source)},
+        "oneMath": {"source": str(source), **windows_source_identity(source),
+                    "domain": "blas", "backends": list(backends), "location": str(location),
+                    "cmake_options": args.onemath_cmake_arg},
+        "vendor_dependencies": vendor,
+    }
+    recorded = read_manifest(stamp) if config else {}
+    compatible = bool(config and recorded.get("identity") == identity)
+    rebuild = args.rebuild_onemath or (managed and can_build and not compatible)
+    if managed and not rebuild and not compatible:
+        raise InstallError("The installed oneMath package does not match the requested Windows profile, "
+                           "compiler or math dependency selection. Run --rebuild-onemath with the same options.")
+    if not managed and not rebuild and recorded:
+        original = recorded.get("identity", {}).get("vendor_dependencies", {})
+        for name, selected in vendor.items():
+            # A prefix can be spelled differently while resolving to the same
+            # provider. Match the actual development and runtime files.
+            expected = original.get(name, {})
+            if any(expected.get(key) != value for key, value in selected.items() if key != "provider"):
+                raise InstallError(f"The explicit oneMath package used a different {name} installation. "
+                                   "Select the original vendor prefix or use --rebuild-onemath.")
+    if not rebuild and not config:
+        raise InstallError(f"No installed oneMath package under {location}. Use --rebuild-onemath.")
+    if rebuild and (location == config or location in (ROOT, directory, deps)
+                    or any(location.is_relative_to(path) or path.is_relative_to(location)
+                           for path in (source, build, acpp.prefix))):
+        raise InstallError(f"Choose a dedicated oneMath installation prefix, got {location}.")
+    if rebuild and not (adapter / "CMakeLists.txt").is_file():
+        raise InstallError(f"Missing the Windows oneMath adapter at {adapter}. Verify the oneMath submodule revision.")
+    env = acpp.env.copy()
+    prepend_paths(env, "PATH", [path.parent for path in openblas_runtime])
+    prefix_lock = build_lock(location) if rebuild or managed else nullcontext()
+    with prefix_lock:
+        if rebuild:
+            previous_export = (config / "oneMathTargets.cmake").read_text(encoding="utf-8") if config else ""
+            owned = {name for name in WINDOWS_MATH_BACKENDS
+                     if managed or f"add_library(ONEMATH::onemath_blas_{name} " in previous_export}
+            stamp.unlink(missing_ok=True)
+            configure(tools.cmake, tools.ninja, adapter, build, "Release", acpp.compiler,
+                      [definition("CMAKE_INSTALL_PREFIX", location), *options], env, MATH_HINT, fresh=True)
+            compile_targets(tools.cmake, build, "Release", args.jobs, ["install"], env, MATH_HINT)
+            config = package_dir(location)
+            if not config:
+                raise InstallError(f"The Windows adapter did not install oneMathTargets.cmake under {location}.")
+            for stale in owned.difference(backends):
+                (location / "bin" / f"onemath_blas_{stale}.dll").unlink(missing_ok=True)
+                (location / "lib" / f"onemath_blas_{stale}.lib").unlink(missing_ok=True)
+        else:
+            print(f"Reusing Windows oneMath package: {config}", flush=True)
+        runtime = windows_math_runtime(acpp, config, backends, openblas_runtime)
+        prepend_paths(env, "PATH", [path.parent for path in runtime.values()])
+        math = OneMath(config, backends, env, runtime)
+        verify(args, tools, acpp, math, directory, env)
+        if rebuild:
+            write_manifest(stamp, {"identity": identity})
+    math_version = first_file([config], ["oneMathConfigVersion.cmake", "onemath-config-version.cmake"])
+    version_file = first_file([acpp.config_dir],
+                              ["adaptivecpp-config-version.cmake", "AdaptiveCppConfigVersion.cmake"])
+    write_manifest(deps / "dependency-manifest.json",
+                   {**identity, "adaptivecpp_package_version": package_version(version_file),
+                    "oneMath_package": str(config), "oneMath_version": package_version(math_version),
+                    "windows_runtime": {name: hashed_file(path) for name, path in runtime.items()},
+                    "verified_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "verification": {name: "GEMM passed" for name in backends}})
     return math

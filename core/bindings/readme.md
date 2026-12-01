@@ -28,7 +28,7 @@ By itself, this builds native CPU bindings, without the CLI. Add `--with-cli` if
 python install-supernova.py --cpu-acpp --backend cuda --python-bindings bindings-cuda
 ```
 
-For first-time accelerator builds, see [core builds](../readme.md#build-adaptivecpp-and-supernova). `--auto-all` requires both device probes, CLI and bindings. Add `--run-tests` if you also want the [C++ tests](../tests/readme.md). With tests requested, `--with-cli` or `--auto-all` is needed to include the CLI.
+For first-time accelerator builds, see [AdaptiveCpp setup](../../external/AdaptiveCpp.md#build-adaptivecpp-and-supernova). `--auto-all` requires both device probes, CLI and bindings. Add `--run-tests` if you also want the [C++ tests](../tests/readme.md). With tests requested, `--with-cli` or `--auto-all` is needed to include the CLI.
 
 ## Stage or reinstall without compiling
 
@@ -72,7 +72,7 @@ core/bindings/
 
 Inspect the exported namespaces with `help(SuperNovaBind.apc)` after `import SuperNovaBind`. Source registration in `src/Module.cpp` and the binding implementations are authoritative; [Python type stubs](../../integrations/typings/SuperNovaBind/) are editor aids and may lag the implementation. For high-level model capture, use the [integration guide](../../integrations/readme.md).
 
-For optional oneMath on Linux or macOS, add `--onemath` to a binding build. Keep the selected native dependency prefixes available at import time. See [oneMath runtime setup](../../external/onemath.md#custom-paths-and-runtime-loading).
+For optional oneMath, add the [platform’s oneMath profile](../../external/onemath.md) to the binding build. See [oneMath runtime setup](../../external/onemath.md#custom-paths-and-runtime-loading).
 
 ## Troubleshooting
 

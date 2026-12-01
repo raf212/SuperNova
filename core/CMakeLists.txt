@@ -139,9 +139,6 @@ option(
 
 option(SUPERNOVA_ENABLE_ONEMATH "Link the optional oneMath BLAS dispatcher" OFF)
 if(SUPERNOVA_ENABLE_ONEMATH)
-    if(WIN32)
-        message(FATAL_ERROR "Native Windows oneMath integration is pending. Disable SUPERNOVA_ENABLE_ONEMATH to build SuperNova on Windows.")
-    endif()
     if(NOT SUPERNOVA_ENABLE_ADAPTIVECPP)
         message(FATAL_ERROR "This oneMath integration requires SUPERNOVA_ENABLE_ADAPTIVECPP=ON.")
     endif()

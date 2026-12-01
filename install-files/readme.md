@@ -67,7 +67,7 @@ A plain `--python-bindings` builds only the extension; a plain test request buil
 | `--gpu-acpp` | Require a successful SYCL GPU kernel. |
 | `--backend NAME` | Select GPU backend; implies `--gpu-acpp`. Repeat for multiple explicit backends. |
 | `--acpp-prefix PATH` | Existing install prefix or CMake package directory; install destination when rebuilding. |
-| `--acpp-version VERSION` | Minimum installed package version, e.g. `25.10.0`. |
+| `--acpp-version VERSION` | Minimum installed AdaptiveCpp release, e.g. `25.10.0`. |
 | `--acpp-targets TARGETS` | Compilation flow; default `generic`. Quote semicolon-separated targets. |
 | `--rebuild-acpp` | Configure/build/install AdaptiveCpp from source. |
 | `--acpp-source PATH` | Alternate AdaptiveCpp source checkout for a rebuild. |
@@ -108,7 +108,7 @@ with `--cpu-acpp --acpp-prefix PATH`. Python, CMake and Boost.Test retain their 
 | `--onemath-backend NAME` | Select `openblas`, `cublas` or `rocblas`. Repeat for multiple devices. |
 | `--onemath-cmake-arg NAME=VALUE` | Extra oneMath source-build setting. Repeat as needed. |
 
-Each oneMath option enables BLAS. An explicit `--onemath-backend` can select its corresponding device. If you also specify device options, cover every requested device. Source overrides with an explicit `--onemath-prefix` require `--rebuild-onemath`. Native Windows reports oneMath as pending before tool discovery. See the [oneMath guide](../external/onemath.md) for adapter mapping, package prerequisites, build profiles and loader diagnostics.
+Each oneMath option enables BLAS. An explicit `--onemath-backend` can select its corresponding device. If you also specify device options, cover every requested device. Source overrides with an explicit `--onemath-prefix` require `--rebuild-onemath`. See the [oneMath guide](../external/onemath.md) for adapter mapping, package prerequisites, build profiles and loader diagnostics.
 
 ## 3. Important options explained
 
@@ -136,13 +136,7 @@ The native check configures CMake and tests the compiler and its standard librar
 
 **`--acpp-prefix` vs `--acpp-source`.** A prefix contains an already-installed package (libraries, `acpp-info`, CMake configuration). A source folder contains AdaptiveCpp's `CMakeLists.txt`. With `--rebuild-acpp`, the prefix becomes the destination; otherwise it selects the installed package. The default destination is `<build>/_deps/adaptivecpp-install`. Do not delete that directory if you want to reuse the compiler.
 
-**`--llvm-version`, `--llvm-prefix`, `--llvm-tag`.** On Linux/macOS, choose an official LLVM/Clang release with matching development libraries. The source checkout determines the supported range (fallback 15–21; Windows source builds require at least 18). On Windows the default missing-source checkout is `llvmorg-20.1.8`. Existing LLVM source is checked against your requested major/tag, not silently replaced. The Windows bootstrap is reused when valid; new managed bootstraps live in `external/llvm-bootstrap`, and existing integrated builds may still use their legacy bootstrap inside `_deps`. Use `--llvm-prefix` only with `--rebuild-acpp` on Windows to supply a suitable bootstrap, not to select the final installed compiler. Force a managed bootstrap refresh only with `--rebuild-acpp --rebuild-llvm-bootstrap` and no `--llvm-prefix`.
-
-**CUDA discovery on Windows and Linux/WSL.** A source build with `--backend cuda` checks CUDA environment variables, `nvcc` on `PATH`, and standard install folders. On Windows it checks `C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v*` or the equivalent location under Program Files. On Linux/WSL it checks `/usr/local/cuda`, `/usr/local/cuda-*`, and the equivalent paths under `/opt`. It uses the newest complete Toolkit within the selected Clang's CUDA limit and warns if Clang marks that version as partially supported. The log shows the selected version and path. An explicit `--cuda-root PATH` checks only that Toolkit. If a CUDA source build cannot find a usable Toolkit, the error lists any candidates it rejected and what to install. With `--backend auto`, discovery can continue with other GPU backends.
-
-In WSL, `nvidia-smi` reports driver capabilities. A working installation still needs the Linux CUDA developer Toolkit inside the WSL distribution. If `nvcc` is missing from your shell's `PATH`, try `/usr/local/cuda/bin/nvcc --version`. The installer can find that executable directly.
-
-**SDK overrides and reuse.** When reusing AdaptiveCpp, the installer prefers its recorded CUDA Toolkit or matching build cache. `--cuda-root` is accepted with an existing toolchain, including `--check`, and points to the Toolkit that supplies the package's compatible runtime. `--rocm-root` also applies to oneMath rocBLAS when reusing AdaptiveCpp. Metal overrides, `--acpp-source` and `--acpp-cmake-arg` require `--rebuild-acpp`.
+**AdaptiveCpp toolchains.** See [LLVM and SDK selection](../external/AdaptiveCpp.md#choose-llvm-and-clang) for compiler versions, CUDA discovery and installed toolchain reuse.
 
 **Native compiler selection.** The installer honors `--cxx` first, then the `CXX` environment variable. On Linux/WSL it otherwise selects the highest GCC 12+ C++ driver on `PATH`, with `c++` as the fallback if it finds no eligible GCC. Windows uses MSVC 19.30+ by default. See the [compiler setup and retry commands](dependencies.md#common-tools).
 
@@ -166,7 +160,7 @@ These examples demonstrate the argument syntax. For complete device-specific set
 | `--core-only --check --require-package Boost=1.74 --prefix-path /actual/dependency/prefix dependency-check` | Check an installed CMake package (replace the example prefix). Not the test header installation mechanism. |
 | `--help` | Read the live argument list. |
 
-For a Windows source-build example see [Windows CPU + CUDA](../core/readme.md#windows-cpu--cuda-source-build). Compare vendors and SDKs in the [GPU SDK and driver matrix](dependencies.md#gpu-sdk-and-driver-matrix). For test filtering, staging bindings and editor-only configuration, follow their respective guides above.
+For a Windows source-build example see [Windows CPU + CUDA](../external/AdaptiveCpp.md#windows-cpu--cuda-source-build). Compare vendors and SDKs in the [GPU SDK and driver matrix](../external/AdaptiveCpp.md#gpu-sdk-and-driver-matrix). For test filtering, staging bindings and editor-only configuration, follow their respective guides above.
 
 ## 5. Troubleshooting installer orchestration
 
@@ -179,13 +173,11 @@ For a Windows source-build example see [Windows CPU + CUDA](../core/readme.md#wi
 | Compiler/cache mismatch | Use a new build directory, or `--fresh` with the desired configuration. |
 | Missing oneMath package or failed GEMM | Check the adapter, development files and runtime in the [oneMath guide](../external/onemath.md#troubleshoot-onemath). |
 | Missing UseCase headers | Initialize submodules; use `--core-only` when you do not need the CLI. |
-| Device probe or runtime failure | See [core diagnostics](../core/readme.md#verify-and-troubleshoot-adaptivecpp). |
+| Device probe or runtime failure | See [core diagnostics](../external/AdaptiveCpp.md#verify-and-troubleshoot-adaptivecpp). |
 | Import failure | See [binding troubleshooting](../core/bindings/readme.md#troubleshooting). |
 | Missing editor headers | See [editor troubleshooting](../.vscode/readme.md#troubleshooting). |
 
 Keep the full configure/build log. Find the first failing command and diagnostic, then read the platform, compiler and selected SDK or package prefix printed above it. The final Ninja error usually reports only that a task failed. PowerShell supports `2>&1 | Tee-Object -FilePath supernova-build.log`; Bash supports `2>&1 | tee supernova-build.log` (use `set -o pipefail` to retain failure status).
-
-For the installer revision that introduced oneMath, 1,932 existing Windows command combinations matched the previous command plans. All six oneMath options stopped before tool discovery on the Windows planning path. Native Windows runtime results require a Windows build and device check.
 
 ## 6. Maintaining the installer
 
@@ -194,13 +186,14 @@ For the installer revision that introduced oneMath, 1,932 existing Windows comma
 | Root `install-supernova.py` | Forward commands to the installer package. |
 | `supernova_install/cli.py` | Parse flags, validate combinations, select stages. |
 | `supernova_install/common.py` | Paths, subprocesses, CMake commands, cache checks and locks. |
+| `supernova_install/dependencies.py` | Tool version requirements, Windows OpenBLAS and package/runtime validation. |
 | `supernova_install/toolchain.py` | Find tools, activate MSVC, verify LLVM/Clang. |
 | `supernova_install/cuda_runtime.py` | Find CUDA SDK and set runtime paths. |
 | `supernova_install/adaptivecpp.py` | Discover/build AdaptiveCpp, compile and execute device probes. |
 | `supernova_install/windows_llvm.py` | Prepare/reuse bootstrap and configure integrated LLVM. |
 | `supernova_install/onemath.py` | Discover, build, reuse and verify the BLAS package. |
 | [`BuildTest/`](BuildTest/readme.md) | AdaptiveCpp device probe and oneMath GEMM probe. |
-| `onemath-package.cmake` | Shared import for the pinned oneMath CMake export. |
+| `onemath-package.cmake` | Select the Windows oneMath package config or the pinned Unix target export. |
 | `require-packages.cmake` | Optional versioned package checks. |
 | `adaptivecpp-launcher.cmake`, `windows-llvmPasses.cmake` | Fix launcher path quoting and static LLVM link compatibility. |
 | `supernova_install/project.py` | Configure and build SuperNova targets. |
@@ -209,7 +202,3 @@ For the installer revision that introduced oneMath, 1,932 existing Windows comma
 | `IntelliSenseCompDB.py` | Generate editor database. |
 
 
-When applying this update as a ZIP overlay, remove the old `install-files/probe/` and
-`install-files/probe-onemath/` directories after moving any local edits you want to keep.
-The installer now uses `install-files/BuildTest/`. Existing build directories can retain
-their old probe caches without affecting the new layout.

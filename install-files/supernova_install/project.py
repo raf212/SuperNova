@@ -104,6 +104,8 @@ def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings
     }
     if math:
         options.update(math.definitions())
+        if HOST == "windows":
+            options["SUPERNOVA_ADAPTIVECPP_PREFIX:PATH"] = acpp.prefix
     # Optional dependencies can expose native CMake options without coupling
     # their discovery/build to a particular CLI preset.
     if args.prefix_path:
@@ -159,8 +161,9 @@ def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings
         targets.append("SuperNovaTests")
     compile_targets(tools.cmake, directory, args.config, args.jobs, targets or ["build_core"], env, BUILD_HINT)
     cache = read_cache(directory)
+    math_runtime = math.runtime if math else {}
     if HOST == "windows" and (cli or args.build_tests):
-        install_runtime(cache, directory, cuda=acpp.cuda_root if acpp else None)
+        install_runtime(cache, directory, cuda=acpp.cuda_root if acpp else None, math_runtime=math_runtime)
     if cli:
         executable = cli_entry(directory)
         if not executable.is_file():
@@ -175,12 +178,12 @@ def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings
                                "Check the configured Python and output path.")
         if args.stage_bindings:
             if HOST == "windows":
-                install_runtime(cache, module.parent, cuda=acpp.cuda_root if acpp else None)
+                install_runtime(cache, module.parent, cuda=acpp.cuda_root if acpp else None, math_runtime=math_runtime)
             verify_import(module, staged=True, env=env)
             print(f"Staged SuperNovaBind: {module}", flush=True)
         else:
             install_binding(directory, config=args.config, module=module, env=env,
-                            cuda=acpp.cuda_root if acpp else None)
+                            cuda=acpp.cuda_root if acpp else None, math_runtime=math_runtime)
     if args.run_tests:
         command = [ctest, "--test-dir", directory, "-C", args.config,
                    "--output-on-failure", "--no-tests=error", "-L", "^supernova-unit$"]

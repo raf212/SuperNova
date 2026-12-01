@@ -24,7 +24,7 @@ ACPP_VISIBILITY_MASK=cuda ./build-supernova-linux/_deps/build-test/onemath/super
 
 The GEMM probe reports the device, expected result and actual result. Exit code `0` means
 success, `1` means failure and `2` means invalid arguments. On native Windows, rerun
-the device check through the installer so it can perform the temporary DLL deployment.
+the device and GEMM checks through the installer so it can stage DLLs and the JIT resources.
 
 ## Build a standalone device probe
 
@@ -41,4 +41,4 @@ ACPP_VISIBILITY_MASK=omp ./manual-device-probe/supernova-device-probe cpu
 ACPP_VISIBILITY_MASK=cuda ./manual-device-probe/supernova-device-probe gpu
 ```
 
-Run the GPU command for an installed CUDA backend. Substitute the relevant visibility mask for another GPU, or omit that command for CPU-only. On native Windows use [installer verification](../readme.md#verify-an-installation) for DLL deployment. For package, device or runtime failures see [core diagnostics](../../core/readme.md#verify-and-troubleshoot-adaptivecpp). For wrong GEMM results or missing adapters see [oneMath troubleshooting](../../external/onemath.md#troubleshoot-onemath).
+Run the GPU command for an installed CUDA backend. Substitute the relevant visibility mask for another GPU, or omit that command for CPU-only. On native Windows use [installer verification](../readme.md#verify-an-installation) for DLL deployment. For package, device or runtime failures see [AdaptiveCpp diagnostics](../../external/AdaptiveCpp.md#verify-and-troubleshoot-adaptivecpp). For wrong GEMM results or missing adapters see [oneMath troubleshooting](../../external/onemath.md#troubleshoot-onemath).

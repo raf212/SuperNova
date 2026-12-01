@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from . import adaptivecpp, onemath, project
 from .bindings import environment_site_packages, install_binding
 from .cuda_runtime import check_windows_cuda_driver
+from .dependencies import MIN_PYTHON, WINDOWS_MATH_BACKENDS
 from .common import CONFIGS, HOST, ROOT, InstallError, build_lock, build_path, root_path
 from .toolchain import discover_tools, host_compiler
 
@@ -108,8 +109,8 @@ def validate(args, parser):
     math_options = (args.rebuild_onemath, args.onemath_prefix, args.onemath_source,
                     args.onemath_backend, args.onemath_cmake_arg)
     args.onemath = args.onemath or any(math_options)
-    if args.onemath and HOST == "windows":
-        parser.error(onemath.WINDOWS_UNAVAILABLE)
+    if HOST == "windows" and set(args.onemath_backend) - set(WINDOWS_MATH_BACKENDS):
+        parser.error("Windows oneMath supports OpenBLAS on CPU and cuBLAS on NVIDIA GPUs.")
     if args.rebuild_onemath and (args.check or args.just_supernova):
         parser.error("--rebuild-onemath conflicts with --check and --just-supernova")
     if args.onemath_prefix and (args.onemath_source or args.onemath_cmake_arg) and not args.rebuild_onemath:
@@ -185,6 +186,11 @@ def plan_install(args, parser):
     if args.onemath:
         if "auto" in backends and math_gpu:
             backends = math_gpu
+        if HOST == "windows":
+            if backends == ("auto",):
+                backends = ("cuda",)
+            if set(backends) - {"cuda"}:
+                parser.error("Windows oneMath GPU execution requires the CUDA backend.")
         unsupported = set(backends) - {"auto", "cuda", "hip"}
         if unsupported:
             parser.error("No oneMath BLAS adapter for " + ", ".join(sorted(unsupported))
@@ -255,7 +261,7 @@ def configure_install(args, plan, directory):
         targets.append("SuperNovaTests")
     print(f"Platform: {HOST}\nBuild directory: {directory}\n"
           f"Targets: {', '.join(targets or ['C++ core'])}", flush=True)
-    tools = discover_tools()
+    tools = discover_tools(windows_math=HOST == "windows" and args.onemath)
     python_args = {}
     if bindings:
         python_args = project.python_definitions(args, tools.env)
@@ -272,7 +278,7 @@ def configure_install(args, plan, directory):
 
 
 def main(argv=None):
-    if sys.version_info < (3, 11):
+    if sys.version_info < MIN_PYTHON:
         print("ERROR: The installer requires Python 3.11 or newer.", file=sys.stderr)
         return 1
     parser = parser_for_install()

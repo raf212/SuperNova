@@ -14,23 +14,12 @@ from pathlib import Path
 from .common import (HOST, ROOT, InstallError, build_lock, compile_targets, configure, definition,
                      extra_definitions, read_cache, root_path, run, tool, version)
 from .cuda_runtime import CUDA_LIBDEVICE, cuda_environment, cuda_nvcc, cuda_root, prepend_paths, select_cuda_sdk
+from .dependencies import (ADAPTIVECPP_BACKENDS as BACKENDS, ADAPTIVECPP_SUPPORTED as SUPPORTED,
+                           check_windows_acpp_version)
 from .toolchain import host_compiler, llvm_tools
 from .windows_llvm import BOOTSTRAP_ROOT, integrated_options, windows_llvm_source
 from .windows_runtime import install_runtime
 
-BACKENDS = {
-    "cuda": ("WITH_CUDA_BACKEND", "cuda"),
-    "hip": ("WITH_ROCM_BACKEND", "hip"),
-    "opencl": ("WITH_OPENCL_BACKEND", "ocl"),
-    "level-zero": ("WITH_LEVEL_ZERO_BACKEND", "ze"),
-    "metal": ("WITH_METAL_BACKEND", "metal"),
-    "vulkan": ("WITH_VULKAN_BACKEND", "vk"),
-}
-SUPPORTED = {
-    "windows": {"cuda", "hip", "opencl"},
-    "linux": {"cuda", "hip", "opencl", "level-zero", "vulkan"},
-    "macos": {"metal"},
-}
 HINTS = {
     "cuda": "Install a compatible NVIDIA driver and CUDA Toolkit. Set --cuda-root to the Toolkit (not the driver). The LLVM build needs NVPTX, and CUDA supplies nvvm/libdevice.",
     "hip": "Install ROCm/HIP, compatible GPU drivers and device bitcode. Set --rocm-root. For generic JIT, check LLVM major against ROCm's LLVM and verify AMDGPU support.",
@@ -350,7 +339,11 @@ def probe(args, tools, acpp, build, backends, *, cpu, gpu, optional_gpu=False, m
     if args.prefix_path:
         definitions.append(definition("CMAKE_PREFIX_PATH",
                                       ";".join(str(root_path(path)) for path in args.prefix_path)))
-    definitions.append(definition("SUPERNOVA_MIN_ADAPTIVECPP_VERSION", args.acpp_version or ""))
+    requested = args.acpp_version or ""
+    if HOST == "windows" and requested:
+        check_windows_acpp_version(acpp.prefix, requested)
+        requested = ""  # Integrated builds can export LLVM's version in the CMake package.
+    definitions.append(definition("SUPERNOVA_MIN_ADAPTIVECPP_VERSION", requested))
     cache = read_cache(probe_build)
     previous = cache.get("CMAKE_CXX_COMPILER")
     previous_package = cache.get("AdaptiveCpp_DIR")
