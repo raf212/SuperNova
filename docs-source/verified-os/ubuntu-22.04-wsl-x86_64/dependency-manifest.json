@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "platform": {
+    "os": "linux",
+    "distribution": {
+      "id": "ubuntu",
+      "version_id": "22.04"
+    },
+    "macos_version": "",
+    "architecture": "x86_64",
+    "wsl": true
+  },
+  "compiler": {
+    "path": "/usr/lib/llvm-18/bin/clang++",
+    "resolved": "/usr/lib/llvm-18/bin/clang",
+    "size": 136504,
+    "mtime_ns": 1722437400000000000
+  },
+  "compiler_version": "Ubuntu clang version 18.1.8 (++20240731024944+3b5b5c1ec4a3-1~exp1~20240731145000.144)",
+  "adaptivecpp": {
+    "config": {
+      "path": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux/_deps/adaptivecpp-install/lib/cmake/AdaptiveCpp/adaptivecpp-config.cmake",
+      "resolved": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux/_deps/adaptivecpp-install/lib/cmake/AdaptiveCpp/adaptivecpp-config.cmake",
+      "size": 7743,
+      "mtime_ns": 1796083363000000000
+    },
+    "targets": "generic",
+    "runtime": {
+      "path": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux/_deps/adaptivecpp-install/lib/libacpp-rt.so",
+      "resolved": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux/_deps/adaptivecpp-install/lib/libacpp-rt.so",
+      "size": 583728,
+      "mtime_ns": 1796083380000000000
+    },
+    "version_config": {
+      "path": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux/_deps/adaptivecpp-install/lib/cmake/AdaptiveCpp/adaptivecpp-config-version.cmake",
+      "resolved": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux/_deps/adaptivecpp-install/lib/cmake/AdaptiveCpp/adaptivecpp-config-version.cmake",
+      "size": 2768,
+      "mtime_ns": 1796083363000000000
+    },
+    "checkout_commit": "57af260ac03c2bb579144fc2f62c06083856db01"
+  },
+  "oneMath": {
+    "source": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/external/oneMath",
+    "commit": "d941ff6b7df2634ff95cdf6f9d0fa8262e21c069",
+    "local_changes": null,
+    "domain": "blas",
+    "backends": [
+      "openblas",
+      "cublas"
+    ],
+    "location": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux/_deps/onemath-install",
+    "cmake_options": [],
+    "dependency_prefixes": [],
+    "openblas_dir": null
+  },
+  "cuda_root": "/usr/local/cuda-12.3",
+  "rocm_root": null,
+  "vendor_dependencies": {
+    "cuda": {
+      "root": "/usr/local/cuda-12.3",
+      "library": {
+        "path": "/usr/local/cuda-12.3/lib64/libcublas.so",
+        "resolved": "/usr/local/cuda-12.3/targets/x86_64-linux/lib/libcublas.so.12.3.2.9",
+        "size": 106675248,
+        "mtime_ns": 1694227989000000000
+      },
+      "version": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2023 NVIDIA Corporation\nBuilt on Fri_Sep__8_19:17:24_PDT_2023\nCuda compilation tools, release 12.3, V12.3.52\nBuild cuda_12.3.r12.3/compiler.33281558_0"
+    },
+    "openblas": {
+      "header": {
+        "path": "/usr/include/x86_64-linux-gnu/openblas-pthread/openblas_config.h",
+        "resolved": "/usr/include/x86_64-linux-gnu/openblas-pthread/openblas_config.h",
+        "size": 4580,
+        "mtime_ns": 1645438492000000000
+      },
+      "library": {
+        "path": "/usr/lib/x86_64-linux-gnu/openblas-pthread/libopenblas.so",
+        "resolved": "/usr/lib/x86_64-linux-gnu/openblas-pthread/libopenblasp-r0.3.20.so",
+        "size": 38017672,
+        "mtime_ns": 1645438492000000000
+      },
+      "version": "OpenBLAS 0.3.20 NO_LAPACKE DYNAMIC_ARCH NO_AFFINITY Prescott MAX_THREADS=64"
+    }
+  },
+  "adaptivecpp_version": "25.10.0",
+  "oneMath_package": "/mnt/a/PAPER/USE_AND_DEPENDENCIES/UpdateSuperNova/ModelIR-SuperNova/build-supernova-linux/_deps/onemath-install/lib/cmake/oneMath",
+  "oneMath_version": "0.5.0",
+  "verified_at_utc": "2026-12-01T00:05:39.203569+00:00",
+  "verification": {
+    "openblas": "GEMM passed",
+    "cublas": "GEMM passed"
+  }
+}

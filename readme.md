@@ -1,152 +1,70 @@
 <p align="center">
-  <img
-    src="./docs-source/SuperNova.png"
-    alt="SuperNova Logo"
-    width="650"
-  />
+  <img src="./docs-source/SuperNova.png" alt="SuperNova Logo" width="650" />
 </p>
 
+# SuperNova
 
-<h4 align="center"><i>
-SuperNova is being designed as a model-agnostic, learning-rule-agnostic, structurally mutable computational library.Built upon a concurrently mutable directed acyclic graph (DAG) with CSR-like sparse computation, originally designed for Generalized Hierarchical Gaussian Filter's (GHGF).The ultimate objective is to unify PyTorch compatible dense modeling with fast memory local predictive coding, Bayesian inference, and continual structural learning through vendor agnostic heterogeneous device execution using AdaptiveCpp.
-</i></h4>
+SuperNova is being designed as a **model-agnostic, learning-rule-agnostic, structurally mutable computational library**. Its foundation is a concurrently mutable directed acyclic graph (DAG) with CSR-like sparse computation, originally developed for Generalized Hierarchical Gaussian Filters (GHGF).
 
-### Before you start
+The long-term goal is to unify PyTorch-compatible dense modeling, fast backpropagation, memory-local predictive coding, Bayesian inference and continual structural learning through vendor-agnostic heterogeneous execution using AdaptiveCpp and optional numerical libraries. See the [model integration guide](integrations/readme.md#4-current-limitations-and-development) for the execution paths available today.
 
-Install these **before running the automatic build scripts**.
+## 1. Install the prerequisites
 
-### Windows
+For the installer, put **Git, Python 3.11+, CMake 3.24+, Ninja, and a C++20 toolchain** on your PATH. Windows oneMath uses CMake 3.25+. The dependency reference lists platform setup commands for [Windows](install-files/dependencies.md#windows-x64), [Linux and WSL](install-files/dependencies.md#linux--wsl-ubuntu-or-debian-example), and [macOS](install-files/dependencies.md#macos), including how to set up a [Python environment](install-files/dependencies.md#optional-python-environment). The native CPU core is the smallest build profile.
 
-Required:
-
-- Git
-- CMake
-- Ninja
-- Visual Studio 2022 or Visual Studio Build Tools
-  - **Desktop development with C++**
-  - MSVC x64 compiler/toolchain
-  - Windows 10/11 SDK
-- PowerShell
-
-Optional:
-
-- Python 3 — only if building `SuperNovaBind`
-- NVIDIA driver + CUDA Toolkit — for NVIDIA GPU support
-- AMD ROCm/HIP — for AMD GPU support
-- Intel GPU driver + OpenCL runtime — for Intel GPU support
-
-### Linux / WSL
-
-Required:
-
-- Git
-- CMake
-- Ninja
-- GCC/build tools
-- Clang 18
-- LLVM 18 development packages
-- OpenMP development package
-
-Ubuntu/Debian:
+## 2. Download and check the tools
 
 ```bash
-sudo apt update && sudo apt install -y \
-  build-essential git cmake ninja-build \
-  clang-18 llvm-18 llvm-18-dev libclang-18-dev lld-18 libomp-18-dev \
-  libboost-test-dev libnuma-dev
-```
-
-Optional:
-
-- Python 3 + development headers — only for `SuperNovaBind`
-- NVIDIA driver + CUDA Toolkit
-- AMD ROCm/HIP
-- Intel Level Zero/OpenCL runtime
-
-> GPU drivers and vendor SDKs are not installed automatically. Install them before building if GPU execution is required.
-
-## Quick Start
-
-Clone:
-
-```bash
-git clone https://github.com/raf212/SuperNova.git
+git clone --recurse-submodules https://github.com/raf212/SuperNova.git
 cd SuperNova
+python --version
+cmake --version
+ninja --version
 ```
 
-The scripts initialize the AdaptiveCpp submodule automatically.
+From an existing checkout, run `git submodule update --init --recursive` when you need to initialize dependencies. Apply update ZIPs to a checkout. Use `python3` on Unix when your Python executable has that name. Run the guides' commands from the repository root unless a different directory is specified.
 
-### Windows
+## 3. Your first build
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\SuperNova-Windows-Install.ps1
-```
+| Goal | Command |
+| --- | --- |
+| Build the native CPU library | `python install-supernova.py --core-only native-library` |
+| Build the native CPU library and CLI | `python install-supernova.py --just-supernova` |
+| Check native compiler and CMake setup | `python install-supernova.py --just-supernova --core-only --check native-check` |
 
-Run:
+The library-only command creates a static library. The CLI uses the `external/UseCase` submodule and runs the DenseMutation demo and checks. From the repository root, run the executable in the default build directory for your OS.
 
-```powershell
-.\build-acpp-windows\SuperNova.exe
-```
+| OS | Run the default CLI |
+| --- | --- |
+| Windows PowerShell | `& ".\build-supernova-windows\SuperNova.exe"` |
+| Linux / WSL | `./build-supernova-linux/SuperNova` |
+| macOS | `./build-supernova-macos/SuperNova` |
 
-### Linux / WSL
+A final folder argument chooses another build directory. Give Windows, WSL and different compilers separate build folders.
 
-```bash
-chmod +x SuperNova-Linux-Install.sh && ./SuperNova-Linux-Install.sh
-```
+### Add an optional feature
 
-Run:
+| Goal | Start here |
+| --- | --- |
+| SYCL CPU or GPU execution | [Install and check AdaptiveCpp](external/AdaptiveCpp.md#build-adaptivecpp-and-supernova) |
+| CPU OpenBLAS or GPU BLAS | [Install and check oneMath](external/onemath.md) |
+| Python extension | [Build and import SuperNovaBind](core/bindings/readme.md#build-and-install) |
 
-```bash
-./build-acpp-linux/SuperNova
-```
+## 4. Choose a guide
 
-## CPU and GPU support
+| I want to… | Read |
+| --- | --- |
+| Find the packages, SDKs and source revisions for a feature | [Dependency reference](install-files/dependencies.md) |
+| Look up installer flags, reuse a build or diagnose a failed setup | [Installer reference](install-files/readme.md) |
+| Build the C++ core and configure its targets | [Core build guide](core/readme.md) |
+| Install OpenBLAS, cuBLAS or rocBLAS through oneMath | [oneMath guide](external/onemath.md) |
+| Run the device or GEMM smoke probe | [Dependency probes](install-files/BuildTest/readme.md) |
+| Build, filter or write C++ tests | [C++ testing guide](core/tests/readme.md) |
+| Build, stage or import the native extension | [Bindings guide](core/bindings/readme.md) |
+| Capture or evaluate a PyTorch model | [Python integration guide](integrations/readme.md) |
+| Set up VS Code, clangd or an editor compilation database | [Editor guide](.vscode/readme.md) |
+| Configure SuperNova directly with CMake | [Manual CMake guide](docs-source/MenualBuild.md) |
+| Review verified platform experiments | [Windows 11](docs-source/Windows-11.md) · [Ubuntu 22.04](docs-source/Ubuntu22.04.md) |
+| Look up storage terms | [Core terminology](docs-source/docs.md) |
 
-SuperNova uses AdaptiveCpp with the `generic` compilation flow.
-
-The scripts automatically run:
-
-```text
-acpp-info -l
-```
-
-to show the devices available on the machine.
-
-| Hardware | Backend |
-|---|---|
-| CPU | OpenMP |
-| NVIDIA GPU | CUDA |
-| AMD GPU | HIP / ROCm |
-| Intel GPU | Level Zero / OpenCL |
-
-CPU execution does not require a GPU SDK.
-
-## Useful options
-
-Windows:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\SuperNova-Windows-Install.ps1 -CpuOnly
-powershell -ExecutionPolicy Bypass -File .\SuperNova-Windows-Install.ps1 -BuildPython
-powershell -ExecutionPolicy Bypass -File .\SuperNova-Windows-Install.ps1 -RebuildAdaptiveCpp
-```
-
-Linux:
-
-```bash
-./SuperNova-Linux-Install.sh --python
-./SuperNova-Linux-Install.sh --native-cpu
-./SuperNova-Linux-Install.sh --rebuild-acpp
-```
-
-## Manual installation
-
-For full manual build instructions and troubleshooting, see:
-
-[`MenualBuild.md`](docs-source/MenualBuild.md)
-
-## Build scripts
-
-- `SuperNova-Windows-Install.ps1` — automatic Windows build
-- `SuperNova-Linux-Install.sh` — automatic Linux / WSL build
-- `MenualBuild.md` — complete manual installation documentation
+For a failed installation, start with [the stage that failed](install-files/readme.md#5-troubleshooting-installer-orchestration). The table there routes toolchain, package, probe, linker and Python errors to the relevant guide.

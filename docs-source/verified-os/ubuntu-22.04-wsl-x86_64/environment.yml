@@ -1,0 +1,6 @@
+name: SuperNova
+channels:
+  - defaults
+dependencies:
+  - python=3.12
+prefix: /home/raf/miniconda3/envs/SuperNova

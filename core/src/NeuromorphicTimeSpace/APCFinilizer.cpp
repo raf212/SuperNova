@@ -29,6 +29,7 @@ namespace BidirectionalInMemGraph
         if (!admission) return false;
 
         if (
+            !IsFabricActive() ||
             slot >= FabCache_->CountOfAPC_ ||
             apc.IsFabricBound_() ||
             (
@@ -998,7 +999,7 @@ namespace BidirectionalInMemGraph
     ) noexcept
     {
         auto phase = ExecutionGate().TryTransientRead();
-        if (!phase) return false;
+        if (!phase || ModelCacheL_.ModelOwnsSlot(slot)) return false;
 
         if (
             slot >= FabCache_->CountOfAPC_ ||

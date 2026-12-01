@@ -1,0 +1,22 @@
+{
+    "C_Cpp.intelliSenseEngine": "disabled",
+    "clangd.arguments": [
+        "--compile-commands-dir=${workspaceFolder}/.vscode",
+        "--background-index",
+        "--clang-tidy",
+        "--header-insertion=never",
+        "--completion-style=detailed"
+    ],
+    "clangd.checkUpdates": true,
+    "cmake.sourceDirectory": "${workspaceFolder}/core",
+    "cmake.generator": "Ninja",
+    "cmake.configureOnOpen": false,
+    "cmake.buildBeforeRun": true,
+    "cmake.launchBehavior": "newTerminal",
+    "python-envs.defaultEnvManager": "ms-python.python:conda",
+    "python-envs.defaultPackageManager": "ms-python.python:conda",
+    "files.associations": {
+        "*.tpp": "cpp",
+        "SuperNova": "cpp"
+    }
+}

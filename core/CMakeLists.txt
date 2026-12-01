@@ -8,11 +8,46 @@ project(SuperNova LANGUAGES CXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    string(CONCAT _SUPERNOVA_TOOLCHAIN_HELP
+        "On Ubuntu/WSL or Debian, install a supported C++ compiler:\n"
+        "  sudo apt install g++-12\n"
+        "If CXX still names an older compiler, run unset CXX. Then retry from the checkout:\n"
+        "  python install-supernova.py --just-supernova\n"
+        "To select GCC 12 explicitly, run:\n"
+        "  python install-supernova.py --just-supernova --cxx /usr/bin/g++-12 --fresh"
+    )
+elseif(CMAKE_HOST_WIN32)
+    string(CONCAT _SUPERNOVA_TOOLCHAIN_HELP
+        "Install Visual Studio 2022 Build Tools or newer with Desktop development with C++, "
+        "MSVC 19.30+ (v143 or newer), and a Windows SDK.\n"
+        "Open the matching x64 Native Tools shell and run from the checkout:\n"
+        "  python install-supernova.py --just-supernova --cxx cl.exe --fresh"
+    )
+else()
+    string(CONCAT _SUPERNOVA_TOOLCHAIN_HELP
+        "Select a compiler and standard library with the required C++20 support:\n"
+        "  python install-supernova.py --just-supernova --cxx /path/to/compiler --fresh"
+    )
+endif()
+
+if((CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 12) OR
+   (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 19.30))
+    message(FATAL_ERROR
+        "SuperNova requires GCC 12+ or MSVC 19.30+ when using those compilers.\n"
+        "Selected ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}: ${CMAKE_CXX_COMPILER}\n"
+        "${_SUPERNOVA_TOOLCHAIN_HELP}"
+    )
+endif()
+
 # C++20 is the minimum, not the maximum. A caller may configure with
 # -DCMAKE_CXX_STANDARD=23 (or newer) and this file will preserve that choice.
 set(CMAKE_CXX_STANDARD 20 CACHE STRING "C++ language standard (minimum: 20)")
 if(CMAKE_CXX_STANDARD LESS 20)
-    message(FATAL_ERROR "SuperNova requires C++20 or newer.")
+    message(FATAL_ERROR
+        "SuperNova requires C++20 or newer. Remove the lower CMAKE_CXX_STANDARD override "
+        "or set -DCMAKE_CXX_STANDARD=20 (installer: --cmake-arg CMAKE_CXX_STANDARD=20)."
+    )
 endif()
 
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -57,6 +92,9 @@ option(
     OFF
 )
 
+option(SUPERNOVA_BUILD_TESTS "Build the header-only Boost.Test suites" OFF)
+option(SUPERNOVA_FETCH_BOOST "Download pinned Boost headers for tests if absent" ON)
+
 option(
     SUPERNOVA_ENABLE_NUMA
     "Use libnuma when both its header and library are available"
@@ -99,16 +137,23 @@ option(
     OFF
 )
 
+option(SUPERNOVA_ENABLE_ONEMATH "Link the optional oneMath BLAS dispatcher" OFF)
+if(SUPERNOVA_ENABLE_ONEMATH)
+    if(NOT SUPERNOVA_ENABLE_ADAPTIVECPP)
+        message(FATAL_ERROR "This oneMath integration requires SUPERNOVA_ENABLE_ADAPTIVECPP=ON.")
+    endif()
+endif()
+
 # AdaptiveCpp requires ACPP_TARGETS for its CMake integration. Keep the normal
 # SuperNova build independent from AdaptiveCpp, and use the portable generic
 # SSCP flow as the default only when AdaptiveCpp is explicitly enabled.
 if(SUPERNOVA_ENABLE_ADAPTIVECPP)
-    if(NOT DEFINED ACPP_TARGETS OR "${ACPP_TARGETS}" STREQUAL "")
+    if("${ACPP_TARGETS}" STREQUAL "")
         set(
             ACPP_TARGETS
             "generic"
             CACHE STRING
-            "AdaptiveCpp compilation targets"
+            "AdaptiveCpp compilation targets" FORCE
         )
     endif()
 endif()
@@ -122,12 +167,16 @@ set(
     "Path to a local pybind11 checkout (optional)"
 )
 
+# A checkout build keeps its legacy output unless the caller supplies a build-
+# local directory. Packaging tools can use the SuperNovaPython install component.
+set(SUPERNOVA_PYTHON_OUTPUT_DIR "" CACHE PATH "Output directory for SuperNovaBind")
+
 # =============================================================================
 # Paths
 # =============================================================================
 
-set(HEADERS_DIR  "${CMAKE_SOURCE_DIR}/headers")
-set(SRC_DIR      "${CMAKE_SOURCE_DIR}/src")
+set(HEADERS_DIR  "${CMAKE_CURRENT_SOURCE_DIR}/headers")
+set(SRC_DIR      "${CMAKE_CURRENT_SOURCE_DIR}/src")
 
 # =============================================================================
 # Optional AdaptiveCpp / SYCL integration
@@ -135,6 +184,7 @@ set(SRC_DIR      "${CMAKE_SOURCE_DIR}/src")
 
 if(SUPERNOVA_ENABLE_ADAPTIVECPP)
     find_package(AdaptiveCpp CONFIG REQUIRED)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../install-files/adaptivecpp-launcher.cmake" OPTIONAL)
 
     if(NOT COMMAND add_sycl_to_target)
         message(FATAL_ERROR
@@ -147,20 +197,31 @@ if(SUPERNOVA_ENABLE_ADAPTIVECPP)
     message(STATUS "SuperNova: ACPP_TARGETS = ${ACPP_TARGETS}")
 endif()
 
+if(SUPERNOVA_ENABLE_ONEMATH)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../install-files/onemath-package.cmake")
+    supernova_find_onemath()
+endif()
+
 # =============================================================================
 # Required standard-library / threading capabilities
 # =============================================================================
+
+set(SUPERNOVA_REQUIRED_PACKAGES "" CACHE STRING "Additional Package=Version CMake preflight checks")
+if(SUPERNOVA_REQUIRED_PACKAGES)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../install-files/require-packages.cmake")
+    supernova_require_packages()
+endif()
 
 find_package(Threads REQUIRED)
 
 include(CheckCXXSourceCompiles)
 
-# SuperNova uses C++20 atomic_ref and atomic wait/notify. Some toolchains may
-# accept -std=c++20 while shipping an older standard library, so fail early with
-# a clear configure-time message instead of a confusing source error later.
+# Some toolchains accept C++20 while shipping an older standard library.
+# Probe the atomic APIs and linker support before building the core.
 set(_SUPERNOVA_ATOMIC_TEST_SOURCE [[
     #include <atomic>
     #include <cstdint>
+    #include <memory>
     #include <type_traits>
 
     #ifndef __cpp_lib_atomic_wait
@@ -193,7 +254,12 @@ set(_SUPERNOVA_ATOMIC_TEST_SOURCE [[
 
         std::atomic<std::uint32_t> signal{0u};
         signal.store(static_cast<std::uint32_t>(argc), std::memory_order_relaxed);
+        signal.wait(0u, std::memory_order_acquire);
         signal.notify_all();
+
+        std::atomic<std::shared_ptr<const std::uint64_t>> published;
+        published.store(std::make_shared<const std::uint64_t>(value), std::memory_order_release);
+        const auto snapshot = published.load(std::memory_order_acquire);
 
         // SuperNova also performs atomic operations on wider trivially-copyable
         // control records. On Linux/Clang/GCC these can lower to the compiler
@@ -213,7 +279,7 @@ set(_SUPERNOVA_ATOMIC_TEST_SOURCE [[
             std::memory_order_acquire
         );
 
-        return value == 1u ? 0 : 1;
+        return *snapshot == 1u ? 0 : 1;
     }
 ]])
 
@@ -221,10 +287,10 @@ set(SUPERNOVA_ATOMIC_LIBRARY "")
 
 check_cxx_source_compiles(
     "${_SUPERNOVA_ATOMIC_TEST_SOURCE}"
-    SUPERNOVA_REQUIRED_ATOMICS_WORK_WITHOUT_LIBATOMIC
+    SUPERNOVA_CXX20_ATOMICS_WORK_WITHOUT_LIBATOMIC
 )
 
-if(NOT SUPERNOVA_REQUIRED_ATOMICS_WORK_WITHOUT_LIBATOMIC)
+if(NOT SUPERNOVA_CXX20_ATOMICS_WORK_WITHOUT_LIBATOMIC)
     # Do not rely on find_library() here: GCC/Clang often locate libatomic via
     # compiler-specific search directories that are not in CMake's generic
     # find_library() search path. Ask the selected compiler/linker directly.
@@ -233,20 +299,23 @@ if(NOT SUPERNOVA_REQUIRED_ATOMICS_WORK_WITHOUT_LIBATOMIC)
 
     check_cxx_source_compiles(
         "${_SUPERNOVA_ATOMIC_TEST_SOURCE}"
-        SUPERNOVA_REQUIRED_ATOMICS_WORK_WITH_LIBATOMIC
+        SUPERNOVA_CXX20_ATOMICS_WORK_WITH_LIBATOMIC
     )
 
     set(CMAKE_REQUIRED_LIBRARIES "${_SUPERNOVA_SAVED_REQUIRED_LIBRARIES}")
     unset(_SUPERNOVA_SAVED_REQUIRED_LIBRARIES)
 
-    if(SUPERNOVA_REQUIRED_ATOMICS_WORK_WITH_LIBATOMIC)
+    if(SUPERNOVA_CXX20_ATOMICS_WORK_WITH_LIBATOMIC)
         set(SUPERNOVA_ATOMIC_LIBRARY atomic)
         message(STATUS "SuperNova: libatomic enabled")
     else()
         message(FATAL_ERROR
-            "SuperNova requires C++20 atomic_ref/wait support and wider atomic "
-            "operations. The selected compiler could not link the required "
-            "atomic operations either directly or with -latomic."
+            "SuperNova could not compile or link the required C++20 atomics "
+            "(std::atomic_ref, wait/notify, std::atomic<std::shared_ptr<T>>, and wide atomics).\n"
+            "Selected ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}: ${CMAKE_CXX_COMPILER}\n"
+            "See the failed probe in CMakeFiles/CMakeConfigureLog.yaml (or CMakeFiles/CMakeError.log "
+            "on older CMake). If the linker reports missing __atomic_* symbols, check libatomic.\n"
+            "${_SUPERNOVA_TOOLCHAIN_HELP}"
         )
     endif()
 else()
@@ -320,7 +389,6 @@ file(GLOB_RECURSE CORE_HEADERS CONFIGURE_DEPENDS
 # the extensionless `SuperNova` shim is appended explicitly so IDE generators
 # and installation/export tooling can also see it as part of the public surface.
 set(SUPERNOVA_UMBRELLA_HEADER "${HEADERS_DIR}/SuperNova")
-set(SUPERNOVA_UMBRELLA_HPP    "${HEADERS_DIR}/SuperNova.hpp")
 
 if(EXISTS "${SUPERNOVA_UMBRELLA_HEADER}")
     list(APPEND CORE_HEADERS "${SUPERNOVA_UMBRELLA_HEADER}")
@@ -519,13 +587,8 @@ function(supernova_optimize_compile TARGET_NAME)
 
     endif()
 
-    # Explicit for consistency even though most Release toolchains already
-    # define NDEBUG.
-    target_compile_definitions(
-        ${TARGET_NAME}
-        PRIVATE
-            $<$<CONFIG:Release>:NDEBUG>
-    )
+    # Keep Release assertions disabled even with caller-supplied Release flags.
+    target_compile_definitions(${TARGET_NAME} PRIVATE $<$<CONFIG:Release>:NDEBUG>)
 
     if(SUPERNOVA_IPO_SUPPORTED)
         set_property(
@@ -575,6 +638,9 @@ function(supernova_enable_adaptivecpp TARGET_NAME VISIBILITY)
         TARGET ${TARGET_NAME}
         SOURCES ${ARGN}
     )
+    if(COMMAND supernova_quote_sycl_launcher)
+        supernova_quote_sycl_launcher("${TARGET_NAME}")
+    endif()
 
     # AdaptiveCpp's compiler launcher is not a C++20 module scanner.
     # These targets use headers/templates, not C++ named modules.
@@ -641,6 +707,11 @@ function(supernova_configure_core_target TARGET_NAME)
             PRIVATE
                 "${NUMALIB}"
         )
+    endif()
+
+    if(SUPERNOVA_ENABLE_ONEMATH)
+        target_link_libraries(${TARGET_NAME} PRIVATE ONEMATH::onemath)
+        target_compile_definitions(${TARGET_NAME} PRIVATE SN_ONEMATH_ENABLED=1)
     endif()
 
     supernova_optimize_compile(${TARGET_NAME})
@@ -725,7 +796,7 @@ endif()
 # Optional CLI executable
 # =============================================================================
 
-set(MAIN_SRC "${CMAKE_SOURCE_DIR}/main.cpp")
+set(MAIN_SRC "${CMAKE_CURRENT_SOURCE_DIR}/main.cpp")
 
 if(SUPERNOVA_BUILD_CLI)
     if(EXISTS "${MAIN_SRC}")
@@ -738,12 +809,6 @@ if(SUPERNOVA_BUILD_CLI)
             SuperNova
             PRIVATE
                 atomiccim_core
-        )
-
-        target_include_directories(
-            SuperNova
-            PRIVATE
-                "${HEADERS_DIR}"
         )
 
         supernova_enable_adaptivecpp(
@@ -768,6 +833,11 @@ if(SUPERNOVA_BUILD_PYTHON)
     # Prefer a user-provided local checkout, then an already-installed package.
     # Network fetching is opt-in so the C++ core can always configure offline.
     set(PYBIND11_FINDPYTHON ON)
+    if(CMAKE_VERSION VERSION_LESS 3.18)
+        find_package(Python REQUIRED COMPONENTS Interpreter Development)
+    else()
+        find_package(Python REQUIRED COMPONENTS Interpreter Development.Module)
+    endif()
     if(PYBIND11_DIR)
         if(EXISTS "${PYBIND11_DIR}/CMakeLists.txt")
             message(STATUS "SuperNova: using local pybind11 at ${PYBIND11_DIR}")
@@ -805,30 +875,40 @@ if(SUPERNOVA_BUILD_PYTHON)
 
     add_subdirectory(bindings)
 
-    # Preserve the original behavior: place the extension beside the repository
-    # Python entry point rather than inside the build tree.
-    get_filename_component(
-        SUPERNOVA_REPOSITORY_DIR
-        "${CMAKE_SOURCE_DIR}"
-        DIRECTORY
-    )
+    set(_supernova_python_output "${SUPERNOVA_PYTHON_OUTPUT_DIR}")
+    if(NOT _supernova_python_output)
+        get_filename_component(_supernova_python_output "${CMAKE_CURRENT_SOURCE_DIR}" DIRECTORY)
+    endif()
 
     set_target_properties(
-        SuperNovaBind
-        PROPERTIES
-            LIBRARY_OUTPUT_DIRECTORY "${SUPERNOVA_REPOSITORY_DIR}"
-            RUNTIME_OUTPUT_DIRECTORY "${SUPERNOVA_REPOSITORY_DIR}"
+        SuperNovaBind PROPERTIES
+        LIBRARY_OUTPUT_DIRECTORY "${_supernova_python_output}"
+        RUNTIME_OUTPUT_DIRECTORY "${_supernova_python_output}"
+        INSTALL_RPATH_USE_LINK_PATH ON
     )
-
     foreach(CONFIG_TYPE DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
         set_target_properties(
-            SuperNovaBind
-            PROPERTIES
-                "LIBRARY_OUTPUT_DIRECTORY_${CONFIG_TYPE}" "${SUPERNOVA_REPOSITORY_DIR}"
-                "RUNTIME_OUTPUT_DIRECTORY_${CONFIG_TYPE}" "${SUPERNOVA_REPOSITORY_DIR}"
+            SuperNovaBind PROPERTIES
+            "LIBRARY_OUTPUT_DIRECTORY_${CONFIG_TYPE}" "${_supernova_python_output}"
+            "RUNTIME_OUTPUT_DIRECTORY_${CONFIG_TYPE}" "${_supernova_python_output}"
         )
     endforeach()
 
+    install(TARGETS SuperNovaBind
+        LIBRARY DESTINATION . COMPONENT SuperNovaPython
+        RUNTIME DESTINATION . COMPONENT SuperNovaPython
+    )
+
+endif()
+
+# =============================================================================
+# Optional C++ correctness tests
+# =============================================================================
+
+# Regenerate the root CTest file when reconfiguring a test build without tests.
+enable_testing()
+if(SUPERNOVA_BUILD_TESTS)
+    add_subdirectory(tests)
 endif()
 
 # =============================================================================
@@ -853,6 +933,7 @@ message(STATUS "  C++ standard          : C++${CMAKE_CXX_STANDARD}")
 message(STATUS "  Compiler frontend      : ${SUPERNOVA_COMPILER_FRONTEND}")
 message(STATUS "  Build CLI             : ${SUPERNOVA_BUILD_CLI}")
 message(STATUS "  Build Python bindings : ${SUPERNOVA_BUILD_PYTHON}")
+message(STATUS "  Build C++ tests       : ${SUPERNOVA_BUILD_TESTS}")
 message(STATUS "  Native core uses PIC   : NO (Python uses atomiccim_core_pic)")
 message(STATUS "  Fetch pybind11        : ${SUPERNOVA_FETCH_PYBIND11}")
 message(STATUS "  NUMA                   : ${HAVE_LIBNUMA}")
@@ -862,6 +943,7 @@ message(STATUS "  MSVC AVX2              : ${SUPERNOVA_MSVC_AVX2}")
 message(STATUS "  Fast FP                : ${SUPERNOVA_FAST_FP}")
 message(STATUS "  Warnings as errors     : ${SUPERNOVA_WARNINGS_AS_ERRORS}")
 message(STATUS "  AdaptiveCpp            : ${SUPERNOVA_ENABLE_ADAPTIVECPP}")
+message(STATUS "  oneMath BLAS           : ${SUPERNOVA_ENABLE_ONEMATH}")
 if(SUPERNOVA_ENABLE_ADAPTIVECPP)
     message(STATUS "  AdaptiveCpp targets    : ${ACPP_TARGETS}")
 endif()

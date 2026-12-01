@@ -14,7 +14,8 @@ namespace BidirectionalInMemGraph
     bool AdaptivePackedCellContainer::ResolveBridgeRegion(
         MacroColumnOfAPC column,
         uint32_t record_ordinal,
-        ResolveRegionBiteView& out
+        ResolveRegionBiteView& out,
+        bool model_owner
     ) noexcept
     {
         using SD = SchemaDefinition;
@@ -23,6 +24,10 @@ namespace BidirectionalInMemGraph
         out = ResolveRegionBiteView{};
         if (
             !IsActiveAPC() ||
+            (
+                !model_owner &&
+                APCCache_.FabricOwnerPtr_->ModelCacheL_.ModelOwnsSlot(APCCache_.APCSlotIdx_)
+            ) ||
             !APCCache_.RawAPCBasePtr_ ||
             region_row.size() != APCCache_.FabricOwnerPtr_->FabCache_->ActiveRegionCount_
         ) 

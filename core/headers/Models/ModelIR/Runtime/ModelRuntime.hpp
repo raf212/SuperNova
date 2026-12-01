@@ -1,11 +1,16 @@
 #pragma once 
-#include "../../../NeuromorphicTimeSpace/VagueTemoraryPremativeFabric.hpp"
-#include "../../../SuperNovaComputeManager/Computer.hpp"
+#include "DenseMutation.hpp"
 
 namespace BidirectionalInMemGraph 
 {
     class ModelRuntime 
     {
+        using ModelSnapshot = GMI::Dense::ModelSnapshot;
+        using MdlSnapCPtr = GMI::Dense::MdlSnapCPtr;
+
+        friend class GMI::Dense::DenseMutationEngine;
+
+        ModelSnapshot InspectInstalledDenseModel_(uint32_t instance);
     protected:
         APCFinilizer* FabricPtr_;
         // Computer Computer_; we will add it in future
@@ -19,10 +24,5 @@ namespace BidirectionalInMemGraph
 
         uint64_t DenseStructureRevision(uint32_t instance);
 
-        bool ReplaceModelLayerAPCs(
-            uint32_t model_instance,
-            uint32_t layer_position,
-            std::span<const GMI::ModelAPC> ordered_assignments
-        ) noexcept;
     };
 }
