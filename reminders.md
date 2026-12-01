@@ -9,3 +9,6 @@
 > 05. We only support cuda auto discovery in wsl and windows. In future if we can test in Rcom, Intel, metal we can fix based on it.
 
 > 010. Fix CODE:: BTA001
+
+**RESULT**
+[AdaptiveCpp](https://github.com/raf212/AdaptiveCpp/tree/develop) - passed for windows and linux passed
