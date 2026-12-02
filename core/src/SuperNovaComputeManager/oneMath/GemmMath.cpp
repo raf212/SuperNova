@@ -91,11 +91,48 @@ namespace
         GSCF a, GSCF b, GemmStorage<float> c
     )
     {
+        using CBF = sycl::buffer<float>;
         if (!queue.get_device().is_cpu()) 
         {
             throw std::invalid_argument("Host oneMath GEMM requires a CPU queue");
         }
+
+        const Extents extents = ValidateExtent(shape, a, b, c);
+        const sycl::property_list flags = sycl::property_list{sycl::property::buffer::use_host_ptr{}};
+        // Read-only external arrays. The buffer API's read accessors preserve A and B.
+        CBF left(const_cast<float*>(a.Data), sycl::range<1>(extents.A), flags);
+        CBF right(const_cast<float*>(b.Data), sycl::range<1>(extents.A), flags);
+        left.set_write_back(false);
+        right.set_write_back(false);
+        CBF result(c.Data, sycl::range<1>(extents.C), flags);
+        oneapi::math::blas::row_major::gemm(queue, Transpose(shape.TransposeA), Transpose(shape.TransposeB), 
+            shape.M, shape.N, shape.K, 1.0f, b.Data, shape.LDB, 
+            a.Data, shape.LDA, shape.Beta, c.Data, shape.LDC);
+        queue.wait_and_throw();
     }
+
+    sycl::event SubmitoneMathGemm(
+        sycl::queue& queue,
+        const RowMajorGemm& shape,
+        GSCF a, GSCF b, GemmStorage<float> c,
+        const std::vector<sycl::event>& dependencies = {}
+    )
+    {
+        (void)ValidateExtent(shape, a, b, c);
+        // C(row-major)^T = op(B)^T * op(A)^T. cuBLAS in the pinned
+        // oneMath source rejects row-major GEMM. Use the same column-major
+        // lowering as install-files/BuildTest/gemm.cpp, without moving data.
+        return oneapi::math::blas::column_major::gemm(
+            queue, Transpose(shape.TransposeB), Transpose(shape.TransposeA), 
+            shape.N, shape.M, shape.K, 
+            1.0f,
+            b.Data, shape.LDB, 
+            a.Data, shape.LDA, 
+            shape.Beta, 
+            c.Data, shape.LDC
+        );
+    }
+
 }
 }
 
