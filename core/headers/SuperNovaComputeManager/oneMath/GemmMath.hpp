@@ -3,7 +3,6 @@
 #include "../Components/CkpRegion.hpp"
 
 #if defined (SN_ONEMATH_ENABLED)
-#include <sycl/sycl.hpp>
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {

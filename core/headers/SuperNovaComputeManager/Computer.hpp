@@ -1,9 +1,7 @@
 #pragma once
 #include "Components/CkpRegion.hpp"
 
-#if defined (SN_ONEMATH_ENABLED)
-    #include "oneMath/TensorArithmetic.hpp"
-#endif
+#include "oneMath/TensorArithmetic.hpp"
 
 namespace BidirectionalInMemGraph 
 {
