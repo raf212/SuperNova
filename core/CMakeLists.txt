@@ -711,7 +711,11 @@ function(supernova_configure_core_target TARGET_NAME)
 
     if(SUPERNOVA_ENABLE_ONEMATH)
         target_link_libraries(${TARGET_NAME} PRIVATE ONEMATH::onemath)
-        target_compile_definitions(${TARGET_NAME} PRIVATE SN_ONEMATH_ENABLED=1)
+        target_compile_definitions(${TARGET_NAME}
+            PUBLIC SN_ONEMATH_ENABLED=1
+            PRIVATE SN_ONEMATH_PRIVATE_HEADERS=1
+        )
+        
     endif()
 
     supernova_optimize_compile(${TARGET_NAME})
