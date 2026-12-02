@@ -1,7 +1,5 @@
 #pragma once
 #include "SuperNova"
-#include <cstdint>
-#include <limits>
 #if !defined (_WIN32)
     #include <sys/types.h>
 #endif
