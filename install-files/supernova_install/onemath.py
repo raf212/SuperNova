@@ -183,6 +183,7 @@ def source_options(args, acpp, build, prefix, backends):
                 "CUDA_TOOLKIT_ROOT_DIR", "CUDA_NVCC_EXECUTABLE", "CUDAToolkit_ROOT",
                 "CUDA_cublas_LIBRARY", "hip_DIR", "rocblas_DIR"}
     extra = extra_definitions(args.onemath_cmake_arg, reserved)
+    options["CMAKE_EXPORT_COMPILE_COMMANDS"] = True
     overrides = {}
     for item in extra:
         key, _, value = item[2:].partition("=")
@@ -450,6 +451,7 @@ def windows_blas_options(args, acpp, build, backends):
         "CMAKE_CXX_COMPILER", "CMAKE_MAKE_PROGRAM", "CMAKE_BUILD_TYPE",
     }
     extra = extra_definitions(args.onemath_cmake_arg, reserved)
+    options["CMAKE_EXPORT_COMPILE_COMMANDS"] = True
     overrides = {}
     for item in extra:
         key, _, value = item[2:].partition("=")

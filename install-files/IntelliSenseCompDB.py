@@ -26,6 +26,7 @@ from pathlib import Path, PureWindowsPath
 
 from supernova_install.adaptivecpp import prefix_of
 from supernova_install.common import HOST, ROOT, InstallError, build_path, read_cache, root_path
+from supernova_install.onemath import package_dir
 from supernova_install.toolchain import windows_environment
 
 # Quoted includes are resolved relative to the ORIGINAL header, not the
@@ -395,16 +396,55 @@ def validate_test_entries(sources: list[dict], root: Path, cache: dict) -> int:
     return len(test_entries)
 
 
-def validate_onemath_entries(sources: list[dict], cache: dict) -> None:
-    if cache.get("SUPERNOVA_ENABLE_ONEMATH", "").upper() not in {"ON", "TRUE", "1", "YES"}:
-        return
-    core_entries = [entry for entry in sources if "-DSN_ONEMATH_ENABLED=1" in entry["arguments"]]
+def validate_onemath_entries(sources: list[dict]) -> None:
+    defines = ("-DSN_ONEMATH_ENABLED=1", "/DSN_ONEMATH_ENABLED=1")
+    core_entries = [entry for entry in sources if any(flag in entry["arguments"] for flag in defines)]
     if not core_entries:
         raise ValueError("oneMath is enabled, but no oneMath core compile commands were found.")
+    # Consumers can inherit the feature macro while the BLAS include path
+    # stays private to the implementation target.
     for entry in core_entries:
         roots = include_directories(entry["arguments"], entry["directory"])
-        if not any((path / "oneapi/math/blas.hpp").is_file() for path in roots):
-            raise ValueError(f"Missing the installed oneMath include path for {entry['file']}.")
+        if any((path / "oneapi/math/blas.hpp").is_file() for path in roots):
+            return
+    raise ValueError("No core compile command has the installed oneMath include path. Reconfigure this build.")
+
+
+def onemath_sources(build: Path, cache: dict, platform: str, clang: str | None) -> list[dict]:
+    """Read the BLAS adapter commands from the matching local oneMath build."""
+    folder = "onemath-windows-build" if platform == "windows" else "onemath-build"
+    dependency_build = (build / "_deps" / folder).resolve()
+    dependency_cache = read_cache(dependency_build)
+    source = Path(dependency_cache.get("CMAKE_HOME_DIRECTORY", ""))
+    install = Path(dependency_cache.get("CMAKE_INSTALL_PREFIX", ""))
+    config = Path(cache.get("oneMath_DIR", ""))
+    if (not source.is_absolute() or not source.is_dir() or not install.is_absolute()
+            or not config.is_absolute() or package_dir(install.resolve()) != config.resolve()
+            or Path(dependency_cache.get("CMAKE_CACHEFILE_DIR", "")).resolve() != dependency_build):
+        return []
+
+    # Windows configures the adapter subdirectory against the same oneMath tree.
+    blas_sources = ((source.parent if platform == "windows" else source) / "src" / "blas").resolve()
+    database = dependency_build / "compile_commands.json"
+    if database.is_file():
+        commands = database.read_text(encoding="utf-8-sig")
+    else:
+        # Older installer builds did not export a database. Ninja can emit it
+        # from the existing build graph without rebuilding the dependency.
+        ninja = dependency_cache["CMAKE_MAKE_PROGRAM"]
+        commands = subprocess.run([ninja, "-t", "compdb", "-x"], cwd=dependency_build,
+                                  capture_output=True, encoding="utf-8", check=True).stdout
+
+    entries = []
+    for entry in json.loads(commands):
+        filename = (Path(entry["directory"]) / entry["file"]).resolve()
+        if filename.suffix.lower() not in {".cpp", ".cc", ".cxx"} or not filename.is_relative_to(blas_sources):
+            continue
+        if not {"-c", "/c"}.intersection(arguments_of(entry, platform)):
+            continue  # Ninja's compdb also lists non-compile rules.
+        command, _, _ = convert_entry(local_entry(entry), platform, clang)
+        entries.append(command)
+    return entries
 
 
 def configure_local_build(root: Path, build: Path, extra: list[str]) -> None:
@@ -482,10 +522,18 @@ def main() -> int:
         sources.append(entry)
     if not sources:
         raise ValueError(f"No C++ compiler commands in {original}")
+    math_enabled = cache.get("SUPERNOVA_ENABLE_ONEMATH", "").upper() in {"ON", "TRUE", "1", "YES"}
+    math_sources = []
+    if math_enabled:
+        try:
+            math_sources = onemath_sources(build, cache, platform, clang)
+        except (KeyError, OSError, ValueError, subprocess.CalledProcessError) as error:
+            print(f"WARNING: Could not read the local oneMath source commands. {error}", file=sys.stderr)
     if platform == HOST == "windows":
-        add_windows_sdk_paths(sources)
+        add_windows_sdk_paths(sources + math_sources)
     test_count = validate_test_entries(sources, root, cache)
-    validate_onemath_entries(sources, cache)
+    if math_enabled:
+        validate_onemath_entries(sources)
     owners = find_owners(root)
     if not owners:
         raise ValueError(f"No header-owned .tpp files found below {root / 'core/headers'}")
@@ -498,7 +546,7 @@ def main() -> int:
         generated_entries.append(make_tpp_entry(base, tpp, prelude, platform))
         atomic_write(prelude, "// Generated for clangd only.\n" + contents)
 
-    output = json.dumps(sources + generated_entries, indent=2, ensure_ascii=False) + "\n"
+    output = json.dumps(sources + math_sources + generated_entries, indent=2, ensure_ascii=False) + "\n"
     atomic_write(generated, output)
     if not opts.no_activate:
         atomic_write(active, output)
@@ -508,6 +556,8 @@ def main() -> int:
     print(f"Normal compile commands : {len(sources)}")
     print(f"Template .tpp commands  : {len(generated_entries)}")
     print(f"Boost.Test commands     : {test_count}")
+    if math_enabled:
+        print(f"oneMath source commands : {len(math_sources)}")
     if not test_count:
         print("No test commands: use --configure to generate a test-enabled database.")
     print(f"Launcher prefixes       : {unwrapped}")
