@@ -11,7 +11,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     struct RowMajorGemm final
     {
-        std::int64_t M{}, N{}, K{}, LDA{}, LDB{}, LDC{};
+        int64_t M{}, N{}, K{}, LDA{}, LDB{}, LDC{};
         bool TransposeA{}, TransposeB{};
         float Beta{};
     };
@@ -29,7 +29,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const RowMajorGemm& shape,
         GemmStorage<const float> a,
         GemmStorage<const float> b,
-        GemmStorage<const float> c
+        GemmStorage<float> c
     );
 
     // The caller owns USM allocation, context, dependencies and buffer lifetime.
@@ -38,7 +38,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const RowMajorGemm& shape,
         GemmStorage<const float> a,
         GemmStorage<const float> b,
-        GemmStorage<const float> c,
+        GemmStorage<float> c,
         const std::vector<sycl::event>& dependencies = {}
     );
 }
