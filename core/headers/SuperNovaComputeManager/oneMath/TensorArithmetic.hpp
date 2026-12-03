@@ -23,5 +23,61 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         DenseTensor Transpose() const;
         DenseTensor Slice(bool rows, int64_t start, int64_t count) const;
+        DenseTensor Flat() const;
+    };
+
+    struct AdamCoefficients final
+    {
+        double Beta1, Beta2, StepSize, SecondScale, Epsilon;
+    };
+
+    class ArithmetiOfDT final
+    {
+        struct StateOfADT;
+        std::unique_ptr<StateOfADT> State_;
+    public:
+        explicit ArithmetiOfDT(DenseMathBackend backend);
+        ~ArithmetiOfDT();
+
+        static bool HasOneMath() noexcept;
+        static bool HasOneMathCPU() noexcept;
+        static bool HasOneMathGPU() noexcept;
+        static AdamCoefficients AdapStep(
+            double lr, double beta1, double beta2, 
+            double epsilon, uint64_t step
+        );
+
+        static DenseTensor Borrow(const float* data, int64_t rows, int64_t columns, 
+            int64_t stride, size_t extent, bool device = false);
+
+        // Device transfers are enqueued. Keep host storage alive until Wait().
+        DenseTensor Upload(std::span<const float> values, int64_t rows, int64_t columns);
+        void Download(const DenseTensor& input, std::span<float> output);
+        void Copy(DenseTensor out, const DenseTensor& input);
+        void Fill(DenseTensor out, float value);
+        DenseTensor Contiguous(const DenseTensor& input);
+        void Gemm(DenseTensor out, const DenseTensor& left, const DenseTensor& right, bool accumulate);
+        void AddBias(DenseTensor out, const DenseTensor& bias);
+        DenseTensor Relu(const DenseTensor input);
+        DenseTensor ReluBakward(const DenseTensor& grediant, const DenseTensor& output);
+        DenseTensor SumRows(const DenseTensor& input);
+        DenseTensor MSE(const DenseTensor& input, const DenseTensor& terget);
+        DenseTensor MSEBackward(
+            const DenseTensor& seed, 
+            const DenseTensor& input,
+            const DenseTensor& target
+        );
+        DenseTensor SGD(DenseTensor weigt, const DenseTensor& grediant, double lr);
+        void Adam(
+            DenseTensor weight, DenseTensor first, DenseTensor second,
+            const DenseTensor& gradient, const AdamCoefficients& coefficients
+        );
+        void Wait();
+
+    #if defined (SN_ONEMATH_ENABLED)
+        static bool SupportsGPU(const sycl::device& device);
+        void BindQuieue(sycl::queue& queue);
+        sycl::event Tail();
+    #endif
     };
 }

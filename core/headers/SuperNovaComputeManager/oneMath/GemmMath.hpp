@@ -23,7 +23,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     };
 
     // Host-pointer CPU entry point. The borrowed spans are available on return.
-    void HostoneMathGemm(
+    void HostOneMathGemm(
         sycl::queue& queue,
         const RowMajorGemm& shape,
         GemmStorage<const float> a,
@@ -32,7 +32,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     );
 
     // The caller owns USM allocation, context, dependencies and buffer lifetime.
-    sycl::event SubmitoneMathGemm(
+    sycl::event SubmitOneMathGemm(
         sycl::queue& queue,
         const RowMajorGemm& shape,
         GemmStorage<const float> a,

@@ -85,7 +85,7 @@ namespace
     }
 
     // Host-pointer CPU entry point. The borrowed spans are available on return.
-    void HostoneMathGemm(
+    void HostOneMathGemm(
         sycl::queue& queue,
         const RowMajorGemm& shape,
         GSCF a, GSCF b, GemmStorage<float> c
@@ -111,7 +111,7 @@ namespace
         queue.wait_and_throw();
     }
 
-    sycl::event SubmitoneMathGemm(
+    sycl::event SubmitOneMathGemm(
         sycl::queue& queue,
         const RowMajorGemm& shape,
         GSCF a, GSCF b, GemmStorage<float> c,
