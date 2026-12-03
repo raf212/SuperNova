@@ -6,7 +6,7 @@
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    static bool SupportsOnemathGPU(const sycl::device& device);
+    bool SupportsOnemathGPU(const sycl::device& device);
 
     struct RowMajorGemm final
     {

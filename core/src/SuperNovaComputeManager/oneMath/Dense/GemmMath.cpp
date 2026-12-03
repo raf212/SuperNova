@@ -5,8 +5,7 @@
 
 namespace  BidirectionalInMemGraph::ComputerDetail
 {
-namespace 
-{
+namespace {
     using GSCF = GemmStorage<const float>;
 
     enum class PCIVendorID : uint32_t
@@ -51,22 +50,22 @@ namespace
             Extent((g.TransposeB ? g.N : g.K), (g.TransposeB ? g.K : g.N), g.LDB),
             Extent(g.M, g.N, g.LDC)
         };
-        if (!a.Data || !b.Data || needed.A > a.AccessibleElements ||
+        if (!a.Data || !b.Data || !c.Data || needed.A > a.AccessibleElements ||
             needed.B > b.AccessibleElements || needed.C > c.AccessibleElements) 
         {
             throw std::invalid_argument("oneMath GEMM redquires full leading-dimension storage");
         }
         return needed;
     }
-
-    bool SupportsoneMathGPU(const sycl::device& device)
+}
+    bool SupportsOnemathGPU(const sycl::device& device)
     {
         if (!device.is_gpu() || !device.has(sycl::aspect::usm_device_allocations)) 
         {
             return false;
         }
 
-        switch (device.get_info<sycl::info::device::vendor_id>())
+        switch (static_cast<PCIVendorID>(device.get_info<sycl::info::device::vendor_id>()))
         {
         //NVDIA
         #if defined (SN_OB_CUBLAS)
@@ -101,13 +100,13 @@ namespace
         const sycl::property_list flags = sycl::property_list{sycl::property::buffer::use_host_ptr{}};
         // Read-only external arrays. The buffer API's read accessors preserve A and B.
         CBF left(const_cast<float*>(a.Data), sycl::range<1>(extents.A), flags);
-        CBF right(const_cast<float*>(b.Data), sycl::range<1>(extents.A), flags);
+        CBF right(const_cast<float*>(b.Data), sycl::range<1>(extents.B), flags);
         left.set_write_back(false);
         right.set_write_back(false);
         CBF result(c.Data, sycl::range<1>(extents.C), flags);
         oneapi::math::blas::row_major::gemm(queue, Transpose(shape.TransposeA), Transpose(shape.TransposeB), 
-            shape.M, shape.N, shape.K, 1.0f, b.Data, shape.LDB, 
-            a.Data, shape.LDA, shape.Beta, c.Data, shape.LDC);
+            shape.M, shape.N, shape.K, 1.0f, left, shape.LDA, 
+            right, shape.LDB, shape.Beta, result, shape.LDC);
         queue.wait_and_throw();
     }
 
@@ -115,7 +114,7 @@ namespace
         sycl::queue& queue,
         const RowMajorGemm& shape,
         GSCF a, GSCF b, GemmStorage<float> c,
-        const std::vector<sycl::event>& dependencies = {}
+        const std::vector<sycl::event>& dependencies
     )
     {
         (void)ValidateExtent(shape, a, b, c);
@@ -129,11 +128,10 @@ namespace
             b.Data, shape.LDB, 
             a.Data, shape.LDA, 
             shape.Beta, 
-            c.Data, shape.LDC
+            c.Data, shape.LDC, dependencies
         );
     }
 
-}
 }
 
 

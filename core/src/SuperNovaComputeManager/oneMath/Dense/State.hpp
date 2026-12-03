@@ -76,7 +76,9 @@ namespace{
         {
             if (backend == DenseMathBackend::OneMathCPU) 
             {
-                Queue.emplace();
+                Queue.emplace(sycl::cpu_selector_v, [](const sycl::exception_list& errors){
+                    if (!errors.empty()) std::rethrow_exception(errors.front());
+                });
             }
         }
     };
