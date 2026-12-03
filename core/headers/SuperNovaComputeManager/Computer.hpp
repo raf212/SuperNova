@@ -1,8 +1,6 @@
 #pragma once
 #include "Components/CkpRegion.hpp"
-
-#include "oneMath/Dense/TensorArithmetic.hpp"
-#include "oneMath/GHGF/GhgfMath.hpp"
+#include "oneMath/oneMath.hpp"
 
 namespace BidirectionalInMemGraph 
 {

@@ -55,5 +55,29 @@ namespace{
 
 }
 
-    
+    struct ArithmetiOfDT::StateOfADT 
+    {
+        struct Allocation final
+        {
+            std::shared_ptr<void> Owner;
+            size_t Size;
+        };
+
+        DenseMathBackend Backend;
+        std::optional<sycl::queue> Queue;
+        std::vector<Allocation> Arena;
+
+        constexpr bool Gpu() const noexcept
+        {
+            return Backend == DenseMathBackend::OneMathGPU;
+        }
+
+        explicit StateOfADT(DenseMathBackend backend) : Backend(backend)
+        {
+            if (backend == DenseMathBackend::OneMathCPU) 
+            {
+                Queue.emplace();
+            }
+        }
+    };
 }
