@@ -24,6 +24,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
         DenseTensor Transpose() const;
         DenseTensor Slice(bool rows, int64_t start, int64_t count) const;
         DenseTensor Flat() const;
+
+        bool operator==(const DenseTensor& other) const noexcept
+        {
+            return Rows == other.Rows && Columns == other.Columns;
+        }
+        bool operator!=(const DenseTensor& other) const noexcept {return !(*this == other);}
     };
 
     struct AdamCoefficients final

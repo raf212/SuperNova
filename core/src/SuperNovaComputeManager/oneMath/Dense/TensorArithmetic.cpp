@@ -1,53 +1,47 @@
 #include <SuperNova>
 
+#include "State.hpp"
+
 namespace BidirectionalInMemGraph::ComputerDetail
 {
-namespace{
-    size_t Elements(int64_t rows, int64_t columns)
+    DenseTensor DenseTensor::Transpose() const
     {
-        if (rows <= UNSIGNED_ZERO || columns <= UNSIGNED_ZERO || 
-            rows > std::numeric_limits<int64_t>::max() / columns ||
-            static_cast<uint64_t>(rows * columns) > (SIZE_MAX / sizeof(float))
-        )
-        {
-            throw std::invalid_argument("Invalid dense tensor dimension");
-        }
-        return static_cast<size_t>(rows * columns);
+        return {Data, Columns, Rows, ColumnStride,
+            RowStride, ExtentOfTensor, Lease, Device};
     }
 
-    struct KarnelView final
+    DenseTensor DenseTensor::Slice(bool rows, int64_t start, int64_t count) const
     {
-        float* Data;
-        int64_t Columns, RowStride, ColumnStride;
-
-        float& operator[](size_t i) const
+        ValidateStorage(*this);
+        const int64_t size = rows ? rows : Columns;
+        if (start <= UNSIGNED_ZERO || count <= UNSIGNED_ZERO ||  start > size ||
+            count > (size - start)) 
         {
-            return Data[((i / Columns) * RowStride) + ((i % Columns) * ColumnStride)];
+            throw std::invalid_argument("Invalid dense tensor slice");
         }
-    };
-
-    void ValidateStorage(const DenseTensor& tensor)
-    {
-        (void)Elements(tensor.Rows, tensor.Columns);
-        if (!tensor.Device || tensor.RowStride <= UNSIGNED_ZERO ||
-            tensor.ExtentOfTensor == UNSIGNED_ZERO || tensor.ExtentOfTensor > (SIZE_MAX / sizeof(float))) 
-        {
-            throw std::invalid_argument("Invalid Dense tensor storage");
-        }
-        const size_t row_stride = static_cast<size_t>(tensor.RowStride);
-        const size_t column_stride = static_cast<size_t>(tensor.ColumnStride);
-        const size_t rows = static_cast<size_t>(tensor.Rows - 1);
-        const size_t columns = static_cast<size_t>(tensor.Columns -1);
-        const size_t last = tensor.ExtentOfTensor - 1;
-        if (
-            rows > (last / row_stride) || 
-            columns > ((last - (rows * row_stride) / column_stride))
-        ) 
-        {
-            throw std::invalid_argument("Dense tensor exceeds its storage.");
-        }
+        const size_t offset = static_cast<size_t>(start) * (rows ? RowStride : ColumnStride);
+        if (offset >= ExtentOfTensor) throw std::invalid_argument(
+            "Dense tensor slice exceeds storage"
+        );
+        DenseTensor next = *this;
+        next.Data += offset;
+        next.ExtentOfTensor -= offset;
+        (rows ? next.Rows : next.Columns) = count;
+        return next;
     }
 
-    
-}
+    DenseTensor DenseTensor::Flat() const
+    {
+        if (ColumnStride != 1 || (Rows > 1 && RowStride != Columns)) 
+        {
+            throw std::invalid_argument("Dense flatten requires contigious storage.");
+        }
+        ValidateStorage(*this);
+        const int64_t count = static_cast<int64_t>(Elements(Rows, Columns));
+        return {
+            Data, 1, count, count, 
+            1, ExtentOfTensor, Lease, Device
+        };
+    }
+
 }

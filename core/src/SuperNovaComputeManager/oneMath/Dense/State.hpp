@@ -1,0 +1,59 @@
+#include <SuperNova>
+
+namespace BidirectionalInMemGraph::ComputerDetail 
+{
+namespace{
+    constexpr size_t Elements(int64_t rows, int64_t columns)
+    {
+        if (rows <= UNSIGNED_ZERO || columns <= UNSIGNED_ZERO || 
+            rows > std::numeric_limits<int64_t>::max() / columns ||
+            static_cast<uint64_t>(rows * columns) > (SIZE_MAX / sizeof(float))
+        )
+        {
+            throw std::invalid_argument("Invalid dense tensor dimension");
+        }
+        return static_cast<size_t>(rows * columns);
+    }
+
+    struct KarnelView final
+    {
+        float* Data;
+        int64_t Columns, RowStride, ColumnStride;
+
+        float& operator[](size_t i) const
+        {
+            return Data[((i / Columns) * RowStride) + ((i % Columns) * ColumnStride)];
+        }
+    };
+
+    constexpr void ValidateStorage(const DenseTensor& tensor)
+    {
+        (void)Elements(tensor.Rows, tensor.Columns);
+        if (!tensor.Device || tensor.RowStride <= UNSIGNED_ZERO ||
+            tensor.ExtentOfTensor == UNSIGNED_ZERO || tensor.ExtentOfTensor > (SIZE_MAX / sizeof(float))) 
+        {
+            throw std::invalid_argument("Invalid Dense tensor storage");
+        }
+        const size_t row_stride = static_cast<size_t>(tensor.RowStride);
+        const size_t column_stride = static_cast<size_t>(tensor.ColumnStride);
+        const size_t rows = static_cast<size_t>(tensor.Rows - 1);
+        const size_t columns = static_cast<size_t>(tensor.Columns -1);
+        const size_t last = tensor.ExtentOfTensor - 1;
+        if (
+            rows > (last / row_stride) || 
+            columns > ((last - (rows * row_stride) / column_stride))
+        ) 
+        {
+            throw std::invalid_argument("Dense tensor exceeds its storage.");
+        }
+    }
+
+    constexpr void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
+    {
+        if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
+    }
+
+}
+
+    
+}
