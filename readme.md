@@ -65,7 +65,7 @@ A final folder argument chooses another build directory. Give Windows, WSL and d
 | Capture or evaluate a PyTorch model | [Python integration guide](integrations/readme.md) |
 | Set up VS Code, clangd or an editor compilation database | [Editor guide](.vscode/readme.md) |
 | Configure SuperNova directly with CMake | [Manual CMake guide](docs-source/MenualBuild.md) |
-| Review verified platform experiments | [Windows 11](docs-source/Windows-11.md) · [Ubuntu 22.04](docs-source/Ubuntu22.04.md) |
+| Review verified platform experiments | [Windows 11](docs-source/verified-os/windows-11/Windows-11.md) · [Ubuntu 22.04](docs-source/verified-os/ubuntu-22.04-wsl-x86_64/Ubuntu22.04.md) |
 | Look up storage terms | [Core terminology](docs-source/docs.md) |
 
 For a failed installation, start with [the stage that failed](install-files/readme.md#5-troubleshooting-installer-orchestration). The table there routes toolchain, package, probe, linker and Python errors to the relevant guide.

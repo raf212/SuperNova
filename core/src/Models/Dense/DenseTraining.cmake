@@ -4,7 +4,7 @@ if(SUPERNOVA_ENABLE_DENSE_TRAINING)
     if(NOT DENSE_TRAINING_SOURCES)
         message(FATAL_ERROR
             "SUPERNOVA_ENABLE_DENSE_TRAINING=ON requires the native training sources "
-            "under core/src/Models/ModelIR/Runtime/DenseTraining. "
+            "under core/src/Models/Dense. "
             "Integrate the Dense training sources or configure with the option OFF."
         )
     endif()

@@ -1,14 +1,13 @@
 # Current phase: package the Python integration and configure Pyright.
 # The native SuperNovaBind extension is still installed separately by
 # integrations/InstallSuperNovaBindings.py. This is NOT yet a wheel builder.
-license = "Apache-2.0"
-license-files = ["LICENSE.txt"]
-
 [build-system]
 requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = "Apache-2.0"
+license-files = ["LICENSE.txt"]
 name = "supernova-runtime"
 version = "0.1.0.dev0"
 description = "SuperNova PyTorch integration (native SuperNovaBind installed separately)"
@@ -17,7 +16,6 @@ requires-python = ">=3.11"
 dependencies = [
     "torch>=2.7",
     "numpy>=1.26",
-    "CMake >=3.24",
 ]
 
 [project.optional-dependencies]
@@ -27,12 +25,15 @@ dev = [
     "pip-tools>=7.4",
     "build>=1.2",
     "pybind11>=2.13",
+    "cmake>=3.25",
+    "ninja",
 ]
 
-[tool.setuptools.packages.find]
-where = ["."]
-include = ["integrations*"]
-namespaces = true
+[tool.setuptools]
+packages = ["integrations.pytorch"]
+
+[tool.setuptools.package-dir]
+"integrations.pytorch" = "pytorch"
 
 [tool.pyright]
 include = [

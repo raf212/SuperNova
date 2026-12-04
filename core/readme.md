@@ -19,13 +19,13 @@ Configure the project with `cmake -S core` or run `install-supernova.py` from th
 | Package discovery and AdaptiveCpp target setup | [`cmake/Dependencies.cmake`](cmake/Dependencies.cmake) |
 | Compiler frontend detection, warnings, optimization, and IPO | [`cmake/CompilePolicy.cmake`](cmake/CompilePolicy.cmake) |
 | Source discovery, core library, and Python PIC variant | [`src/CoreTargets.cmake`](src/CoreTargets.cmake) |
-| Optional native training target | [`src/Models/ModelIR/Runtime/DenseTraining.cmake`](src/Models/ModelIR/Runtime/DenseTraining.cmake) |
+| Optional native training target | [`src/Models/Dense/DenseTraining.cmake`](src/Models/Dense/DenseTraining.cmake) |
 | Native executable and Python extension | [`cmake/Cli.cmake`](cmake/Cli.cmake) and [`bindings/CMakeLists.txt`](bindings/CMakeLists.txt) |
 | Configure-time atomics probe and C++ correctness suites | [`install-files/BuildTest`](../install-files/BuildTest/readme.md) and [`tests/CMakeLists.txt`](tests/CMakeLists.txt) |
 
 The core and CLI use included target files so their libraries, executables, and object files stay at the paths used by the installer and editor tooling. The Python binding and correctness suites use their existing CMake subdirectories. Their entry points are `SuperNovaBind` and `SuperNovaTests`. The convenience targets are `build_core` and `build_python_module`.
 
-Files under `core/src/Models/ModelIR/Runtime/DenseTraining/` belong to the optional training library. When integrating the training blueprint, put the implementation there and add its Python binding sources to the bindings CMake file if needed. The feature depends on AdaptiveCpp and oneMath BLAS. This branch reports a configuration error if native training is enabled before the implementation sources are present.
+Files under `core/src/Models/Dense/` belong to the optional training library. When integrating the training blueprint, put the implementation there and add its Python binding sources to the bindings CMake file if needed. The feature depends on AdaptiveCpp and oneMath BLAS. This branch reports a configuration error if native training is enabled before the implementation sources are present.
 
 ## Choose a build profile
 

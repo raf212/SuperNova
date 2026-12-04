@@ -26,10 +26,11 @@ namespace{
         }
     };
 
-    constexpr void ValidateStorage(const DenseTensor& tensor)
+    void ValidateStorage(const DenseTensor& tensor, const float* data)
     {
         (void)Elements(tensor.Rows(), tensor.Columns());
-        if (!tensor.Device() || tensor.RowStride() <= UNSIGNED_ZERO ||
+        if (!data || tensor.RowStride() <= UNSIGNED_ZERO ||
+            tensor.ColumnStride() <= UNSIGNED_ZERO ||
             tensor.ExtentOfTensor() == UNSIGNED_ZERO || tensor.ExtentOfTensor() > (SIZE_MAX / sizeof(float))) 
         {
             throw std::invalid_argument("Invalid Dense tensor storage");
@@ -41,14 +42,14 @@ namespace{
         const size_t last = tensor.ExtentOfTensor() - 1;
         if (
             rows > (last / row_stride) || 
-            columns > ((last - (rows * row_stride) / column_stride))
+            columns > (last - rows * row_stride) / column_stride
         ) 
         {
             throw std::invalid_argument("Dense tensor exceeds its storage.");
         }
     }
 
-    constexpr void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
+    void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
     {
         if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
     }
