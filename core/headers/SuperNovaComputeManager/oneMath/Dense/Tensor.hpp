@@ -10,22 +10,29 @@ namespace BidirectionalInMemGraph::ComputerDetail
     private:
         friend class SyncDenseTensor;
         float* Writable_{};
+        const float* Data_{};
+        int64_t Rows_{}, Columns_{}, RowStride_{}, ColumnStride_{};
+        size_t ExtentOfTensor_{};
+        std::shared_ptr<void> Lease_{};
+        bool Device_{};
     public:
-        const float* Data{};
-        int64_t Rows{}, Columns{}, RowStride{}, ColumnStride{};
-        size_t ExtentOfTensor{};
-        std::shared_ptr<void> Lease{};
-        bool Device{};
-
         DenseTensor Transpose() const;
         DenseTensor Slice(bool rows, int64_t start, int64_t count) const;
         DenseTensor Flat() const;
         // Available only for allocations and explicitly writable borrows.
         float* WriteData() const;
 
+        //constant gatter
+        const int64_t Rows() const {return Rows_;}
+        const int64_t Columns() const {return Columns_;}
+        const int64_t RowStride() const {return RowStride_;}
+        const int64_t ColumnStride() const {return ColumnStride_;}
+        const size_t ExtentOfTensor() const {return ExtentOfTensor_;}
+        const bool Device() const noexcept {return Device_;};
+
         bool operator==(const DenseTensor& other) const noexcept
         {
-            return Rows == other.Rows && Columns == other.Columns;
+            return Rows_ == other.Rows_ && Columns_ == other.Columns_;
         }
         bool operator!=(const DenseTensor& other) const noexcept {return !(*this == other);}
     };

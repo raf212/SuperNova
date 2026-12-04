@@ -7,43 +7,43 @@ namespace BidirectionalInMemGraph::ComputerDetail
     DenseTensor DenseTensor::Transpose() const
     {
         DenseTensor next = *this;
-        std::swap(next.Rows, next.Columns);
-        std::swap(next.RowStride, next.ColumnStride);
+        std::swap(next.Rows_, next.Columns_);
+        std::swap(next.RowStride_, next.ColumnStride_);
         return next;
     }
 
     DenseTensor DenseTensor::Slice(bool rows, int64_t start, int64_t count) const
     {
         ValidateStorage(*this);
-        const int64_t size = rows ? Rows : Columns;
+        const int64_t size = rows ? Rows_ : Columns_;
         if (start < UNSIGNED_ZERO || count <= UNSIGNED_ZERO ||  start > size ||
             count > (size - start)) 
         {
             throw std::invalid_argument("Invalid dense tensor slice");
         }
-        const size_t offset = static_cast<size_t>(start) * (rows ? RowStride : ColumnStride);
-        if (offset >= ExtentOfTensor) throw std::invalid_argument(
+        const size_t offset = static_cast<size_t>(start) * (rows ? RowStride_ : ColumnStride_);
+        if (offset >= ExtentOfTensor_) throw std::invalid_argument(
             "Dense tensor slice exceeds storage"
         );
         DenseTensor next = *this;
-        next.Data += offset;
+        next.Data_ += offset;
         if (next.Writable_) next.Writable_ += offset;
-        next.ExtentOfTensor -= offset;
-        (rows ? next.Rows : next.Columns) = count;
+        next.ExtentOfTensor_ -= offset;
+        (rows ? next.Rows_ : next.Columns_) = count;
         return next;
     }
 
     DenseTensor DenseTensor::Flat() const
     {
-        if (ColumnStride != 1 || (Rows > 1 && RowStride != Columns)) 
+        if (ColumnStride_ != 1 || (Rows_ > 1 && RowStride_ != Columns_)) 
         {
             throw std::invalid_argument("Dense flatten requires contigious storage.");
         }
         ValidateStorage(*this);
-        const int64_t count = static_cast<int64_t>(Elements(Rows, Columns));
+        const int64_t count = static_cast<int64_t>(Elements(Rows_, Columns_));
         DenseTensor next = * this;
-        next.Rows = 1;
-        next.Columns = next.RowStride = count;
+        next.Rows_ = 1;
+        next.Columns_ = next.RowStride_ = count;
         return next;
     }
 

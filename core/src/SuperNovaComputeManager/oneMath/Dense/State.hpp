@@ -28,17 +28,17 @@ namespace{
 
     constexpr void ValidateStorage(const DenseTensor& tensor)
     {
-        (void)Elements(tensor.Rows, tensor.Columns);
-        if (!tensor.Device || tensor.RowStride <= UNSIGNED_ZERO ||
-            tensor.ExtentOfTensor == UNSIGNED_ZERO || tensor.ExtentOfTensor > (SIZE_MAX / sizeof(float))) 
+        (void)Elements(tensor.Rows(), tensor.Columns());
+        if (!tensor.Device() || tensor.RowStride() <= UNSIGNED_ZERO ||
+            tensor.ExtentOfTensor() == UNSIGNED_ZERO || tensor.ExtentOfTensor() > (SIZE_MAX / sizeof(float))) 
         {
             throw std::invalid_argument("Invalid Dense tensor storage");
         }
-        const size_t row_stride = static_cast<size_t>(tensor.RowStride);
-        const size_t column_stride = static_cast<size_t>(tensor.ColumnStride);
-        const size_t rows = static_cast<size_t>(tensor.Rows - 1);
-        const size_t columns = static_cast<size_t>(tensor.Columns -1);
-        const size_t last = tensor.ExtentOfTensor - 1;
+        const size_t row_stride = static_cast<size_t>(tensor.RowStride());
+        const size_t column_stride = static_cast<size_t>(tensor.ColumnStride());
+        const size_t rows = static_cast<size_t>(tensor.Rows() - 1);
+        const size_t columns = static_cast<size_t>(tensor.Columns() -1);
+        const size_t last = tensor.ExtentOfTensor() - 1;
         if (
             rows > (last / row_stride) || 
             columns > ((last - (rows * row_stride) / column_stride))
