@@ -1,4 +1,3 @@
-// src/atomiccim_core.cpp
 #include <SuperNova>
 
 // This TU intentionally very small — it forces the header-defined functions

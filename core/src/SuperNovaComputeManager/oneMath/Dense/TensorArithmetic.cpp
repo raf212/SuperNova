@@ -6,15 +6,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
 {
     DenseTensor DenseTensor::Transpose() const
     {
-        return {Data, Columns, Rows, ColumnStride,
-            RowStride, ExtentOfTensor, Lease, Device};
+        DenseTensor next = *this;
+        std::swap(next.Rows, next.Columns);
+        std::swap(next.RowStride, next.ColumnStride);
+        return next;
     }
 
     DenseTensor DenseTensor::Slice(bool rows, int64_t start, int64_t count) const
     {
         ValidateStorage(*this);
-        const int64_t size = rows ? rows : Columns;
-        if (start <= UNSIGNED_ZERO || count <= UNSIGNED_ZERO ||  start > size ||
+        const int64_t size = rows ? Rows : Columns;
+        if (start < UNSIGNED_ZERO || count <= UNSIGNED_ZERO ||  start > size ||
             count > (size - start)) 
         {
             throw std::invalid_argument("Invalid dense tensor slice");
@@ -25,6 +27,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         );
         DenseTensor next = *this;
         next.Data += offset;
+        if (next.Writable_) next.Writable_ += offset;
         next.ExtentOfTensor -= offset;
         (rows ? next.Rows : next.Columns) = count;
         return next;
@@ -38,10 +41,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         ValidateStorage(*this);
         const int64_t count = static_cast<int64_t>(Elements(Rows, Columns));
-        return {
-            Data, 1, count, count, 
-            1, ExtentOfTensor, Lease, Device
-        };
+        DenseTensor next = * this;
+        next.Rows = 1;
+        next.Columns = next.RowStride = count;
+        return next;
     }
 
 }
