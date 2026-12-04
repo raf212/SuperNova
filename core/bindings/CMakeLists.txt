@@ -51,7 +51,7 @@ set(BINDING_SOURCES
 )
 
 pybind11_add_module(SuperNovaBind NO_EXTRAS ${BINDING_SOURCES})
-target_link_libraries(SuperNovaBind PRIVATE atomiccim_core_pic)
+target_link_libraries(SuperNovaBind PRIVATE supernova_core_pic)
 target_include_directories(SuperNovaBind PRIVATE headers templates)
 
 supernova_enable_adaptivecpp(SuperNovaBind PRIVATE ${BINDING_SOURCES})

@@ -7,4 +7,4 @@
 using namespace BidirectionalInMemGraph;
 
 // no extra symbols required here; just ensure compilation unit exists
-extern "C" void atomiccim_core_compile_marker() {}
+extern "C" void supernova_core_compile_marker() {}

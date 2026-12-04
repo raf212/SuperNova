@@ -2,7 +2,7 @@
 
 [Home](../../readme.md) · [Core builds](../readme.md) · [Installer arguments](../../install-files/readme.md) · [Python integration](../../integrations/readme.md)
 
-`SuperNovaBind` is the compiled pybind11 extension connecting Python to the C++ core. It is distinct from the Python-side PyTorch integration. Building it uses a separate PIC core (`atomiccim_core_pic`) so a normal native library does not need Python or PIC settings.
+`SuperNovaBind` is the compiled pybind11 extension connecting Python to the C++ core. It is distinct from the Python-side PyTorch integration. Building it uses a separate PIC core (`supernova_core_pic`) so a normal native library does not need Python or PIC settings.
 
 ## Prerequisites
 

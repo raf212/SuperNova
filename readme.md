@@ -1,3 +1,4 @@
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE.txt)
 <p align="center">
   <img src="./docs-source/SuperNova.png" alt="SuperNova Logo" width="650" />
 </p>
@@ -68,3 +69,15 @@ A final folder argument chooses another build directory. Give Windows, WSL and d
 | Look up storage terms | [Core terminology](docs-source/docs.md) |
 
 For a failed installation, start with [the stage that failed](install-files/readme.md#5-troubleshooting-installer-orchestration). The table there routes toolchain, package, probe, linker and Python errors to the relevant guide.
+
+## License
+
+SuperNova is an independent open-source research project distributed under the Apache License, Version 2.0.
+
+The project may be used, modified and redistributed for academic, personal and commercial purposes, subject to the conditions of the license.
+
+See [LICENSE.txt](LICENSE.txt) for the complete license terms and [NOTICE](NOTICE) for applicable attribution information.
+
+Third-party dependencies remain governed by their respective licenses.
+
+Contributions are welcome. Academic authorship and research attribution are determined separately according to the significance of individual research contributions and the relevant publication guidelines.

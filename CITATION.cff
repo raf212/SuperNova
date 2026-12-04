@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+
+message: "If you use SuperNova in your research, please cite this software."
+
+title: "SuperNova"
+
+type: software
+
+authors:
+  - family-names: "[Majumder]"
+    given-names: "[Rifatul]"
+
+repository-code: "https://github.com/raf212/SuperNova"
+
+license: Apache-2.0
+
+keywords:
+  - heterogeneous computing
+  - structural mutation
+  - computational graph
+  - machine learning
+  - SYCL
+  - Bayesian inference

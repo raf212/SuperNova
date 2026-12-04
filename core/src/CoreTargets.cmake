@@ -156,20 +156,20 @@ source_group(
 
 if(SUPERNOVA_BUILD_PYTHON)
     add_library(
-        atomiccim_core_pic
+        supernova_core_pic
         STATIC
         ${CORE_SOURCES}
         ${CORE_HEADERS}
     )
 
     set_property(
-        TARGET atomiccim_core_pic
+        TARGET supernova_core_pic
         PROPERTY POSITION_INDEPENDENT_CODE ON
     )
 
-    supernova_configure_core_target(atomiccim_core_pic)
+    supernova_configure_core_target(supernova_core_pic)
     supernova_enable_adaptivecpp(
-        atomiccim_core_pic
+        supernova_core_pic
         PUBLIC
         ${CORE_SOURCES}
     )

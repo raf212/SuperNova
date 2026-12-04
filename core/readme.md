@@ -91,7 +91,7 @@ Optional native settings: `-DCMAKE_CXX_COMPILER=/path/to/compiler` on a new buil
 | `supernova_core`, `SuperNova::Core` | Native static library and its CMake alias. |
 | `build_core` | Convenience target for the library. |
 | `SuperNova` | Optional CLI. |
-| `atomiccim_core_pic`, `SuperNovaBind` | Optional PIC library and native extension; see [bindings](bindings/readme.md). |
+| `supernova_core_pic`, `SuperNovaBind` | Optional PIC library and native extension; see [bindings](bindings/readme.md). |
 | `SuperNovaTests` | Optional correctness executable; see [tests](tests/readme.md). |
 
 | CMake option | Purpose / default in CMake |
