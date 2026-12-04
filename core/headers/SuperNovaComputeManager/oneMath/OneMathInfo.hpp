@@ -2,7 +2,20 @@
 
 #include "../Components/CkpRegion.hpp"
 
-namespace BidirectionalInMemGraph::OneJIT 
+namespace BidirectionalInMemGraph::ComputerDetail
+ 
 {
+    enum class DenseMathBackend : uint8_t
+    {
+        OneMathCPU = 0,
+        OneMathGPU = 1
+    };
+
+    struct OneMathInfo
+    {
+        static bool HasOneMath() noexcept;
+        static bool HasOneMathCPU() noexcept;
+        static bool HasOneMathGPU() noexcept;
+    };
 
 }

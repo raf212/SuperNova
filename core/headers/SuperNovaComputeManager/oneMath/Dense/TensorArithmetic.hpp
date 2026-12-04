@@ -1,19 +1,10 @@
 #pragma once
-#include "../../Components/CkpRegion.hpp"
+#include "../OneMathInfo.hpp"
 #include "../RNG/RandomGeneration.hpp"
 
-#if defined (SN_ONEMATH_ENABLED)
-    #include "GemmMath.hpp"
-#endif
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    enum class DenseMathBackend : uint8_t
-    {
-        OneMathCPU = 0,
-        OneMathGPU = 1
-    };
-
     struct DenseTensor final
     {
     private:
@@ -44,16 +35,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
         double Beta1, Beta2, StepSize, SecondScale, Epsilon;
     };
 
-    struct OneMathInfo
-    {
-        static bool HasOneMath() noexcept;
-        static bool HasOneMathCPU() noexcept;
-        static bool HasOneMathGPU() noexcept;
-    };
-
     class SyncDenseTensor final
     {
-        
+        struct State;
+        std::unique_ptr<State> State_;
+
+    public:
+        explicit SyncDenseTensor(DenseMathBackend backend);
+        ~SyncDenseTensor();
+
+        SyncDenseTensor(const SyncDenseTensor&) = delete;
+        SyncDenseTensor& operator=(const SyncDenseTensor&) = delete;
     };
 
     class ArithmetiOfDT final
