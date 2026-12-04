@@ -33,6 +33,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     class SyncDenseTensor final
     {
         friend class ArithmetiOfDT;
+        friend class ParameterUpdateKernels;
         struct StateOfADT;
         std::unique_ptr<StateOfADT> State_;
 
@@ -47,7 +48,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             int64_t stride, size_t extent, bool device = false);
         static DenseTensor BorrowWritable(float* data, int64_t rows, int64_t columns,
             int64_t stride, size_t extent, bool device = false);
-
+    #if defined (SN_ONEMATH_ENABLED)
         DenseTensor Empty(int64_t rows, int64_t columns, bool zero = false);
         // Device transfers are enqueued. Keep host storage alive until Wait().
         DenseTensor Upload(std::span<const float> values, int64_t rows, int64_t columns);
@@ -56,7 +57,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void Fill(DenseTensor out, float value);
         DenseTensor Contiguous(const DenseTensor& input);
         void Wait();
-    #if defined (SN_ONEMATH_ENABLED)
         void BindQueue(sycl::queue& queue);
         sycl::queue& ComputeQueue();
         sycl::event Tail();
