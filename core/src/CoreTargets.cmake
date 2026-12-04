@@ -113,20 +113,20 @@ endfunction()
 # =============================================================================
 
 add_library(
-    atomiccim_core
+    supernova_core
     STATIC
     ${CORE_SOURCES}
     ${CORE_HEADERS}
 )
 
 # Public CMake name for consumers built in the same CMake graph.
-# Existing code can continue using `atomiccim_core`; new consumers can use the
+# Existing code can continue using `supernova_core`; new consumers can use the
 # architecture-oriented target name.
-add_library(SuperNova::Core ALIAS atomiccim_core)
+add_library(SuperNova::Core ALIAS supernova_core)
 
-supernova_configure_core_target(atomiccim_core)
+supernova_configure_core_target(supernova_core)
 supernova_enable_adaptivecpp(
-    atomiccim_core
+    supernova_core
     PUBLIC
     ${CORE_SOURCES}
 )

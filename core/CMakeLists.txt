@@ -24,7 +24,7 @@ endif()
 
 # These are dependency aliases, not recursive `cmake --build` invocations.
 # Therefore they work with Ninja, Makefiles, Visual Studio, Xcode, etc.
-add_custom_target(build_core DEPENDS atomiccim_core)
+add_custom_target(build_core DEPENDS supernova_core)
 if(TARGET supernova_dense_training)
     add_dependencies(build_core supernova_dense_training)
 endif()

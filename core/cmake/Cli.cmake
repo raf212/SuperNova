@@ -12,7 +12,7 @@ if(SUPERNOVA_BUILD_CLI)
         target_link_libraries(
             SuperNova
             PRIVATE
-                atomiccim_core
+                supernova_core
         )
 
         supernova_enable_adaptivecpp(
