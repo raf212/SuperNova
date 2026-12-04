@@ -44,6 +44,18 @@ namespace BidirectionalInMemGraph::ComputerDetail
         double Beta1, Beta2, StepSize, SecondScale, Epsilon;
     };
 
+    struct OneMathInfo
+    {
+        static bool HasOneMath() noexcept;
+        static bool HasOneMathCPU() noexcept;
+        static bool HasOneMathGPU() noexcept;
+    };
+
+    class SyncDenseTensor final
+    {
+        
+    };
+
     class ArithmetiOfDT final
     {
         struct StateOfADT;
@@ -52,9 +64,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
         explicit ArithmetiOfDT(DenseMathBackend backend);
         ~ArithmetiOfDT();
 
-        static bool HasOneMath() noexcept;
-        static bool HasOneMathCPU() noexcept;
-        static bool HasOneMathGPU() noexcept;
         static AdamCoefficients AdapStep(
             double lr, double beta1, double beta2, 
             double epsilon, uint64_t step

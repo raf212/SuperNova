@@ -55,6 +55,7 @@ namespace{
 
 }
 
+#if defined(SN_ACPP_ENABLED)
     struct ArithmetiOfDT::StateOfADT 
     {
         struct Allocation final
@@ -82,4 +83,5 @@ namespace{
             }
         }
     };
+#endif
 }

@@ -2,6 +2,8 @@
 
 [Installer arguments](../readme.md) · [All dependencies](../dependencies.md) · [oneMath guide](../../external/onemath.md) · [C++ correctness tests](../../core/tests/readme.md)
 
+The core calls [`CheckAtomics.cmake`](CheckAtomics.cmake) during configuration. It compiles and links [`atomics.cpp`](atomics.cpp) with the selected host compiler and retries with `libatomic` when needed. This check uses the core's CMake cache and works in plain builds without AdaptiveCpp.
+
 The installer uses two small executables from this CMake project.
 
 | Target | Check |
