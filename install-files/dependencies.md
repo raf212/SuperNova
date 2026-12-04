@@ -18,7 +18,7 @@ system development packages, SDKs and drivers through their platform tools.
 | oneMath AMD | AdaptiveCpp HIP path, HIP development SDK and rocBLAS development files. | HIP runtime, rocBLAS runtime and a compatible AMD driver and GPU. |
 | [Python bindings](../core/bindings/readme.md#prerequisites) | CPython headers and pybind11. | Matching CPython and the selected native dependencies. |
 | [C++ correctness tests](../core/tests/readme.md#boost-headers) | Boost.Test headers and CTest. | Same runtime dependencies as the selected core build. |
-| [Python integration](../integrations/readme.md#1-prepare-the-environment) | Python 3.11+, Torch 2.7+, NumPy 1.26+ and the separately built native extension. Editable packaging declares CMake 3.24+. | The same Python environment containing Torch, NumPy and `SuperNovaBind`. |
+| [Python integration](../integrations/readme.md#1-prepare-the-environment) | Python 3.11+, Torch 2.7+, NumPy 1.26+ and the separately built native extension. The optional developer extra declares CMake 3.25+ and Ninja. | The same Python environment containing Torch, NumPy and `SuperNovaBind`. |
 
 ## Common tools
 

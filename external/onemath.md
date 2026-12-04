@@ -14,7 +14,7 @@ The installer uses the pinned `external/oneMath` source and the same AdaptiveCpp
 | AMD Linux or WSL | rocBLAS configuration follows upstream. ROCm 6.4 and 7.x are candidates where the AMD OS, driver and GPU matrices permit them. Hardware execution needs validation. |
 | Intel GPU | AdaptiveCpp OpenCL and Level Zero can run supported SYCL kernels. This oneMath profile has no Intel GPU BLAS adapter. Intel CPUs can use OpenBLAS. |
 | macOS | OpenBLAS CPU build is experimental. Use a compatible AdaptiveCpp and LLVM toolchain. Metal BLAS is pending. |
-| Native Windows | The manual OpenBLAS + cuBLAS build has recorded passing GEMM tests. The automatic path uses the same Windows adapter and needs native Windows validation. See the [Windows 11 record](../docs-source/Windows-11.md). |
+| Native Windows | The manual OpenBLAS + cuBLAS build has recorded passing GEMM tests. The automatic path uses the same Windows adapter and needs native Windows validation. See the [Windows 11 record](../docs-source/verified-os/windows-11/Windows-11.md). |
 
 The [dependency reference](../install-files/dependencies.md#source-revisions) records the repository's source revisions. Consult the [upstream oneMath AdaptiveCpp guide](https://uxlfoundation.github.io/oneMath/building_the_project_with_adaptivecpp.html) when changing them.
 
@@ -164,7 +164,7 @@ profile and GEMM results. Existing dependency stages reuse the same AdaptiveCpp 
 | Linux oneMath and Python | The staged `SuperNovaBind` extension imported from a separate process with the loader path cleared. |
 | Reuse, cleanup and failure paths | `--fresh --check` reused the managed oneMath package. Switching the same build directory to native CPU removed oneMath from the core compiler commands. An explicit package passed, and missing packages and adapters produced dependency errors. |
 
-See the [Ubuntu 22.04 record](../docs-source/Ubuntu22.04.md) for the supplied WSL experiments and the [Windows 11 record](../docs-source/Windows-11.md) for the manual Windows tests. AMD and macOS numerical execution still need validation.
+See the [Ubuntu 22.04 record](../docs-source/verified-os/ubuntu-22.04-wsl-x86_64/Ubuntu22.04.md) for the supplied WSL experiments and the [Windows 11 record](../docs-source/verified-os/windows-11/Windows-11.md) for the manual Windows tests. AMD and macOS numerical execution still need validation.
 
 On a fresh WSL checkout, validate the native core, CPU OpenBLAS and CPU plus CUDA profiles
 in that order. Repeat the CUDA command with `--check` and confirm it reuses the package.

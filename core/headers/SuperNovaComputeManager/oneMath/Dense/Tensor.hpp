@@ -1,0 +1,74 @@
+#pragma once
+#include "../OneMathInfo.hpp"
+#include "../RNG/RandomGeneration.hpp"
+
+
+namespace BidirectionalInMemGraph::ComputerDetail 
+{
+    struct DenseTensor final
+    {
+    private:
+        friend class SyncDenseTensor;
+        float* Writable_{};
+        const float* Data_{};
+        int64_t Rows_{}, Columns_{}, RowStride_{}, ColumnStride_{};
+        size_t ExtentOfTensor_{};
+        std::shared_ptr<void> Lease_{};
+        bool Device_{};
+    public:
+        DenseTensor Transpose() const;
+        DenseTensor Slice(bool rows, int64_t start, int64_t count) const;
+        DenseTensor Flat() const;
+        // Available only for allocations and explicitly writable borrows.
+        float* WriteData() const;
+
+        //constant gatter
+        const int64_t Rows() const {return Rows_;}
+        const int64_t Columns() const {return Columns_;}
+        const int64_t RowStride() const {return RowStride_;}
+        const int64_t ColumnStride() const {return ColumnStride_;}
+        const size_t ExtentOfTensor() const {return ExtentOfTensor_;}
+        const bool Device() const noexcept {return Device_;};
+
+        bool operator==(const DenseTensor& other) const noexcept
+        {
+            return Rows_ == other.Rows_ && Columns_ == other.Columns_;
+        }
+        bool operator!=(const DenseTensor& other) const noexcept {return !(*this == other);}
+    };
+
+    class SyncDenseTensor final
+    {
+        friend class ArithmetiOfDT;
+        friend class ParameterUpdateKernels;
+        struct StateOfADT;
+        std::unique_ptr<StateOfADT> State_;
+
+    public:
+        explicit SyncDenseTensor(DenseMathBackend backend);
+        ~SyncDenseTensor();
+
+        SyncDenseTensor(const SyncDenseTensor&) = delete;
+        SyncDenseTensor& operator=(const SyncDenseTensor&) = delete;
+
+        static DenseTensor Borrow(const float* data, int64_t rows, int64_t columns, 
+            int64_t stride, size_t extent, bool device = false);
+        static DenseTensor BorrowWritable(float* data, int64_t rows, int64_t columns,
+            int64_t stride, size_t extent, bool device = false);
+    #if defined (SN_ONEMATH_ENABLED)
+        DenseTensor Empty(int64_t rows, int64_t columns, bool zero = false);
+        // Device transfers are enqueued. Keep host storage alive until Wait().
+        DenseTensor Upload(std::span<const float> values, int64_t rows, int64_t columns);
+        void Download(const DenseTensor& input, std::span<float> output);
+        void Copy(DenseTensor out, const DenseTensor& input);
+        void Fill(DenseTensor out, float value);
+        DenseTensor Contiguous(const DenseTensor& input);
+        void Wait();
+        void BindQueue(sycl::queue& queue);
+        sycl::queue& ComputeQueue();
+        sycl::event Tail();
+        void Wait(const sycl::event& tail);
+    #endif
+    };
+
+}

@@ -15,20 +15,20 @@ python -c "import SuperNovaBind, torch, numpy; print(SuperNovaBind.__file__); pr
 
 Select an appropriate PyTorch build for your platform from the [PyTorch installation guide](https://pytorch.org/get-started/locally/). The current adapter stores and reconstructs CPU tensors; installing a CUDA-enabled PyTorch package does not turn it into SuperNova GPU-native training.
 
-`pyproject.toml` defines `supernova-runtime` (currently `0.1.0.dev0`), Python 3.11+, Torch 2.7+, NumPy 1.26+ and CMake 3.24+. The optional `dev` extra includes Pyright, pytest, pip-tools, build and pybind11. The editable-install command intended by the project is:
+`pyproject.toml` defines `supernova-runtime` (currently `0.1.0.dev0`), Python 3.11+, Torch 2.7+, NumPy 1.26+. The optional `dev` extra includes CMake 3.25+, Ninja, Pyright, pytest, pip-tools, build and pybind11. The editable-install command intended by the project is:
 
 ```bash
 python -m pip install -e "./integrations[dev]"
 ```
 
-**Packaging note:** in this snapshot the setuptools search starts inside `integrations/` but includes `integrations*`, while `pytorch/` is directly inside that directory. The native extension is not built by this package, and the package discovery configuration may not install the intended namespace. Until packaging is validated/fixed, execute examples from the repository root (or put the checkout root on Python's module search path). Verify the actual import instead of assuming editable installation works from arbitrary directories.
+**Packaging note:** setuptools explicitly maps `integrations.pytorch` to the local `pytorch/` directory. The native extension is not built by this package and must be installed separately. Verify imports from outside the repository to ensure the installed package and native extension are available.
 
 ### Diagnose an import or capture failure
 
 | Symptom | What to check |
 | --- | --- |
 | `SuperNovaBind` is missing or its DLL fails to load | Verify the interpreter and compiled extension with the [binding troubleshooting guide](../core/bindings/readme.md#troubleshooting). |
-| `integrations.pytorch` cannot be imported | Run from the checkout root and check `python -c "import integrations.pytorch.capture as c; print(c.__file__)"`. |
+| `integrations.pytorch` cannot be imported | Install the integration in the active Python environment, then run `python -c "import integrations.pytorch.capture as c; print(c.__file__)"` from outside the checkout. |
 | Capture rejects parameters or buffers | Check dtype, CPU placement, initialization, strided layout and storage sharing in `parameters.py`. |
 | PyTorch export fails | Confirm that the example arguments match `forward()`. Pass the model and the same inputs to PyTorch export to isolate graph errors. |
 

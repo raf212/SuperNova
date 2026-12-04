@@ -8,6 +8,25 @@ The core is a C++20 library containing APC/Fabric storage, model metadata, GHGF 
 
 [Build profiles](#choose-a-build-profile) · [CMake targets](#cmake-targets-and-configuration) · [Direct native CMake](#native-cpu-using-cmake-directly)
 
+## CMake layout
+
+Configure the project with `cmake -S core` or run `install-supernova.py` from the repository root. [`core/CMakeLists.txt`](CMakeLists.txt) orders configuration, dependencies, and targets.
+
+| To update | File |
+| --- | --- |
+| Public build switches and their defaults | [`cmake/ProjectOptions.cmake`](cmake/ProjectOptions.cmake) |
+| Compiler minimums, C++ standard, and build configuration defaults | [`cmake/Toolchain.cmake`](cmake/Toolchain.cmake) |
+| Package discovery and AdaptiveCpp target setup | [`cmake/Dependencies.cmake`](cmake/Dependencies.cmake) |
+| Compiler frontend detection, warnings, optimization, and IPO | [`cmake/CompilePolicy.cmake`](cmake/CompilePolicy.cmake) |
+| Source discovery, core library, and Python PIC variant | [`src/CoreTargets.cmake`](src/CoreTargets.cmake) |
+| Optional native training target | [`src/Models/Dense/DenseTraining.cmake`](src/Models/Dense/DenseTraining.cmake) |
+| Native executable and Python extension | [`cmake/Cli.cmake`](cmake/Cli.cmake) and [`bindings/CMakeLists.txt`](bindings/CMakeLists.txt) |
+| Configure-time atomics probe and C++ correctness suites | [`install-files/BuildTest`](../install-files/BuildTest/readme.md) and [`tests/CMakeLists.txt`](tests/CMakeLists.txt) |
+
+The core and CLI use included target files so their libraries, executables, and object files stay at the paths used by the installer and editor tooling. The Python binding and correctness suites use their existing CMake subdirectories. Their entry points are `SuperNovaBind` and `SuperNovaTests`. The convenience targets are `build_core` and `build_python_module`.
+
+Files under `core/src/Models/Dense/` belong to the optional training library. When integrating the training blueprint, put the implementation there and add its Python binding sources to the bindings CMake file if needed. The feature depends on AdaptiveCpp and oneMath BLAS. This branch reports a configuration error if native training is enabled before the implementation sources are present.
+
 ## Choose a build profile
 
 Install the [common prerequisites](../readme.md#1-install-the-prerequisites) first. All commands run from the repository root. Select a new folder when changing compilers or operating systems.
@@ -69,10 +88,10 @@ Optional native settings: `-DCMAKE_CXX_COMPILER=/path/to/compiler` on a new buil
 
 | Target | Purpose |
 | --- | --- |
-| `atomiccim_core`, `SuperNova::Core` | Native static library and its CMake alias. |
+| `supernova_core`, `SuperNova::Core` | Native static library and its CMake alias. |
 | `build_core` | Convenience target for the library. |
 | `SuperNova` | Optional CLI. |
-| `atomiccim_core_pic`, `SuperNovaBind` | Optional PIC library and native extension; see [bindings](bindings/readme.md). |
+| `supernova_core_pic`, `SuperNovaBind` | Optional PIC library and native extension; see [bindings](bindings/readme.md). |
 | `SuperNovaTests` | Optional correctness executable; see [tests](tests/readme.md). |
 
 | CMake option | Purpose / default in CMake |

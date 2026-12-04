@@ -1,4 +1,3 @@
-// src/atomiccim_core.cpp
 #include <SuperNova>
 
 // This TU intentionally very small — it forces the header-defined functions
@@ -8,4 +7,4 @@
 using namespace BidirectionalInMemGraph;
 
 // no extra symbols required here; just ensure compilation unit exists
-extern "C" void atomiccim_core_compile_marker() {}
+extern "C" void supernova_core_compile_marker() {}

@@ -551,4 +551,4 @@ cmake --build manual-tools/mac-llvm-build --target stage2-install --parallel 4
 For experimental Metal, follow [AdaptiveCpp's Metal requirements](https://adaptivecpp.github.io/AdaptiveCpp/install-metal/), currently tested upstream on Apple Silicon with macOS 26. Download metal-cpp, use `-DBOOTSTRAP_WITH_METAL_BACKEND=ON -DBOOTSTRAP_METAL_INCLUDE_DIR=/actual/metal-cpp` in the integrated command instead of the Metal OFF flag, or the equivalent options without `BOOTSTRAP_` in a standalone build. Use separate directories for the Metal profile. Confirm `Metal/Metal.hpp` exists. Do not assume other Apple hardware/OS combinations work. The installed integrated Clang is `$ACPP/bin/clang++`; for the standalone build use `$LLVM/bin/clang++`.
 
 
-See the recorded [Windows](../docs-source/Windows-11.md) and [Ubuntu WSL](../docs-source/Ubuntu22.04.md) experiments for exact host configurations.
+See the recorded [Windows](../docs-source/verified-os/windows-11/Windows-11.md) and [Ubuntu WSL](../docs-source/verified-os/ubuntu-22.04-wsl-x86_64/Ubuntu22.04.md) experiments for exact host configurations.
