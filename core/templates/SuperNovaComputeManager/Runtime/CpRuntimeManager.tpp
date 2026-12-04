@@ -66,7 +66,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 namespace BidirectionalInMemGraph::ComputerDetail
 {
     template<class OP>
-    static constexpr bool Executor::CPU(uint64_t begin, uint64_t end, OP operation) noexcept
+    constexpr bool Executor::CPU(uint64_t begin, uint64_t end, OP operation) noexcept
     {
         try 
         {
@@ -83,7 +83,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     }    
 
     template<class OP>
-    static constexpr bool Executor::Run(
+    constexpr bool Executor::Run(
         Device& device,
         CDV::ComputerBackend backend,
         uint64_t count,
@@ -111,7 +111,34 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
 #if defined (SN_ACPP_ENABLED)
     template<class OP>
-    static std::optional<sycl::event> Executor::SubmitGPU(
+    sycl::event Executor::Submit(
+        sycl::queue& queue,
+        uint64_t begin,
+        uint64_t end,
+        OP operation,
+        std::span<const sycl::event> dependecies
+    )
+    {
+        static_assert(std::is_trivially_copyable_v<OP>, "Device operation must be trivally copyable");
+        if (end <= begin || end > std::numeric_limits<size_t>::max()) 
+        {
+            throw std::invalid_argument("Invalid device execution range");
+        }
+
+        return queue.submit([&](sycl::handler& command){
+            for (const sycl::event& dependecy : dependecies) command.depends_on(dependecy);
+            command.parallel_for(
+                sycl::range<1>{static_cast<size_t>(end - begin)}, 
+                [=](sycl::id<1> i)
+                {
+                    operation(begin + static_cast<uint64_t>(i[0]));
+                }
+            );
+        });
+    }
+
+    template<class OP>
+    std::optional<sycl::event> Executor::SubmitGPU(
         Device& device,
         uint64_t begin,
         uint64_t end,
@@ -130,22 +157,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         try 
         {
-            return device.ComputeQueuePtr()->submit(
-                [&](sycl::handler& h)
-                {
-                    for (const auto& e : dependecies) 
-                    {
-                        h.depends_on(e);
-                    }
-                    h.parallel_for(
-                        sycl::range<1>{end - begin}, 
-                        [=](sycl::id<1> i)
-                        {
-                            operation(begin + static_cast<uint64_t>(i[0]));
-                        }  
-                    );
-                }
-            );
+            return Submit(*device.ComputeQueuePtr(), begin, end, operation, dependecies);
         }
         catch (...)
         {
@@ -155,7 +167,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     }
 
     template<class OP>
-    static constexpr bool Executor::GPU(
+    constexpr bool Executor::GPU(
         Device& device,
         uint64_t begin,
         uint64_t end,
@@ -194,7 +206,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 namespace BidirectionalInMemGraph::ComputerDetail
 {
     template<class DT, class Transform>
-    static constexpr bool Reduction::CPU(
+    constexpr bool Reduction::CPU(
         uint64_t count,
         Transform transform,
         DT& result
@@ -212,7 +224,40 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
 #if defined (SN_ACPP_ENABLED)
     template<class DT, class Transform, class Combine>
-    static constexpr bool Reduction::GPU(
+    sycl::event Reduction::Submit(
+        sycl::queue queue,
+        uint64_t count,
+        Transform transform,
+        DT* result,
+        DT identity,
+        Combine combine
+    )
+    {
+        static_assert(ScalarValueConcept<DT>, "Unsupported reduction dtype.");
+        static_assert(std::is_trivially_copyable_v<Transform>, "Reduction transform must be trivially copyable.");
+        if (!count || count > std::numeric_limits<size_t>::max() || !result ||
+            sycl::get_pointer_type(result, queue.get_context()) == sycl::usm::alloc::unknown) 
+        {
+            throw std::invalid_argument("Ivalid device reduction range or destination");
+        }
+        return queue.submit([=](sycl::handler& command){
+            auto reduction = sycl::reduction(
+                result, identity, combine,
+                sycl::property_list{sycl::property::reduction::initialize_to_identity{}}
+            );
+            command.parallel_for(
+                sycl::range<1>{static_cast<size_t>(count)},
+                reduction,
+                [=](sycl::id<1> i, auto& value)
+                {
+                    value.combine(transform(static_cast<uint64_t>(i[0])));
+                }
+            );
+        });
+    }
+
+    template<class DT, class Transform, class Combine>
+    constexpr bool Reduction::GPU(
         Device& device,
         uint64_t count,
         Transform transform,
@@ -232,25 +277,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             scratch = sycl::malloc_device<DT>(1u, *queue);
             if (!scratch) return false;
-            queue->submit([=](sycl::handler& handle)
-            {
-                auto reduction = sycl::reduction(
-                    scratch, 
-                    identity, 
-                    combo,
-                    sycl::property_list{sycl::property::reduction::initialize_to_identity{}}
-                );
-
-                handle.parallel_for(
-                    sycl::range<1>{count}, 
-                    reduction,
-                    [=](sycl::id<1>id, auto& value)
-                    {
-                        value.combine(transform(static_cast<uint64_t>(id[0])));
-                    }
-                );
-            });
-
+            Submit(*queue, count, transform, scratch, identity, combo);
             queue->memcpy(&completed, scratch, sizeof(DT));
             const bool ok = device.SyncComputeQ();
             sycl::free(std::exchange(scratch, nullptr), *queue);
@@ -275,7 +302,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     }
 
     template<class Pradicate>
-    static bool Reduction::AllOfGPU(
+    bool Reduction::AllOfGPU(
         Device& device,
         uint64_t count,
         Pradicate predicate,

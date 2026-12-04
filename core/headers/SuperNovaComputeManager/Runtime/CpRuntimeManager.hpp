@@ -60,6 +60,15 @@ namespace BidirectionalInMemGraph::ComputerDetail
         ) noexcept;
     #if defined (SN_ACPP_ENABLED)
         template<class OP>
+        static sycl::event Submit(
+            sycl::queue& queue,
+            uint64_t begin,
+            uint64_t end,
+            OP operation,
+            std::span<const sycl::event> dependecies = {}
+        );
+
+        template<class OP>
         static std::optional<sycl::event> SubmitGPU(
             Device& device,
             uint64_t begin,
@@ -88,6 +97,16 @@ namespace BidirectionalInMemGraph::ComputerDetail
         ) noexcept;
 
     #if defined (SN_ACPP_ENABLED)
+        template<class DT, class Transform, class Combine = sycl::plus<DT>>
+        static sycl::event Submit(
+            sycl::queue queue,
+            uint64_t count,
+            Transform transform,
+            DT* result,
+            DT identity = {},
+            Combine combine = {}
+        );
+
         template<class DT, class Transform, class Combine = sycl::plus<DT>>
         static constexpr bool GPU(
             Device& device,
