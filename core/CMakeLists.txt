@@ -9,7 +9,7 @@ include(../install-files/BuildTest/CheckAtomics.cmake)
 include(cmake/CompilePolicy.cmake)
 
 include(src/CoreTargets.cmake)
-include(src/Models/ModelIR/Runtime/DenseTraining.cmake)
+include(src/Models/Dense/DenseTraining.cmake)
 include(cmake/Cli.cmake)
 
 if(SUPERNOVA_BUILD_PYTHON)
