@@ -8,7 +8,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     struct DenseTensor final
     {
     private:
-        friend class ArithmetiOfDT;
+        friend class SyncDenseTensor;
         float* Writable_{};
     public:
         const float* Data{};
@@ -30,15 +30,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         bool operator!=(const DenseTensor& other) const noexcept {return !(*this == other);}
     };
 
-    struct AdamCoefficients final
-    {
-        double Beta1, Beta2, StepSize, SecondScale, Epsilon;
-    };
-
     class SyncDenseTensor final
     {
-        struct State;
-        std::unique_ptr<State> State_;
+        friend class ArithmetiOfDT;
+        struct StateOfADT;
+        std::unique_ptr<StateOfADT> State_;
 
     public:
         explicit SyncDenseTensor(DenseMathBackend backend);
@@ -46,60 +42,26 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         SyncDenseTensor(const SyncDenseTensor&) = delete;
         SyncDenseTensor& operator=(const SyncDenseTensor&) = delete;
-    };
-
-    class ArithmetiOfDT final
-    {
-        struct StateOfADT;
-        std::unique_ptr<StateOfADT> State_;
-    public:
-        explicit ArithmetiOfDT(DenseMathBackend backend);
-        ~ArithmetiOfDT();
-
-        static AdamCoefficients AdapStep(
-            double lr, double beta1, double beta2, 
-            double epsilon, uint64_t step
-        );
 
         static DenseTensor Borrow(const float* data, int64_t rows, int64_t columns, 
             int64_t stride, size_t extent, bool device = false);
         static DenseTensor BorrowWritable(float* data, int64_t rows, int64_t columns,
             int64_t stride, size_t extent, bool device = false);
+
         DenseTensor Empty(int64_t rows, int64_t columns, bool zero = false);
         // Device transfers are enqueued. Keep host storage alive until Wait().
         DenseTensor Upload(std::span<const float> values, int64_t rows, int64_t columns);
         void Download(const DenseTensor& input, std::span<float> output);
         void Copy(DenseTensor out, const DenseTensor& input);
         void Fill(DenseTensor out, float value);
-        void Uniform(DenseTensor out, float bound, RandomStream stream);
         DenseTensor Contiguous(const DenseTensor& input);
-        void Gemm(DenseTensor out, const DenseTensor& left, const DenseTensor& right, bool accumulate);
-        void Add(DenseTensor out, const DenseTensor& input);
-        void Tanh(DenseTensor out);
-        void TanhBackward(DenseTensor gradient, const DenseTensor& activation);
-        void AddBias(DenseTensor out, const DenseTensor& bias);
-        DenseTensor Relu(const DenseTensor input);
-        DenseTensor ReluBakward(const DenseTensor& grediant, const DenseTensor& output);
-        DenseTensor SumRows(const DenseTensor& input);
-        DenseTensor MSE(const DenseTensor& input, const DenseTensor& terget);
-        DenseTensor MSEBackward(
-            const DenseTensor& seed, 
-            const DenseTensor& input,
-            const DenseTensor& target
-        );
-        DenseTensor SGD(DenseTensor weigt, const DenseTensor& grediant, double lr);
-        void Adam(
-            DenseTensor weight, DenseTensor first, DenseTensor second,
-            const DenseTensor& gradient, const AdamCoefficients& coefficients
-        );
         void Wait();
-
     #if defined (SN_ONEMATH_ENABLED)
-        static bool SupportsGPU(const sycl::device& device);
-        static std::optional<sycl::device> FindGpu();
-        void BindQuieue(sycl::queue& queue);
+        void BindQueue(sycl::queue& queue);
+        sycl::queue& ComputeQueue();
         sycl::event Tail();
         void Wait(const sycl::event& tail);
     #endif
     };
+
 }

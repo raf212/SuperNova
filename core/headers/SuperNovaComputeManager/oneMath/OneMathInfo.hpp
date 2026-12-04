@@ -16,6 +16,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         static bool HasOneMath() noexcept;
         static bool HasOneMathCPU() noexcept;
         static bool HasOneMathGPU() noexcept;
+        
+    #if defined (SN_ONEMATH_ENABLED)
+        static bool SupportsGPU(const sycl::device& device);
+        static std::optional<sycl::device> FindGpu();
+    #endif
     };
 
 }

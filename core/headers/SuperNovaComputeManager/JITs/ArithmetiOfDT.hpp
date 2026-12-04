@@ -1,0 +1,37 @@
+#pragma once
+
+#include "../oneMath/oneMath.hpp"
+
+#if defined (SN_ONEMATH_ENABLED)
+    #include "GemmMath.hpp"
+#endif
+
+namespace BidirectionalInMemGraph::ComputerDetail
+{
+    class ArithmetiOfDT final
+    {
+        SyncDenseTensor& Memory_;
+    public:
+        explicit ArithmetiOfDT(SyncDenseTensor& memory) noexcept:
+            Memory_(memory)
+        {}
+        ~ArithmetiOfDT();
+
+        void Uniform(DenseTensor out, float bound, RandomStream stream);
+        void Gemm(DenseTensor out, const DenseTensor& left, const DenseTensor& right, bool accumulate);
+        void Add(DenseTensor out, const DenseTensor& input);
+        void Tanh(DenseTensor out);
+        void TanhBackward(DenseTensor gradient, const DenseTensor& activation);
+        void AddBias(DenseTensor out, const DenseTensor& bias);
+        DenseTensor Relu(const DenseTensor input);
+        DenseTensor ReluBakward(const DenseTensor& grediant, const DenseTensor& output);
+        DenseTensor SumRows(const DenseTensor& input);
+        DenseTensor MSE(const DenseTensor& input, const DenseTensor& terget);
+        DenseTensor MSEBackward(
+            const DenseTensor& seed, 
+            const DenseTensor& input,
+            const DenseTensor& target
+        );
+        DenseTensor SGD(DenseTensor weigt, const DenseTensor& grediant, double lr);
+    };
+}
