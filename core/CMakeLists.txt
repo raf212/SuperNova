@@ -137,7 +137,12 @@ option(
     OFF
 )
 
+option(SUPERNOVA_ENABLE_DENSE_TRAINING "Build native Dense training with AdaptiveCpp and oneMath BLAS" OFF)
+
 option(SUPERNOVA_ENABLE_ONEMATH "Link the optional oneMath BLAS dispatcher" OFF)
+if(SUPERNOVA_ENABLE_DENSE_TRAINING AND NOT SUPERNOVA_ENABLE_ONEMATH)
+    message(FATAL_ERROR "Native Dense training requires SUPERNOVA_ENABLE_ONEMATH=ON and AdaptiveCpp. Use the Python reference adapter for direct PyTorch execution.")
+endif()
 if(SUPERNOVA_ENABLE_ONEMATH)
     if(NOT SUPERNOVA_ENABLE_ADAPTIVECPP)
         message(FATAL_ERROR "This oneMath integration requires SUPERNOVA_ENABLE_ADAPTIVECPP=ON.")
@@ -200,6 +205,17 @@ endif()
 if(SUPERNOVA_ENABLE_ONEMATH)
     include("${CMAKE_CURRENT_SOURCE_DIR}/../install-files/onemath-package.cmake")
     supernova_find_onemath()
+    # Discover known BLAS adapters from the installed export. The installer
+    # profile describes requested adapters, not every adapter actually present.
+    set(SUPERNOVA_ONEMATH_BLAS_ADAPTERS)
+    foreach(_backend openblas netlib mklcpu armpl cublas rocblas mklgpu)
+        if(TARGET ONEMATH::onemath_blas_${_backend})
+            list(APPEND SUPERNOVA_ONEMATH_BLAS_ADAPTERS "${_backend}")
+        endif()
+    endforeach()
+    if(SUPERNOVA_ENABLE_DENSE_TRAINING AND NOT SUPERNOVA_ONEMATH_BLAS_ADAPTERS)
+        message(FATAL_ERROR "Native Dense training requires a supported CPU or GPU BLAS adapter in the installed oneMath export.")
+    endif()
 endif()
 
 # =============================================================================
@@ -377,6 +393,11 @@ file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS
     "${SRC_DIR}/*.cc"
     "${SRC_DIR}/*.cxx"
 )
+
+# The opt-in trainer links to the core and shares its oneMath GEMM bridge.
+set(DENSE_TRAINING_SOURCES ${CORE_SOURCES})
+list(FILTER DENSE_TRAINING_SOURCES INCLUDE REGEX "/ModelIR/Runtime/DenseTraining/")
+list(FILTER CORE_SOURCES EXCLUDE REGEX "/ModelIR/Runtime/DenseTraining/")
 
 file(GLOB_RECURSE CORE_HEADERS CONFIGURE_DEPENDS
     "${HEADERS_DIR}/*.h"
@@ -710,11 +731,15 @@ function(supernova_configure_core_target TARGET_NAME)
     endif()
 
     if(SUPERNOVA_ENABLE_ONEMATH)
-        target_link_libraries(${TARGET_NAME} PRIVATE ONEMATH::onemath)
+        target_link_libraries(${TARGET_NAME} PUBLIC ONEMATH::onemath)
         target_compile_definitions(${TARGET_NAME}
             PUBLIC SN_ONEMATH_ENABLED=1
             PRIVATE SN_ONEMATH_PRIVATE_HEADERS=1
         )
+        foreach(_backend IN LISTS SUPERNOVA_ONEMATH_BLAS_ADAPTERS)
+            string(TOUPPER "${_backend}" _backend_upper)
+            target_compile_definitions(${TARGET_NAME} PUBLIC SN_OB_${_backend_upper}=1)
+        endforeach()
         
     endif()
 
@@ -794,6 +819,20 @@ if(SUPERNOVA_BUILD_PYTHON)
         PUBLIC
         ${CORE_SOURCES}
     )
+endif()
+
+if(SUPERNOVA_ENABLE_DENSE_TRAINING)
+    add_library(supernova_dense_training STATIC ${DENSE_TRAINING_SOURCES})
+    add_library(SuperNova::DenseTraining ALIAS supernova_dense_training)
+    set_property(TARGET supernova_dense_training PROPERTY POSITION_INDEPENDENT_CODE ON)
+    target_compile_definitions(supernova_dense_training PUBLIC SN_ENABLE_DENSE_TRAINING=1)
+    if(SUPERNOVA_BUILD_PYTHON)
+        target_link_libraries(supernova_dense_training PUBLIC atomiccim_core_pic)
+    else()
+        target_link_libraries(supernova_dense_training PUBLIC atomiccim_core)
+    endif()
+    supernova_enable_adaptivecpp(supernova_dense_training PUBLIC ${DENSE_TRAINING_SOURCES})
+    supernova_optimize_compile(supernova_dense_training)
 endif()
 
 # =============================================================================
@@ -922,6 +961,9 @@ endif()
 # These are dependency aliases, not recursive `cmake --build` invocations.
 # Therefore they work with Ninja, Makefiles, Visual Studio, Xcode, etc.
 add_custom_target(build_core DEPENDS atomiccim_core)
+if(TARGET supernova_dense_training)
+    add_dependencies(build_core supernova_dense_training)
+endif()
 
 if(TARGET SuperNovaBind)
     add_custom_target(build_python_module DEPENDS SuperNovaBind)
@@ -948,6 +990,7 @@ message(STATUS "  Fast FP                : ${SUPERNOVA_FAST_FP}")
 message(STATUS "  Warnings as errors     : ${SUPERNOVA_WARNINGS_AS_ERRORS}")
 message(STATUS "  AdaptiveCpp            : ${SUPERNOVA_ENABLE_ADAPTIVECPP}")
 message(STATUS "  oneMath BLAS           : ${SUPERNOVA_ENABLE_ONEMATH}")
+message(STATUS "  Native Dense training : ${SUPERNOVA_ENABLE_DENSE_TRAINING}")
 if(SUPERNOVA_ENABLE_ADAPTIVECPP)
     message(STATUS "  AdaptiveCpp targets    : ${ACPP_TARGETS}")
 endif()
