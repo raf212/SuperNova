@@ -16,7 +16,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             Memory_(memory)
         {}
         ~ArithmetiOfDT();
-
+    #if defined (SN_ONEMATH_ENABLED)
         void Uniform(DenseTensor out, float bound, RandomStream stream);
         void Gemm(DenseTensor out, const DenseTensor& left, const DenseTensor& right, bool accumulate);
         void Add(DenseTensor out, const DenseTensor& input);
@@ -33,5 +33,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
             const DenseTensor& target
         );
         DenseTensor SGD(DenseTensor weigt, const DenseTensor& grediant, double lr);
+    #endif
     };
 }

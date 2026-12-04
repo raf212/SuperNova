@@ -18,7 +18,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             Memory_(memory)
         {}
         ~ParameterUpdateKernels();
-
+    #if defined (SN_ONEMATH_ENABLED)
         static AdamCoefficients AdapStep(
             double lr, double beta1, double beta2, 
             double epsilon, uint64_t step
@@ -28,6 +28,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             DenseTensor weight, DenseTensor first, DenseTensor second,
             const DenseTensor& gradient, const AdamCoefficients& coefficients
         );
+    #endif
     };
 
 }
