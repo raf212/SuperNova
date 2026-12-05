@@ -1,7 +1,11 @@
+// Copyright (c) 2025-2026 Rifatul Majumder
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 #include "State.hpp"
 
+//Implimentation of DenseTensor
 namespace BidirectionalInMemGraph::ComputerDetail
 {
     DenseTensor DenseTensor::Transpose() const
@@ -47,4 +51,52 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return next;
     }
 
+    float* DenseTensor::WriteData() const
+    {
+        if (!Writable_ || Writable_ != Data_) 
+        {
+            throw std::invalid_argument("Dense destination is readonly");
+        }
+        return Writable_;
+    }
+}
+
+//Implimentation of SyncDenseTensor
+namespace BidirectionalInMemGraph::ComputerDetail
+{
+    SyncDenseTensor::SyncDenseTensor(DenseMathBackend backend)
+    {
+    #if defined (SN_ONEMATH_ENABLED)
+        bool has_cpu = false;
+        bool has_gpu = false;
+        if (OneMathInfo::HasOneMathCPU()) has_cpu = true;
+        if (OneMathInfo::HasOneMathGPU()) has_gpu = true;
+        if (
+            (backend == DenseMathBackend::OneMathCPU && has_cpu) ||
+            (backend == DenseMathBackend::OneMathGPU && has_gpu) ||
+            (backend == DenseMathBackend::CpuAndGpu && has_cpu && has_gpu)
+        ) 
+        {
+            State_ = std::make_unique<StateOfADT>(backend);
+        }
+    #else
+        (void)backend;
+    #endif
+        throw std::invalid_argument("Requsted backend configuration in unavailavle");
+    }
+
+    SyncDenseTensor::~SyncDenseTensor()
+    {
+    #if defined (SN_ONEMATH_ENABLED)
+        if (State_->Gpu() && State_->Queue) 
+        {
+            State_->Queue->wait();
+        }
+    #endif
+    }
+    
+#if defined (SN_ONEMATH_ENABLED)
+
+
+#endif
 }

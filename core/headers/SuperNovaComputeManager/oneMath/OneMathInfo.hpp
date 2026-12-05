@@ -1,3 +1,6 @@
+// Copyright (c) 2025-2026 Rifatul Majumder
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
 
 #include "../Components/CkpRegion.hpp"
@@ -8,7 +11,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
     enum class DenseMathBackend : uint8_t
     {
         OneMathCPU = 0,
-        OneMathGPU = 1
+        OneMathGPU = 1,
+        CpuAndGpu = 2
     };
 
     struct OneMathInfo

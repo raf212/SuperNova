@@ -1,3 +1,6 @@
+// Copyright (c) 2025-2026 Rifatul Majumder
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph::ComputerDetail 
@@ -71,7 +74,8 @@ namespace{
 
         constexpr bool Gpu() const noexcept
         {
-            return Backend == DenseMathBackend::OneMathGPU;
+            return Backend == DenseMathBackend::OneMathGPU ||
+                Backend == DenseMathBackend::CpuAndGpu;
         }
 
         explicit StateOfADT(DenseMathBackend backend) : Backend(backend)
