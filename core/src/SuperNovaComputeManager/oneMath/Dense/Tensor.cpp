@@ -18,7 +18,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     DenseTensor DenseTensor::Slice(bool rows, int64_t start, int64_t count) const
     {
-        ValidateStorage(*this, Data_);
+        ValidateStorage(*this);
         const int64_t size = rows ? Rows_ : Columns_;
         if (start < UNSIGNED_ZERO || count <= UNSIGNED_ZERO ||  start > size ||
             count > (size - start)) 
@@ -43,7 +43,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             throw std::invalid_argument("Dense flatten requires contigious storage.");
         }
-        ValidateStorage(*this, Data_);
+        ValidateStorage(*this);
         const int64_t count = static_cast<int64_t>(Elements(Rows_, Columns_));
         DenseTensor next = * this;
         next.Rows_ = 1;
@@ -88,9 +88,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
     SyncDenseTensor::~SyncDenseTensor()
     {
     #if defined (SN_ONEMATH_ENABLED)
-        if (State_->Gpu() && State_->Queue) 
+        if (State_->Gpu() && State_->Queue_) 
         {
-            State_->Queue->wait();
+            State_->Queue_->wait();
         }
     #endif
     }

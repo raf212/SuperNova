@@ -18,7 +18,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         int64_t Rows_{}, Columns_{}, RowStride_{}, ColumnStride_{};
         size_t ExtentOfTensor_{};
         std::shared_ptr<void> Lease_{};
-        bool Device_{};
+        std::optional<DenseMathBackend> Device_{};
     public:
         DenseTensor Transpose() const;
         DenseTensor Slice(bool rows, int64_t start, int64_t count) const;
@@ -32,7 +32,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const int64_t RowStride() const {return RowStride_;}
         const int64_t ColumnStride() const {return ColumnStride_;}
         const size_t ExtentOfTensor() const {return ExtentOfTensor_;}
-        const bool Device() const noexcept {return Device_;};
+        const std::optional<DenseMathBackend> Device() const noexcept {return Device_;};
         const float* Data() const noexcept {return Data_;}
 
         bool operator==(const DenseTensor& other) const noexcept
