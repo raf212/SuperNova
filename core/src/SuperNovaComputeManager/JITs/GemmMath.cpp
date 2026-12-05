@@ -8,13 +8,6 @@ namespace  BidirectionalInMemGraph::ComputerDetail
 namespace {
     using GSCF = GemmStorage<const float>;
 
-    enum class PCIVendorID : uint32_t
-    {
-        NVIDIA = 0x10de,
-        AMD    = 0x1002,
-        INTEL  = 0x8086
-    };
-
     oneapi::math::transpose Transpose(bool enabled)
     {
         return enabled ? oneapi::math::transpose::trans : oneapi::math::transpose::nontrans;
@@ -58,30 +51,6 @@ namespace {
         return needed;
     }
 }
-    bool SupportsOnemathGPU(const sycl::device& device)
-    {
-        if (!device.is_gpu() || !device.has(sycl::aspect::usm_device_allocations)) 
-        {
-            return false;
-        }
-
-        switch (static_cast<PCIVendorID>(device.get_info<sycl::info::device::vendor_id>()))
-        {
-        //NVDIA
-        #if defined (SN_OB_CUBLAS)
-            case PCIVendorID::NVIDIA: return true;
-        #endif
-        //AMD
-        #if defined (SN_OB_ROCBLAS)
-            case PCIVendorID::AMD: return true;
-        #endif
-        //INTEL
-        #if defined (SN_OB_MKLGPU)
-            case PCIVendorID::INTEL: return true;
-        #endif
-            default: return false;
-        }
-    }
 
     // Host-pointer CPU entry point. The borrowed spans are available on return.
     void HostOneMathGemm(

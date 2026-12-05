@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
 
 #include "../oneMath/oneMath.hpp"
@@ -6,8 +9,6 @@
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    bool SupportsOnemathGPU(const sycl::device& device);
-
     struct RowMajorGemm final
     {
         int64_t M{}, N{}, K{}, LDA{}, LDB{}, LDC{};
