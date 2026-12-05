@@ -117,12 +117,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         KarnelView<const float> View(const DenseTensor& tensor) const
         {
-            if (!tensor.Device().has_value() || OneMathInfo::IsGPU(tensor.Device().value()) || !Gpu()) 
+            if (OneMathInfo::IsGPU(tensor.Device()) && !Gpu()) 
             {
                 throw std::invalid_argument("Dense tensor residensy differs from selected baclend");
             }
             ValidateStorage(tensor);
-            if (tensor.Device().has_value()) 
+            if (tensor.Device() == DenseMathBackend::OneMathGPU) 
             {
                 if (Queue_) throw std::logic_error("Dense device tensor requires an admited compute queue");
                 const auto kind = sycl::get_pointer_type(tensor.Data(), Queue_->get_context());

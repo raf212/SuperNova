@@ -18,7 +18,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         int64_t Rows_{}, Columns_{}, RowStride_{}, ColumnStride_{};
         size_t ExtentOfTensor_{};
         std::shared_ptr<void> Lease_{};
-        std::optional<DenseMathBackend> Device_{};
+        DenseMathBackend Device_{};
     public:
         DenseTensor Transpose() const;
         DenseTensor Slice(bool rows, int64_t start, int64_t count) const;
@@ -32,7 +32,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const int64_t RowStride() const {return RowStride_;}
         const int64_t ColumnStride() const {return ColumnStride_;}
         const size_t ExtentOfTensor() const {return ExtentOfTensor_;}
-        const std::optional<DenseMathBackend> Device() const noexcept {return Device_;};
+        const DenseMathBackend Device() const noexcept {return Device_;};
         const float* Data() const noexcept {return Data_;}
 
         bool operator==(const DenseTensor& other) const noexcept
@@ -57,9 +57,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
         SyncDenseTensor& operator=(const SyncDenseTensor&) = delete;
 
         static DenseTensor Borrow(const float* data, int64_t rows, int64_t columns, 
-            int64_t stride, size_t extent, bool device = false);
+            int64_t stride, size_t extent, DenseMathBackend device);
         static DenseTensor BorrowWritable(float* data, int64_t rows, int64_t columns,
-            int64_t stride, size_t extent, bool device = false);
+            int64_t stride, size_t extent, DenseMathBackend device);
     #if defined (SN_ONEMATH_ENABLED)
         DenseTensor Empty(int64_t rows, int64_t columns, bool zero = false);
         // Device transfers are enqueued. Keep host storage alive until Wait().

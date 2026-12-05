@@ -95,10 +95,43 @@ namespace BidirectionalInMemGraph::ComputerDetail
     #endif
     }
 
+    DenseTensor SyncDenseTensor::Borrow(const float *data, int64_t rows, int64_t columns, 
+        int64_t stride, size_t extent, DenseMathBackend device)
+    {
+        DenseTensor view;
+        view.Data_ = data;
+        view.Rows_ = rows;
+        view.Columns_ = columns;
+        view.RowStride_ = stride;
+        view.ColumnStride_ = 1;
+        view.ExtentOfTensor_ = extent;
+        view.Device_ = device;
+        ValidateStorage(view);
+        if (stride < columns) 
+        {
+            throw std::invalid_argument("Dense borrowed rows overlap");
+        }
+        return view;
+    }
+
+    DenseTensor SyncDenseTensor::BorrowWritable(float *data, int64_t rows, int64_t columns, 
+        int64_t stride, size_t extent, DenseMathBackend device)
+    {
+        DenseTensor view = Borrow(data, rows, columns, stride, extent, device);
+        view.Writable_ = data;
+        return view;
+    }
+
 #if defined (SN_ONEMATH_ENABLED)
     DenseTensor SyncDenseTensor::Empty(int64_t rows, int64_t columns, bool zero)
     {
         const size_t count = Elements(rows, columns);
+        std::shared_ptr<void> allocation = State_->Allocate(count);
+        DenseTensor view = BorrowWritable(static_cast<float*>(allocation.get()), rows, columns,
+            columns, count, State_->Backend_);
+        view.Lease_ = std::move(allocation);
+        if (zero) Fill(view, 0);
+        return view;
     }
 
 #endif
