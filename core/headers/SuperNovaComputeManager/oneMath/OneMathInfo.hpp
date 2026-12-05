@@ -1,4 +1,4 @@
-// Copyright (c) 2025-2026 Rifatul Majumder
+// Copyright (c) 2025 Rifatul Majumder
 // SPDX-License-Identifier: Apache-2.0
 
 #pragma once

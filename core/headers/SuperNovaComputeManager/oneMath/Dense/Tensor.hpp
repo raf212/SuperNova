@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
+
 #include "../OneMathInfo.hpp"
 #include "../RNG/RandomGeneration.hpp"
 
@@ -29,6 +33,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const int64_t ColumnStride() const {return ColumnStride_;}
         const size_t ExtentOfTensor() const {return ExtentOfTensor_;}
         const bool Device() const noexcept {return Device_;};
+        const float* Data() const noexcept {return Data_;}
 
         bool operator==(const DenseTensor& other) const noexcept
         {

@@ -1,4 +1,4 @@
-// Copyright (c) 2025-2026 Rifatul Majumder
+// Copyright (c) 2025 Rifatul Majumder
 // SPDX-License-Identifier: Apache-2.0
 
 #include <SuperNova>
@@ -94,9 +94,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
     #endif
     }
-    
-#if defined (SN_ONEMATH_ENABLED)
 
+#if defined (SN_ONEMATH_ENABLED)
+    DenseTensor SyncDenseTensor::Empty(int64_t rows, int64_t columns, bool zero)
+    {
+        const size_t count = Elements(rows, columns);
+    }
 
 #endif
 }
