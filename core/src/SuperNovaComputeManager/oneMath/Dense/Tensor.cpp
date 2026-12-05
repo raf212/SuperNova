@@ -1,4 +1,4 @@
-// Copyright (c) 2025 Rifatul Majumder
+// Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
 #include <SuperNova>
@@ -132,6 +132,58 @@ namespace BidirectionalInMemGraph::ComputerDetail
         view.Lease_ = std::move(allocation);
         if (zero) Fill(view, 0);
         return view;
+    }
+
+    DenseTensor SyncDenseTensor::Upload(std::span<const float> values, int64_t rows, int64_t columns)
+    {
+        const DenseTensor host_view = Borrow(values.data(), rows, columns, 
+            columns, values.size(), State_->Backend_);
+        if (State_->Gpu()) 
+        {
+            DenseTensor result_view = Empty(rows, columns);
+            State_->ComputeQueue().memcpy(result_view.WriteData(), host_view.Data(), 
+                (result_view.ExtentOfTensor() * sizeof(float)));
+            return result_view;
+        }
+        return host_view;
+    }
+
+    void SyncDenseTensor::Download(const DenseTensor &input, std::span<float> output)
+    {
+        State_->View(input);
+        if (output.size() != Elements(input.Rows(), input.Columns())) 
+        {
+            throw std::invalid_argument("Dense download destination size differs");
+        }
+        DenseTensor out = BorrowWritable(output.data(), input.Rows(), input.Columns(), 
+            input.Columns(), output.size(), input.Device());
+        if (OneMathInfo::IsGPU(input.Device())) 
+        {
+            const DenseTensor contigious = Contiguous(input);
+            State_->ComputeQueue().memcpy(out.WriteData(), contigious.Data_, (out.ExtentOfTensor() * sizeof(float)));
+            return;
+        }
+        Copy(out, input);
+    }
+
+    void SyncDenseTensor::Fill(DenseTensor out, float value)
+    {
+        const KarnelView dst = State_->WriteView(out);
+        const size_t count = Elements(out.Rows(), out.Columns());
+        if (dst.Contiguous) 
+        {
+            if (OneMathInfo::IsGPU(out.Device())) State_->ComputeQueue().fill(
+                dst.Data, value, count
+            );
+            else
+            {
+                std::fill_n(dst.Data, count, value);
+            }
+            return;
+        }
+        State_->ForEach(count, [=](size_t i){
+            dst[i] = value;
+        });
     }
 
 #endif

@@ -1,4 +1,4 @@
-// Copyright (c) 2025 Rifatul Majumder
+// Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
 #pragma once
@@ -25,14 +25,13 @@ namespace BidirectionalInMemGraph::ComputerDetail
         DenseTensor Flat() const;
         // Available only for allocations and explicitly writable borrows.
         float* WriteData() const;
-
         //constant gatter
-        const int64_t Rows() const {return Rows_;}
-        const int64_t Columns() const {return Columns_;}
-        const int64_t RowStride() const {return RowStride_;}
-        const int64_t ColumnStride() const {return ColumnStride_;}
-        const size_t ExtentOfTensor() const {return ExtentOfTensor_;}
-        const DenseMathBackend Device() const noexcept {return Device_;};
+        int64_t Rows() const {return Rows_;}
+        int64_t Columns() const {return Columns_;}
+        int64_t RowStride() const {return RowStride_;}
+        int64_t ColumnStride() const {return ColumnStride_;}
+        size_t ExtentOfTensor() const {return ExtentOfTensor_;}
+        DenseMathBackend Device() const noexcept {return Device_;};
         const float* Data() const noexcept {return Data_;}
 
         bool operator==(const DenseTensor& other) const noexcept

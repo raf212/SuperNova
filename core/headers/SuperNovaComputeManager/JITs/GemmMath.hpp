@@ -1,6 +1,4 @@
-// Copyright (c) 2025 Rifatul Majumder
-// SPDX-License-Identifier: Apache-2.0
-
+// Copyright (c) 2025 Rifatul Majumder and contributors
 #pragma once
 
 #include "../oneMath/oneMath.hpp"
