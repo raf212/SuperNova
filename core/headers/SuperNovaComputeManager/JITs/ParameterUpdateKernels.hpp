@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
 
 #include "ArithmetiOfDT.hpp"
@@ -17,7 +20,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         explicit ParameterUpdateKernels(SyncDenseTensor& memory) noexcept: 
             Memory_(memory)
         {}
-        ~ParameterUpdateKernels();
+        ~ParameterUpdateKernels() = default;
     #if defined (SN_ONEMATH_ENABLED)
         static AdamCoefficients AdapStep(
             double lr, double beta1, double beta2, 

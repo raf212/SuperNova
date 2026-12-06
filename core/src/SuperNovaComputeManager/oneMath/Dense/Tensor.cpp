@@ -78,6 +78,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         ) 
         {
             State_ = std::make_unique<StateOfADT>(backend);
+            return;
         }
     #else
         (void)backend;
@@ -137,7 +138,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     DenseTensor SyncDenseTensor::Upload(std::span<const float> values, int64_t rows, int64_t columns)
     {
         const DenseTensor host_view = Borrow(values.data(), rows, columns, 
-            columns, values.size(), State_->Backend_);
+            columns, values.size(), DenseMathBackend::OneMathCPU);
         if (State_->Gpu()) 
         {
             DenseTensor result_view = Empty(rows, columns);
@@ -156,7 +157,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             throw std::invalid_argument("Dense download destination size differs");
         }
         DenseTensor out = BorrowWritable(output.data(), input.Rows(), input.Columns(), 
-            input.Columns(), output.size(), input.Device());
+            input.Columns(), output.size(), DenseMathBackend::OneMathCPU);
         if (OneMathInfo::IsGPU(input.Device())) 
         {
             const DenseTensor contigious = Contiguous(input);
@@ -164,6 +165,31 @@ namespace BidirectionalInMemGraph::ComputerDetail
             return;
         }
         Copy(out, input);
+    }
+
+    void SyncDenseTensor::Copy(DenseTensor out, const DenseTensor& input)
+    {
+        RequireSameShape(out, input);
+        const KarnelView src = State_->View(input);
+        const KarnelView dst = State_->WriteView(out);
+        const size_t count = Elements(out.Rows(), out.Columns());
+        if (!State_->Gpu() && src.Contiguous && dst.Contiguous)
+        {
+            std::memmove(dst.Data, src.Data, count * sizeof(float));
+            return;
+        }
+        if (dst.Data == src.Data && dst.RowStride == src.RowStride &&
+            dst.ColumnStride == src.ColumnStride) return;
+        if (OverLap(out, input))
+        {
+            throw std::invalid_argument("Overlapping Dense copy operands are unsupported.");
+        }
+        if (State_->Gpu() && src.Contiguous && dst.Contiguous)
+        {
+            State_->ComputeQueue().memcpy(dst.Data, src.Data, count * sizeof(float));
+            return;
+        }
+        State_->ForEach(count, [=](size_t i){ dst[i] = src[i]; });
     }
 
     void SyncDenseTensor::Fill(DenseTensor out, float value)
@@ -198,7 +224,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     void SyncDenseTensor::BindQueue(sycl::queue &queue)
     {
         if (!State_->Gpu() || !queue.is_in_order() || 
-            OneMathInfo::SupportsOneMathGPU(queue.get_device()))
+            !OneMathInfo::SupportsOneMathGPU(queue.get_device()))
         {
             throw std::logic_error("Dense execution requires its in-order USM queue");
         }
@@ -206,6 +232,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             throw std::logic_error("Dense arena queue changed.");
         }
+        if (!State_->Queue_) State_->Queue_ = queue;
     }
 
     sycl::event SyncDenseTensor::Tail()

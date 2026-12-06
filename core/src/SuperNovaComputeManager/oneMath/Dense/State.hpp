@@ -1,6 +1,8 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
+#pragma once
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph::ComputerDetail 
@@ -66,13 +68,13 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     inline bool OverLap(const DenseTensor& a, const DenseTensor& b)
     {
-        if (a.Device() != b.Device()) return false;
+        if (OneMathInfo::IsGPU(a.Device()) != OneMathInfo::IsGPU(b.Device())) return false;
         const uintptr_t start_a = reinterpret_cast<uintptr_t>(a.Data());
         const uintptr_t start_b = reinterpret_cast<uintptr_t>(b.Data());
         const auto bytes = [](const DenseTensor& t) -> size_t
         {
-            return ((static_cast<size_t>(t.Rows() - 1) * t.RowStride()) +
-                (static_cast<size_t>(t.Columns() - 1) * (t.ColumnStride() + 1)));
+            return (static_cast<size_t>(t.Rows() - 1) * t.RowStride() +
+                static_cast<size_t>(t.Columns() - 1) * t.ColumnStride() + 1) * sizeof(float);
         };
         return  start_a <= start_b ? (start_b - start_a) < bytes(a) : 
             (start_a - start_b) < bytes(b);
@@ -112,19 +114,20 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         sycl::queue& ComputeQueue()
         {
-            if (Queue_) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
+            if (!Queue_) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
+            return *Queue_;
         }
 
         KarnelView<const float> View(const DenseTensor& tensor) const
         {
-            if (OneMathInfo::IsGPU(tensor.Device()) && !Gpu()) 
+            if (OneMathInfo::IsGPU(tensor.Device()) != Gpu()) 
             {
                 throw std::invalid_argument("Dense tensor residensy differs from selected baclend");
             }
             ValidateStorage(tensor);
-            if (tensor.Device() == DenseMathBackend::OneMathGPU) 
+            if (OneMathInfo::IsGPU(tensor.Device())) 
             {
-                if (Queue_) throw std::logic_error("Dense device tensor requires an admited compute queue");
+                if (!Queue_) throw std::logic_error("Dense device tensor requires an admitted compute queue");
                 const auto kind = sycl::get_pointer_type(tensor.Data(), Queue_->get_context());
                 if (kind != sycl::usm::alloc::device && kind != sycl::usm::alloc::shared) 
                 {
@@ -160,6 +163,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             if (Gpu()) 
             {
                 Executor::Submit(ComputeQueue(), 0, count, operation);
+                return;
             }
             if (!Executor::CPU(0, count, operation)) 
             {
@@ -215,6 +219,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     };
 #else
-    struct SySyncDenseTensor::StateOfADT {};
+    struct SyncDenseTensor::StateOfADT {};
 #endif
 }
