@@ -27,7 +27,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void TanhBackward(DenseTensor gradient, const DenseTensor& activation);
         void AddBias(DenseTensor out, const DenseTensor& bias);
         DenseTensor Relu(const DenseTensor input);
-        DenseTensor ReluBakward(const DenseTensor& grediant, const DenseTensor& output);
+        DenseTensor ReluBakward(const DenseTensor& gradient, const DenseTensor& activation);
         DenseTensor SumRows(const DenseTensor& input);
         DenseTensor MSE(const DenseTensor& input, const DenseTensor& terget);
         DenseTensor MSEBackward(
@@ -35,7 +35,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             const DenseTensor& input,
             const DenseTensor& target
         );
-        DenseTensor SGD(DenseTensor weigt, const DenseTensor& grediant, double lr);
+        DenseTensor SGD(DenseTensor weigt, const DenseTensor& gradient, double lr);
     #endif
     };
 }

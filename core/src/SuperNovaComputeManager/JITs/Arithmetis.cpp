@@ -98,5 +98,77 @@ namespace BidirectionalInMemGraph::ComputerDetail
             Memory_.Copy(out, c);
         }
     }
+
+    void ArithmetiOfDT::Add(DenseTensor out, const DenseTensor &input)
+    {
+        RequireSameShape(out, input);
+        const KarnelView dst = Memory_.State_->WriteView(out);
+        const KarnelView src = Memory_.State_->View(input);
+        RequireDisJoint(out, input);
+        Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), 
+            [=](size_t i){
+                dst[i] += src[i];
+        });
+    }
+
+    void ArithmetiOfDT::Tanh(DenseTensor out)
+    {
+        const KarnelView dst = Memory_.State_->WriteView(out);
+        Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t i){
+            dst[i] = sycl::tanh(dst[i]);
+        });
+    }
+
+    void ArithmetiOfDT::TanhBackward(DenseTensor gradient, const DenseTensor &activation)
+    {
+        RequireSameShape(gradient, activation);
+        const KarnelView grad = Memory_.State_->WriteView(gradient);
+        const KarnelView value = Memory_.State_->View(activation);
+        RequireDisJoint(gradient, activation);
+        Memory_.State_->ForEach(Elements(gradient.Rows(), gradient.Columns()), [=](size_t i){
+            grad[i] *= 1.0f - value[i] * value[i];
+        });
+    }
+
+    void ArithmetiOfDT::AddBias(DenseTensor out, const DenseTensor &bias)
+    {
+        if (bias.Rows() != 1 || bias.Columns() != out.Columns()) 
+        {
+            throw std::invalid_argument("Dense bias must have one row matching the output width");
+        }
+
+        const KarnelView dst = Memory_.State_->WriteView(out);
+        const KarnelView src = Memory_.State_->View(bias);
+        const size_t columns = static_cast<size_t>(out.Columns());
+        RequireDisJoint(out, bias);
+        Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t i){
+            dst[i] += src[i % columns];
+        });
+    }
+
+    DenseTensor ArithmetiOfDT::Relu(const DenseTensor input)
+    {
+        const KarnelView src = Memory_.State_->View(input);
+        DenseTensor out = Memory_.Empty(input.Rows(), input.Columns());
+        const KarnelView dst = Memory_.State_->WriteView(out);
+        Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t i){
+            const float x = src[i];
+            dst[i] = (x <= 0.0f) ? 0.0f : x;
+        });
+        return out;
+    }
+
+    DenseTensor ArithmetiOfDT::ReluBakward(const DenseTensor &gradient, const DenseTensor &activation)
+    {
+        RequireSameShape(gradient, activation);
+        const KarnelView grad = Memory_.State_->View(gradient);
+        const KarnelView activation_view = Memory_.State_->View(activation);
+        const DenseTensor out_view = Memory_.Empty(gradient.Rows(), gradient.Columns());
+        const KarnelView dst = Memory_.State_->WriteView(out_view);
+        Memory_.State_->ForEach(Elements(out_view.Rows(), out_view.Columns()), [=](size_t i){
+            dst[i] = (activation_view[i] <= 0.0f) ? 0.0f : grad[i];
+        });
+        return out_view;
+    }
 }
 #endif
