@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
 
 // ============================================================
@@ -44,6 +47,7 @@
 #include <tuple>
 #include <unordered_set>
 #include <unordered_map>
+#include <numeric>
 
 // ============================================================
 // WINDOWS (only when compiling for Windows)

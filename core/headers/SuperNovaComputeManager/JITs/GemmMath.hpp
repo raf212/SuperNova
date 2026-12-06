@@ -1,3 +1,4 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
 #pragma once
 
 #include "../oneMath/oneMath.hpp"
@@ -6,8 +7,6 @@
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    bool SupportsOnemathGPU(const sycl::device& device);
-
     struct RowMajorGemm final
     {
         int64_t M{}, N{}, K{}, LDA{}, LDB{}, LDC{};

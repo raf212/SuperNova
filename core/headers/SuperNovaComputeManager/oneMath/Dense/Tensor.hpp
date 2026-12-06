@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
+
 #include "../OneMathInfo.hpp"
 #include "../RNG/RandomGeneration.hpp"
 
@@ -14,21 +18,21 @@ namespace BidirectionalInMemGraph::ComputerDetail
         int64_t Rows_{}, Columns_{}, RowStride_{}, ColumnStride_{};
         size_t ExtentOfTensor_{};
         std::shared_ptr<void> Lease_{};
-        bool Device_{};
+        DenseMathBackend Device_{};
     public:
         DenseTensor Transpose() const;
         DenseTensor Slice(bool rows, int64_t start, int64_t count) const;
         DenseTensor Flat() const;
         // Available only for allocations and explicitly writable borrows.
         float* WriteData() const;
-
         //constant gatter
-        const int64_t Rows() const {return Rows_;}
-        const int64_t Columns() const {return Columns_;}
-        const int64_t RowStride() const {return RowStride_;}
-        const int64_t ColumnStride() const {return ColumnStride_;}
-        const size_t ExtentOfTensor() const {return ExtentOfTensor_;}
-        const bool Device() const noexcept {return Device_;};
+        int64_t Rows() const {return Rows_;}
+        int64_t Columns() const {return Columns_;}
+        int64_t RowStride() const {return RowStride_;}
+        int64_t ColumnStride() const {return ColumnStride_;}
+        size_t ExtentOfTensor() const {return ExtentOfTensor_;}
+        DenseMathBackend Device() const noexcept {return Device_;};
+        const float* Data() const noexcept {return Data_;}
 
         bool operator==(const DenseTensor& other) const noexcept
         {
@@ -52,9 +56,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
         SyncDenseTensor& operator=(const SyncDenseTensor&) = delete;
 
         static DenseTensor Borrow(const float* data, int64_t rows, int64_t columns, 
-            int64_t stride, size_t extent, bool device = false);
+            int64_t stride, size_t extent, DenseMathBackend device);
         static DenseTensor BorrowWritable(float* data, int64_t rows, int64_t columns,
-            int64_t stride, size_t extent, bool device = false);
+            int64_t stride, size_t extent, DenseMathBackend device);
     #if defined (SN_ONEMATH_ENABLED)
         DenseTensor Empty(int64_t rows, int64_t columns, bool zero = false);
         // Device transfers are enqueued. Keep host storage alive until Wait().
@@ -63,10 +67,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void Copy(DenseTensor out, const DenseTensor& input);
         void Fill(DenseTensor out, float value);
         DenseTensor Contiguous(const DenseTensor& input);
-        void Wait();
         void BindQueue(sycl::queue& queue);
         sycl::queue& ComputeQueue();
         sycl::event Tail();
+        void Wait();
         void Wait(const sycl::event& tail);
     #endif
     };

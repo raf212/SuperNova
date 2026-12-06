@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
 
 #if defined (SN_ACPP_ENABLED)
@@ -68,6 +71,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     template<class OP>
     constexpr bool Executor::CPU(uint64_t begin, uint64_t end, OP operation) noexcept
     {
+        if (end < begin || end > std::numeric_limits<size_t>::max()) return false;
         try 
         {
             for (size_t i = begin; i < end; i++) 
@@ -106,6 +110,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             case CDV::ComputerBackend::AUTOMATIC:
                 return GPU(device, UNSIGNED_ZERO, count, operation);
         }
+        return false;
     #endif
     }
 
@@ -212,14 +217,21 @@ namespace BidirectionalInMemGraph::ComputerDetail
         DT& result
     ) noexcept
     {
-        DT sum{};
-        for (uint64_t i = 0; i < count; i++) 
+        try
         {
-            sum += transform(i);
-        }
+            DT sum{};
+            for (uint64_t i = 0; i < count; i++)
+            {
+                sum += transform(i);
+            }
 
-        result = sum;
-        return true;
+            result = sum;
+            return true;
+        }
+        catch (...)
+        {
+            return false;
+        }
     }
 
 #if defined (SN_ACPP_ENABLED)
