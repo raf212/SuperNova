@@ -31,8 +31,9 @@ namespace {
     AdamCoefficients ParameterUpdateKernels::AdamStep(double lr, double beta1, double beta2, double epsilon, uint64_t step)
     {
         if (!step) throw std::invalid_argument("Adam step must be positive");
-        const AdamCoefficients co_eff{beta1, beta2, (lr / (1 - std::pow(beta1, beta2))), 
-            std::sqrt(1 - std::pow(beta2, beta1)), epsilon};
+        const AdamCoefficients co_eff{
+            beta1, beta2, lr / (1 - std::pow(beta1, step)),
+            std::sqrt(1 - std::pow(beta2, step)), epsilon};
         ValidateCoefficients(co_eff);
         return co_eff;
     }
@@ -47,7 +48,7 @@ namespace {
         const KarnelView w = Memory_.State_->WriteView(weight);
         const KarnelView m = Memory_.State_->WriteView(first);
         const KarnelView v = Memory_.State_->WriteView(second);
-        const KarnelView g = Memory_.State_->WriteView(gradient);
+        const KarnelView<const float> g = Memory_.State_->View(gradient);
         const float first_gain = static_cast<float>(1 - coefficients.Beta1);
         const float second_decay = static_cast<float>(coefficients.Beta2);
         const float second_gain = static_cast<float>(1 - coefficients.Beta2);
@@ -63,8 +64,8 @@ namespace {
         Memory_.State_->ForEach(Elements(weight.Rows(), weight.Columns()), [=](size_t i){
             const float grad = g[i];
             m[i] += first_gain * (grad - m[i]);
-            v[i] = (second_decay * v[i]) + (second_decay * grad * grad);
-            w[i] -= rate * (m[i] / ((sycl::sqrt(v[i]) / correction) + eps));
+            v[i] = (second_decay * v[i]) + (second_gain * grad * grad);
+            if (rate != 0.0f) w[i] -= rate * (m[i] / (sycl::sqrt(v[i]) / correction + eps));
         });
     }
 
