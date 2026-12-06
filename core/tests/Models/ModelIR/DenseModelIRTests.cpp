@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 #include <boost/test/unit_test.hpp>
 

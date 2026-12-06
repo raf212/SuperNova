@@ -1,3 +1,6 @@
+# Copyright (c) 2025 Rifatul Majumder and contributors
+# SPDX-License-Identifier: Apache-2.0
+
 include(BoostTestHeaders.cmake)
 supernova_boost_test_headers(boost_headers)
 get_filename_component(boost_headers "${boost_headers}" ABSOLUTE)
@@ -14,7 +17,7 @@ set_target_properties(SuperNovaTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAK
 set(test_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelIR/DenseModelIRTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelIR/DensePassTests.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/NeuromorphicTimeSpace/FabricExecutionTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/AdaptivePackedCellContainer/FabricExecutionTests.cpp"
 )
 foreach(source IN LISTS test_sources)
     get_filename_component(filename "${source}" NAME_WE)

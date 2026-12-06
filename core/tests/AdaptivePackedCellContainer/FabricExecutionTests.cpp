@@ -1,4 +1,9 @@
-#include "StaticAsserts.hpp"
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once 
+#include <SuperNova>
+
 #include <boost/test/unit_test.hpp>
 
 using BidirectionalInMemGraph::FabricExecutionGate;

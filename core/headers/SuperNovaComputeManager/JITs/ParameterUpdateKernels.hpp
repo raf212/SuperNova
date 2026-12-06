@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "ArithmetiOfDT.hpp"
+#include "Arithmetis.hpp"
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {

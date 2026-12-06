@@ -80,6 +80,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
             (start_a - start_b) < bytes(b);
     }
 
+    inline void RequireDisJoint(const DenseTensor& out, const DenseTensor& input)
+    {
+        if (OverLap(out, input)) 
+        {
+            throw std::invalid_argument("Overlaping dense operands are unsupported for this operation");
+        }
+    }
+
     inline void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
     {
         if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
@@ -107,7 +115,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             if (backend == DenseMathBackend::OneMathCPU) 
             {
                 Queue_.emplace(sycl::cpu_selector_v, [](const sycl::exception_list& errors){
-                    if (!errors.empty()) std::rethrow_exception(errors.front());
+                    if (errors.size()) std::rethrow_exception(*errors.begin());
                 });
             }
         }
@@ -193,7 +201,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
                         best == Arena_.end() || it->Size < best->Size
                 )) 
                 {
-                    return best->Owner;
+                    best = it;
                 }
             }
             if (best != Arena_.end()) return best->Owner;
