@@ -7,6 +7,14 @@
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
+    using GSCF = GemmStorage<const float>;
+
+    enum class AccumState : uint8_t
+    {
+        ON = 1,
+        OFF = 0
+    };
+
     void ArithmetiOfDT::Uniform(DenseTensor out, float bound, RandomStream stream)
     {
         const KarnelView dest = Memory_.State_->WriteView(out);
@@ -21,6 +29,74 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
-    
+    void ArithmetiOfDT::Gemm(DenseTensor out, const DenseTensor &left, const DenseTensor &right, bool accumulate)
+    {
+        if (
+            OneMathInfo::IsGPU(out.Device()) != Memory_.State_->Gpu() ||
+            left.Device() != out.Device() || right.Device() != out.Device() ||
+            out.Rows() != left.Rows() || out.Columns() != right.Columns() ||
+            left.Columns() != right.Columns() || out.ColumnStride() != 1 || 
+            out.RowStride() < out.Columns()
+        ) 
+        {
+            throw std::invalid_argument("Dense GEMM geometry or residency differs");
+        }
+        Memory_.State_->WriteView(out);
+        Memory_.State_->View(left);
+        Memory_.State_->View(right);
+        RequireDisJoint(out, left);
+        RequireDisJoint(out, right);
+
+        sycl::queue& queue_c = Memory_.ComputeQueue();
+        const  auto Prepare___ = [&](const DenseTensor& input)
+        {
+            const bool trans = input.ColumnStride() != 1 || input.RowStride() < input.Columns();
+            const int64_t rows = trans ? input.Columns() : input.Rows();
+            const int64_t stride = trans ? input.ColumnStride() : input.RowStride();
+            const int64_t columns = trans ? input.Rows() : input.Columns();
+            const int64_t inner_stride = trans ? input.RowStride() : input.ColumnStride();
+            if (inner_stride == 1 && stride >= columns &&
+                static_cast<size_t>(rows) <= (input.ExtentOfTensor() / stride)) 
+            {
+                return input;
+            }
+
+            DenseTensor view = Memory_.Empty(input.Rows(), input.Columns());
+            Memory_.Copy(view, input);
+            return view;
+        };
+
+        const DenseTensor a = Prepare___(left);
+        const DenseTensor b = Prepare___(right);
+        const bool trans_a = a.ColumnStride() != 1 || (a.RowStride() < a.Columns());
+        const bool trans_b = b.ColumnStride() != 1 || (b.RowStride() < b.Columns());
+        const bool padded = static_cast<int64_t>(out.Rows()) <= (out.Rows() / out.RowStride());
+        DenseTensor c = padded ? out : Memory_.Empty(out.Rows(), out.Columns());
+
+        if (!padded && accumulate) Memory_.Copy(c, out);
+        const RowMajorGemm geometry{
+            left.Rows(), right.Columns(), left.Columns(),
+            trans_a ? a.ColumnStride() : a.RowStride(),
+            trans_b ? b.ColumnStride() : b.RowStride(), c.RowStride(),
+            trans_a, trans_b, 
+            static_cast<float>(accumulate ? AccumState::ON : AccumState::OFF) 
+        };
+
+        const GSCF a_storage{a.Data(), a.ExtentOfTensor()};
+        const GSCF b_storage{b.Data(), b.ExtentOfTensor()};
+        const GemmStorage<float> c_storage{c.WriteData(), c.ExtentOfTensor()};
+        if (Memory_.State_->Gpu())
+        {
+            SubmitOneMathGemm(queue_c, geometry, a_storage, b_storage, c_storage);
+        }
+        else 
+        {
+            HostOneMathGemm(queue_c, geometry, a_storage, b_storage, c_storage);
+        }
+        if (!padded) 
+        {
+            Memory_.Copy(out, c);
+        }
+    }
 }
 #endif

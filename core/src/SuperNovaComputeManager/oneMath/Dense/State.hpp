@@ -80,6 +80,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
             (start_a - start_b) < bytes(b);
     }
 
+    inline void RequireDisJoint(const DenseTensor& out, const DenseTensor& input)
+    {
+        if (OverLap(out, input)) 
+        {
+            throw std::invalid_argument("Overlaping dense operands are unsupported for this operation");
+        }
+    }
+
     inline void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
     {
         if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
