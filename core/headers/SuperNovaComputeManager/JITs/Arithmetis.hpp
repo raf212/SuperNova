@@ -6,7 +6,7 @@
 #include "../oneMath/oneMath.hpp"
 
 #if defined (SN_ONEMATH_ENABLED)
-    #include "GemmMath.hpp"
+    #include "Gemms.hpp"
 #endif
 
 namespace BidirectionalInMemGraph::ComputerDetail
