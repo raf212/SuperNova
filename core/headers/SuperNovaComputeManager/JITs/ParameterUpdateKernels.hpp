@@ -21,8 +21,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
             Memory_(memory)
         {}
         ~ParameterUpdateKernels() = default;
+
     #if defined (SN_ONEMATH_ENABLED)
-        static AdamCoefficients AdapStep(
+        static AdamCoefficients AdamStep(
             double lr, double beta1, double beta2, 
             double epsilon, uint64_t step
         );
