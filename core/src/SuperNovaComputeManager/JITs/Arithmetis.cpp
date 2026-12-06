@@ -33,9 +33,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
     {
         if (
             OneMathInfo::IsGPU(out.Device()) != Memory_.State_->Gpu() ||
-            left.Device() != out.Device() || right.Device() != out.Device() ||
+            OneMathInfo::IsGPU(left.Device()) != OneMathInfo::IsGPU(out.Device()) ||
+            OneMathInfo::IsGPU(right.Device()) != OneMathInfo::IsGPU(out.Device()) ||
             out.Rows() != left.Rows() || out.Columns() != right.Columns() ||
-            left.Columns() != right.Columns() || out.ColumnStride() != 1 || 
+            left.Columns() != right.Rows() || out.ColumnStride() != 1 || 
             out.RowStride() < out.Columns()
         ) 
         {
@@ -70,7 +71,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const DenseTensor b = Prepare___(right);
         const bool trans_a = a.ColumnStride() != 1 || (a.RowStride() < a.Columns());
         const bool trans_b = b.ColumnStride() != 1 || (b.RowStride() < b.Columns());
-        const bool padded = static_cast<int64_t>(out.Rows()) <= (out.Rows() / out.RowStride());
+        const bool padded = static_cast<size_t>(out.Rows()) <= (out.ExtentOfTensor() / out.RowStride());
         DenseTensor c = padded ? out : Memory_.Empty(out.Rows(), out.Columns());
 
         if (!padded && accumulate) Memory_.Copy(c, out);
@@ -212,7 +213,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         else 
         {
-            Reduction::CPU(count, SquaredError___, *dst);
+            if (!Reduction::CPU(count, SquaredError___, *dst))
+            {
+                throw std::runtime_error("Dense host reduction failed");
+            }
             *dst /= divisor;
         }
         return out;
@@ -235,6 +239,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Memory_.State_->ForEach(count, [=](size_t i){
             dst[i] = (a[i] - b[i]) * (gain[0] * scale);
         });
+        return out;
     }
 
     DenseTensor ArithmetiOfDT::SGD(DenseTensor weigt, const DenseTensor &gradient, double lr)
@@ -253,7 +258,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         RequireDisJoint(weigt, gradient);
         Memory_.State_->ForEach(Elements(weigt.Rows(), weigt.Columns()), [=](size_t i){
-            w[i] -= lr * g[i];
+            w[i] -= lr_f * g[i];
         });
         return weigt;
     }

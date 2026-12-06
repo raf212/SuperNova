@@ -115,7 +115,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             if (backend == DenseMathBackend::OneMathCPU) 
             {
                 Queue_.emplace(sycl::cpu_selector_v, [](const sycl::exception_list& errors){
-                    if (!errors.empty()) std::rethrow_exception(errors.front());
+                    if (errors.size()) std::rethrow_exception(*errors.begin());
                 });
             }
         }
@@ -201,7 +201,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
                         best == Arena_.end() || it->Size < best->Size
                 )) 
                 {
-                    return best->Owner;
+                    best = it;
                 }
             }
             if (best != Arena_.end()) return best->Owner;
