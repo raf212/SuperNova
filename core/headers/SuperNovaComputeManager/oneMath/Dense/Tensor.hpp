@@ -67,10 +67,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void Copy(DenseTensor out, const DenseTensor& input);
         void Fill(DenseTensor out, float value);
         DenseTensor Contiguous(const DenseTensor& input);
-        void Wait();
         void BindQueue(sycl::queue& queue);
         sycl::queue& ComputeQueue();
         sycl::event Tail();
+        void Wait();
         void Wait(const sycl::event& tail);
     #endif
     };

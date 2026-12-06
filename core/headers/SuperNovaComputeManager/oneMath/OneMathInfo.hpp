@@ -58,7 +58,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         
     #if defined (SN_ONEMATH_ENABLED)
-        static constexpr bool SupportsOnemathGPU(const sycl::device& device)
+        static constexpr bool SupportsOneMathGPU(const sycl::device& device)
         {
             if (!device.is_gpu() || !device.has(sycl::aspect::usm_device_allocations)) 
             {
@@ -87,7 +87,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             for (const sycl::device& device : sycl::device::get_devices(sycl::info::device_type::gpu)) 
             {
-                if (SupportsOnemathGPU(device)) return  device;
+                if (SupportsOneMathGPU(device)) return  device;
             }
             return std::nullopt;
         }

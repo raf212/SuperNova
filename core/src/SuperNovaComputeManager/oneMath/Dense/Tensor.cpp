@@ -186,5 +186,49 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
+    DenseTensor SyncDenseTensor::Contiguous(const DenseTensor &input)
+    {
+        State_->View(input);
+        if (IsContiguous(input)) return input;
+        DenseTensor out_view = Empty(input.Rows(), input.Columns());
+        Copy(out_view, input);
+        return out_view;
+    }
+
+    void SyncDenseTensor::BindQueue(sycl::queue &queue)
+    {
+        if (!State_->Gpu() || !queue.is_in_order() || 
+            OneMathInfo::SupportsOneMathGPU(queue.get_device()))
+        {
+            throw std::logic_error("Dense execution requires its in-order USM queue");
+        }
+        if (State_->Queue_ && *State_->Queue_ != queue) 
+        {
+            throw std::logic_error("Dense arena queue changed.");
+        }
+    }
+
+    sycl::event SyncDenseTensor::Tail()
+    {
+        return State_->ComputeQueue().single_task([]{});
+    }
+
+    sycl::queue& SyncDenseTensor::ComputeQueue()
+    {
+        return State_->ComputeQueue();
+    }
+
+    void SyncDenseTensor::Wait()
+    {
+        if (State_->Gpu() && State_->Queue_) State_->Queue_->wait_and_throw();
+        State_->TrimScratch();
+    }
+
+    void SyncDenseTensor::Wait(const sycl::event &tail)
+    {
+        sycl::event completion = tail;
+        completion.wait_and_throw();
+    }
+
 #endif
 }
