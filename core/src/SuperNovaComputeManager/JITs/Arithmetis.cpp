@@ -170,5 +170,92 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
         return out_view;
     }
+
+    DenseTensor ArithmetiOfDT::SumRows(const DenseTensor &input)
+    {
+        const KarnelView src = Memory_.State_->View(input);
+        DenseTensor out_view = Memory_.Empty(1, input.Columns());
+        float* dst = out_view.WriteData();
+        const size_t rows = static_cast<size_t>(input.Rows());
+        const size_t columns = static_cast<size_t>(input.Columns());
+        Memory_.State_->ForEach(columns, [=](size_t column){
+            float sum{};
+            for (size_t row = 0; row < rows; row++)
+            {
+                sum += src[(row * columns) + column];
+                dst[column] = sum;
+            }
+        });
+        return out_view;
+    }
+
+    DenseTensor ArithmetiOfDT::MSE(const DenseTensor &input, const DenseTensor &target)
+    {
+        RequireSameShape(input, target);
+        const KarnelView a = Memory_.State_->View(input);
+        const KarnelView b = Memory_.State_->View(target);
+        DenseTensor out = Memory_.Empty(1, 1);
+        const size_t count = Elements(input.Rows(), input.Columns());
+        const auto SquaredError___ = [=](size_t i){
+            const float delta = a[i] - b[i];
+            return delta * delta;
+        };
+        float* dst = out.WriteData();
+        const float divisor = static_cast<float>(count);
+        if (OneMathInfo::IsGPU(out.Device())) 
+        {
+            sycl::queue& queue = Memory_.ComputeQueue();
+            Reduction::Submit(queue, count, SquaredError___, dst);
+            queue.single_task([=]{
+                *dst /= divisor;
+            });
+        }
+        else 
+        {
+            Reduction::CPU(count, SquaredError___, *dst);
+            *dst /= divisor;
+        }
+        return out;
+    }
+
+    DenseTensor ArithmetiOfDT::MSEBackward(const DenseTensor &seed, const DenseTensor &input, const DenseTensor &target)
+    {
+        RequireSameShape(input, target);
+        if (seed.Rows() != 1 || seed.Columns() != 1) 
+        {
+            throw std::invalid_argument("Dense MSE requires a scalar gradiant seed.");
+        }
+        const KarnelView a = Memory_.State_->View(input);
+        const KarnelView b = Memory_.State_->View(target);
+        const KarnelView gain = Memory_.State_->View(seed);
+        DenseTensor out = Memory_.Empty(input.Rows(), input.Columns());
+        const KarnelView dst = Memory_.State_->WriteView(out);
+        const size_t count = Elements(input.Rows(), input.Columns());
+        const float scale = (2.0f / static_cast<float>(count));
+        Memory_.State_->ForEach(count, [=](size_t i){
+            dst[i] = (a[i] - b[i]) * (gain[0] * scale);
+        });
+    }
+
+    DenseTensor ArithmetiOfDT::SGD(DenseTensor weigt, const DenseTensor &gradient, double lr)
+    {
+        RequireSameShape(weigt, gradient);
+        const KarnelView w = Memory_.State_->WriteView(weigt);
+        const KarnelView g = Memory_.State_->View(gradient);
+        if (!(lr >= 0 && lr <= std::numeric_limits<float>::max())) 
+        {
+            throw std::invalid_argument("Invalid learning rate");
+        }
+        const float lr_f = static_cast<float>(lr);
+        if (lr != 0 && lr_f == 0) 
+        {
+            throw std::invalid_argument("Learning rate underflows fp32");   
+        }
+        RequireDisJoint(weigt, gradient);
+        Memory_.State_->ForEach(Elements(weigt.Rows(), weigt.Columns()), [=](size_t i){
+            w[i] -= lr * g[i];
+        });
+        return weigt;
+    }
 }
 #endif

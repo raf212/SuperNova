@@ -29,7 +29,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         DenseTensor Relu(const DenseTensor input);
         DenseTensor ReluBakward(const DenseTensor& gradient, const DenseTensor& activation);
         DenseTensor SumRows(const DenseTensor& input);
-        DenseTensor MSE(const DenseTensor& input, const DenseTensor& terget);
+        DenseTensor MSE(const DenseTensor& input, const DenseTensor& target);
         DenseTensor MSEBackward(
             const DenseTensor& seed, 
             const DenseTensor& input,
