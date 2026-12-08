@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include <SuperNova>
+#include "Policy.hpp"
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
