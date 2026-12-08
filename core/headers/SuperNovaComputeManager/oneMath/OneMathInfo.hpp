@@ -22,7 +22,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
         INTEL  = 0x8086
     };
 
-
     struct OneMathInfo
     {
         static constexpr bool HasOneMath() noexcept
@@ -92,6 +91,29 @@ namespace BidirectionalInMemGraph::ComputerDetail
             return std::nullopt;
         }
     #endif
+    };
+
+    struct InstantProfiller final
+    {
+        bool Cpu = true;
+        std::optional<PCIVendorID> Gpu = std::nullopt;
+        bool ForceCudaProfile = false;
+
+        static constexpr InstantProfiller ActiveGpu(PCIVendorID gpu) noexcept
+        {
+            return {false, gpu, false};
+        }
+        
+        static constexpr InstantProfiller Set(bool cpu = true, std::optional<PCIVendorID> gpu = std::nullopt, 
+            bool force_cuda = false) noexcept
+        {
+            return {cpu, gpu, force_cuda};
+        }
+
+        constexpr bool CudaProfile() noexcept
+        {
+            return (Gpu.has_value() && Gpu == PCIVendorID::NVIDIA) || ForceCudaProfile;
+        }
     };
 
 }

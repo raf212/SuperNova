@@ -79,9 +79,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
             return std::nullopt;
         }
 
-        static constexpr std::optional<bool> Switch(const char* key);
+        static constexpr std::optional<bool> Switch_(const char* key)
+        {
+            const std::optional<std::string_view> value = Environment_(key);
+            if (!value) return std::nullopt;
+            if (*value == PolicyValuesD::Disabled) return false;
+            if (*value == PolicyValuesD::Enabled) return true;
+
+            throw std::invalid_argument(std::string(key) + " must be 0 or 1");
+        }
+
     public:
-        static constexpr size_t PACKED_BYTES_LIMITS = 64 * 1024 * 1024;
 
         static constexpr DenseExecutionPolicy FromEnvironment()
         {
@@ -116,11 +124,30 @@ namespace BidirectionalInMemGraph::ComputerDetail
             DenseExecutionPolicy policy{};
             policy.Gemm_ = gemm_stratgy;
             policy.Recurrent_ = recurrent;
-            policy.GroupUpdates_ = Switch(KeysOfDensePolicy::GroupUpdates);
-            policy.GroupPacks_ = Switch(KeysOfDensePolicy::GroupPacks);
-            policy.EventTail_ = Switch(KeysOfDensePolicy::EventTail);
-            policy.PrefixHistory_ = Switch(KeysOfDensePolicy::EventTail);
+            policy.GroupUpdates_ = Switch_(KeysOfDensePolicy::GroupUpdates);
+            policy.GroupPacks_ = Switch_(KeysOfDensePolicy::GroupPacks);
+            policy.EventTail_ = Switch_(KeysOfDensePolicy::EventTail);
+            policy.PrefixHistory_ = Switch_(KeysOfDensePolicy::EventTail);
             return policy;
+        }
+
+        constexpr bool Pack(size_t rows, size_t columns, size_t batch, InstantProfiller ip)
+        {
+            if (Gemm_ == GemmStrategyD::Packed) return true;
+            return Gemm_ == GemmStrategyD::Auto &&
+                (ip.Cpu || ip.CudaProfile()) &&
+                batch >= PolicyThresholdsD::PackMinBatch &&
+                batch <= PolicyThresholdsD::PackMaxBatch &&
+                rows <= PolicyThresholdsD::PackMaxRows &&
+                columns <= PolicyThresholdsD::PackMaxColumns;
+        }
+
+        constexpr bool UsePrefix(size_t steps, size_t batch, size_t width, InstantProfiller ip)
+        {
+            return steps >= PolicyThresholdsD::PrefixMinSteps &&
+                PrefixHistory_.value_or((ip.Cpu || ip.CudaProfile())) &&
+                steps <= PolicyThresholdsD::PrefixMaxSteps &&
+                width <= PolicyThresholdsD::PrefixMaxWidth;
         }
 
     };
