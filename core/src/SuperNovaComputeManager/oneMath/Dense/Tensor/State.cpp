@@ -183,3 +183,21 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
 }
 #endif
+
+#if defined (SN_ONEMATH_ENABLED)
+namespace BidirectionalInMemGraph::ComputerDetail 
+{
+    using DeviceStates = KarnelInfoOfDT::DeviceStates;
+
+    DeviceStates::DeviceStates(DenseMathBackend backend):
+        Backend(backend), Profile(InstantProfiller::Set(backend == DenseMathBackend::OneMathCPU))
+    {
+        if (backend == DenseMathBackend::OneMathCPU) 
+        {
+            Queue.emplace(sycl::cpu_selector_v, [](const sycl::exception_list& error){
+                if (!error.empty()) std::rethrow_exception(*error.begin());
+            });
+        }
+    }
+}
+#endif

@@ -21,7 +21,49 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
     };
 
-    struct SyncDenseTensor::StateOfADT 
+    struct KarnelInfoOfDT
+    {
+    protected:
+
+        struct TemporalLimits final
+        {
+            size_t Lanes{};
+            size_t LocalBytes{};
+        };
+
+    public:
+
+        struct DeviceStates final
+        {
+            const DenseMathBackend Backend;
+            InstantProfiller Profile;
+
+            // Active execution queue.
+            std::optional<sycl::queue> Queue{};
+            // Original admitted GPU queue.
+            std::optional<sycl::queue> BoundGPUQueue{};
+            //Asynchronous completion trackinng
+            std::optional<sycl::event> LastSubmission{};
+            bool TrackCompletion{};
+            //Cached hardware capabilities
+            std::optional<TemporalLimits> Limits{};
+            
+            DeviceStates(DenseMathBackend backend);
+            constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend);}
+        };
+
+        struct ArenaStates final
+        {
+            using AllocationOwner = std::shared_ptr<void>;
+            using AllocationMap = std::multimap<size_t, AllocationOwner>;
+            static constexpr size_t IdleByteBudget = 256ull * 1024 * 1024;
+            AllocationMap Allocation{};
+            size_t Bytes{};
+            const std::shared_ptr<const void> Identity = std::make_shared<char>();
+        };
+    };
+
+    struct SyncDenseTensor::StateOfADT : private KarnelInfoOfDT
     {
     private:
         friend class SyncDenseTensor;
