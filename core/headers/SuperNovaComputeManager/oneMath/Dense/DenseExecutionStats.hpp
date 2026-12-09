@@ -88,7 +88,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     {
         DenseArithmeticStats Arithmetic{};
         DenseTransferStats Transfer{};
-        DenseTransferStats Storage{};
+        DenseStorageStats Storage{};
         DenseDispatchStats Dispatch{};
         DenseCompletionStats Completion{};
     };

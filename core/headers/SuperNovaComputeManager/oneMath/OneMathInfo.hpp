@@ -110,7 +110,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             return {cpu, gpu, force_cuda};
         }
 
-        constexpr bool CudaProfile() noexcept
+        constexpr bool CudaProfile() const noexcept
         {
             return (Gpu.has_value() && Gpu == PCIVendorID::NVIDIA) || ForceCudaProfile;
         }

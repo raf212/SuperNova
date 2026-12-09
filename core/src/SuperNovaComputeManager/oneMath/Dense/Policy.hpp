@@ -127,7 +127,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             policy.GroupUpdates_ = Switch_(KeysOfDensePolicy::GroupUpdates);
             policy.GroupPacks_ = Switch_(KeysOfDensePolicy::GroupPacks);
             policy.EventTail_ = Switch_(KeysOfDensePolicy::EventTail);
-            policy.PrefixHistory_ = Switch_(KeysOfDensePolicy::EventTail);
+            policy.PrefixHistory_ = Switch_(KeysOfDensePolicy::PrefixHistory);
             return policy;
         }
 
@@ -142,12 +142,19 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 columns <= PolicyThresholdsD::PackMaxColumns;
         }
 
-        constexpr bool UsePrefix(size_t steps, size_t batch, size_t width, InstantProfiller ip)
+        constexpr bool UsePrefix(
+            size_t steps,
+            size_t batch,
+            size_t width,
+            const InstantProfiller& ip) const noexcept
         {
-            return steps >= PolicyThresholdsD::PrefixMinSteps &&
-                PrefixHistory_.value_or((ip.Cpu || ip.CudaProfile())) &&
-                steps <= PolicyThresholdsD::PrefixMaxSteps &&
-                width <= PolicyThresholdsD::PrefixMaxWidth;
+            return
+                steps >= PolicyThresholdsD::PrefixMinSteps &&
+                PrefixHistory_.value_or((ip.Cpu || ip.CudaProfile()) &&
+                    steps <= PolicyThresholdsD::PrefixMaxSteps &&
+                    batch <= PolicyThresholdsD::PrefixMaxBatch &&
+                    width <= PolicyThresholdsD::PrefixMaxWidth
+                );
         }
 
     };
