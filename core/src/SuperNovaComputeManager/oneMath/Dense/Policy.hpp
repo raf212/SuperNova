@@ -68,6 +68,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     struct DenseExecutionPolicy
     {
+        friend class SyncDenseTensor;
     private:
         GemmStrategyD Gemm_;
         RecurrentStratagyD Recurrent_;

@@ -66,14 +66,29 @@ namespace BidirectionalInMemGraph::ComputerDetail
             bool Enabled{};
             mutable DenseExecutionStates Counters{};
 
-            void Record(uint64_t DenseExecutionStates::*counter, uint64_t amount = 1) const noexcept
+            constexpr void Record(uint64_t &counter, uint64_t amount = 1) const noexcept
             {
-                if (Enabled) Counters.*counter += amount;
+                if (Enabled) counter += amount;
             }
 
             void Reset(bool enabled, size_t bytes) noexcept;
 
             DenseExecutionStates Snapshot() const noexcept {return Counters;}
+        };
+
+        struct UpdateInstrumentCounters final
+        {
+        private:
+            const InstrumentationStates& Instrumentation_;
+        public:
+            explicit UpdateInstrumentCounters(InstrumentationStates& is) noexcept: Instrumentation_(is) {}
+
+            constexpr void CountOptimizer() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.OptimizerGroups);}
+            constexpr void CountPackedGemm(size_t bytes) noexcept {Instrumentation_.Record(
+                Instrumentation_.Counters.Transfer.GemmPackBytes, bytes);}
+            constexpr void CountTemporal() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Dispatch.TemporalKernels);}
+            constexpr void CountGemm() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.GemmCalls);}
+            constexpr void CountReduction() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ReductionCalls);}
         };
     };
 
@@ -87,10 +102,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
         InstrumentationStates Instrumentation_;
         const DenseExecutionPolicy Policy_ = DenseExecutionPolicy::FromEnvironment();
     public:
+        UpdateInstrumentCounters CountUp;
 
         constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Device_.Backend);}
+        constexpr bool GroupUpdates() const noexcept {return Policy_.GroupUpdates_.value_or(Device_.Profile.CudaProfile());}
 
-        StateOfADT(DenseMathBackend backend) : Device_(backend) {};
+        StateOfADT(DenseMathBackend backend) : Device_(backend), CountUp(Instrumentation_) {};
 
         sycl::queue& ComputeQueue();
 
@@ -101,6 +118,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void TrimScratch();
         
         std::shared_ptr<void> Allocate(size_t count);
+
+        void Submitted(sycl::event event)
+        {
+            if (Device_.TrackCompletion) Device_.LastSubmission = std::move(event);
+        }
 
         template<class OP>
         void ForEach(size_t count, OP operation)
