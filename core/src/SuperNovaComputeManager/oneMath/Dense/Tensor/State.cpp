@@ -79,11 +79,25 @@ namespace BidirectionalInMemGraph::ComputerDetail
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
+    const KarnelInfoOfDT::TemporalLimits& SyncDenseTensor::StateOfADT::RecurrentLimits() noexcept
+    {
+        if (!Device_.Limits)
+        {
+            const sycl::device device = ComputeQueue().get_device();
+            Device_.Limits.emplace(std::min(
+                    device.get_info<sycl::info::device::max_work_group_size>(),
+                    device.get_info<sycl::info::device::max_work_item_sizes<1>>()[0]
+                ),
+                device.get_info<sycl::info::device::local_mem_size>()
+            );
+        }
+        return *Device_.Limits;
+    }
 
     sycl::queue& SyncDenseTensor::StateOfADT::ComputeQueue()
     {
         if (!Device_.Queue || (Gpu() && (
-            !Device_.BoundGPUQueue || *Device_.Queue != *Device_.BoundGPUQueue
+            !Device_.BoundGPUQueue || !Device_.SameQueue()
         ))) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
         return *Device_.Queue;
     }
@@ -95,21 +109,29 @@ namespace BidirectionalInMemGraph::ComputerDetail
             throw std::invalid_argument("Dense tensor residensy differs from selected baclend");
         }
         ValidateStorage(tensor);
-        if (OneMathInfo::IsGPU(tensor.Device())) 
+        const KarnelView<const float> view{tensor.Data(), tensor.Columns(), 
+            tensor.RowStride(), tensor.ColumnStride(), IsContiguous(tensor)};
+
+        if (Gpu()) 
         {
-            if (!Queue_) throw std::logic_error("Dense device tensor requires an admitted compute queue");
-            const auto kind = sycl::get_pointer_type(tensor.Data(), Queue_->get_context());
+            if (!Device_.Queue || !Device_.BoundGPUQueue || !Device_.SameQueue()) 
+                throw std::logic_error("Dense device tensor requires an admitted compute queue");
+            if (tensor.ArenaIdentity_ == Arena_.Identity) 
+            {
+                Instrumentation_.Record(Instrumentation_.Counters.Storage.OwnedViewHits);
+                return view;
+            }
+            const auto kind = sycl::get_pointer_type(tensor.Data(), Device_.Queue->get_context());
             if (kind != sycl::usm::alloc::device && kind != sycl::usm::alloc::shared) 
             {
                 throw std::invalid_argument("Dense tensor in the compute queue cointext");
             }
-            if (sycl::get_pointer_device(tensor.Data(), Queue_->get_context()) != Queue_->get_device())
+            if (sycl::get_pointer_device(tensor.Data(), Device_.Queue->get_context()) != Device_.Queue->get_device())
             {
                 throw std::invalid_argument("Dense tensor beloungs to a different device");
             }
         }
-        return {tensor.Data(), tensor.Columns(), 
-            tensor.RowStride(), tensor.ColumnStride(), IsContiguous(tensor)};
+        return view;
     }
 
     KarnelView<float> SyncDenseTensor::StateOfADT::WriteView(const DenseTensor& tensor) const
@@ -129,13 +151,19 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     void SyncDenseTensor::StateOfADT::TrimScratch()
     {
-        constexpr size_t IDLE_FLOAT_BUDGET = 256u * 1024u * (1024u / sizeof(float));
+        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStates::IdleByteBudget/ sizeof(float));
+        if (Arena_.Bytes <= IDLE_FLOAT_BUDGET) return;
         size_t remaining = IDLE_FLOAT_BUDGET;
-        std::erase_if(Arena_, [&](const Allocation& entry){
-            if (entry.Owner.use_count() != 1) return false;
-            if (entry.Size > remaining) return true;
-            remaining -= entry.Size;
-            return false;
+        std::erase_if(Arena_.Allocation, [&](const auto& entry){
+            if (entry.second.use_count() != 1) return false;
+            if (entry.first <= remaining)
+            {
+                remaining -= entry.Size;
+                return false;
+            }
+            Arena_.Bytes -= entry.first * sizeof(float);
+            Instrumentation_.Counters.Storage.ArenaBytes = Instrumentation_.Enabled ? Arena_.Bytes : 0;
+            return true;
         });
     }
 

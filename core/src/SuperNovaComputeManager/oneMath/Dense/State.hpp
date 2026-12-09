@@ -23,15 +23,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     struct KarnelInfoOfDT
     {
-    protected:
-
         struct TemporalLimits final
         {
             size_t Lanes{};
             size_t LocalBytes{};
         };
-
-    public:
 
         struct DeviceStates final
         {
@@ -49,6 +45,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
             std::optional<TemporalLimits> Limits{};
             
             DeviceStates(DenseMathBackend backend);
+
+            constexpr bool SameQueue() const {return *Queue == *BoundGPUQueue;}
         };
 
         struct ArenaStates final
@@ -104,10 +102,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
     public:
         UpdateInstrumentCounters CountUp;
 
+        StateOfADT(DenseMathBackend backend) : Device_(backend), CountUp(Instrumentation_) {};
+
         constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Device_.Backend);}
         constexpr bool GroupUpdates() const noexcept {return Policy_.GroupUpdates_.value_or(Device_.Profile.CudaProfile());}
-
-        StateOfADT(DenseMathBackend backend) : Device_(backend), CountUp(Instrumentation_) {};
+        const TemporalLimits& RecurrentLimits() noexcept;
 
         sycl::queue& ComputeQueue();
 
@@ -127,9 +126,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         template<class OP>
         void ForEach(size_t count, OP operation)
         {
+            Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ElementwiseCalls);
             if (Gpu()) 
             {
-                Executor::Submit(ComputeQueue(), 0, count, operation);
+                Submitted(Executor::Submit(ComputeQueue(), 0, count, operation));
                 return;
             }
             if (!Executor::CPU(0, count, operation)) 
