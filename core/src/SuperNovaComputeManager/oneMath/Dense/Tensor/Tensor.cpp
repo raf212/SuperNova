@@ -3,7 +3,7 @@
 
 #include <SuperNova>
 
-#include "State.hpp"
+#include "../State.hpp"
 
 //Implimentation of DenseTensor
 namespace BidirectionalInMemGraph::ComputerDetail

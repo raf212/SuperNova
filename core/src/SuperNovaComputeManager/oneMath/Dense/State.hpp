@@ -7,11 +7,6 @@
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-
-    size_t Elements(int64_t rows, int64_t columns);
-
-    void ValidateStorage(const DenseTensor& tensor);
-
 #if  defined (SN_ONEMATH_ENABLED)
     template<class T>
     struct KarnelView final
@@ -25,17 +20,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
             return Data[Contiguous ? i : ((i / Columns) * RowStride) + ((i % Columns) * ColumnStride)];
         }
     };
-
-    bool IsContiguous(const DenseTensor& tensor) noexcept;
-
-    bool OverLap(const DenseTensor& a, const DenseTensor& b);
-
-    void RequireDisJoint(const DenseTensor& out, const DenseTensor& input);
-
-    inline void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
-    {
-        if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
-    }
 
     struct SyncDenseTensor::StateOfADT 
     {
@@ -81,7 +65,22 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
 
     };
+
+    bool IsContiguous(const DenseTensor& tensor) noexcept;
+
+    bool OverLap(const DenseTensor& a, const DenseTensor& b);
+
+    void RequireDisJoint(const DenseTensor& out, const DenseTensor& input);
+
+    inline void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
+    {
+        if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
+    }
 #else
     struct SyncDenseTensor::StateOfADT {};
 #endif
+
+    size_t Elements(int64_t rows, int64_t columns);
+
+    void ValidateStorage(const DenseTensor& tensor);
 }
