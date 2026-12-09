@@ -49,7 +49,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
             std::optional<TemporalLimits> Limits{};
             
             DeviceStates(DenseMathBackend backend);
-            constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend);}
         };
 
         struct ArenaStates final
@@ -61,26 +60,37 @@ namespace BidirectionalInMemGraph::ComputerDetail
             size_t Bytes{};
             const std::shared_ptr<const void> Identity = std::make_shared<char>();
         };
+
+        struct InstrumentationStates final
+        {
+            bool Enabled{};
+            mutable DenseExecutionStates Counters{};
+
+            void Record(uint64_t DenseExecutionStates::*counter, uint64_t amount = 1) const noexcept
+            {
+                if (Enabled) Counters.*counter += amount;
+            }
+
+            void Reset(bool enabled, size_t bytes) noexcept;
+
+            DenseExecutionStates Snapshot() const noexcept {return Counters;}
+        };
     };
 
     struct SyncDenseTensor::StateOfADT : private KarnelInfoOfDT
     {
     private:
         friend class SyncDenseTensor;
-        struct Allocation final
-        {
-            std::shared_ptr<void> Owner;
-            size_t Size;
-        };
 
-        DenseMathBackend Backend_;
-        std::optional<sycl::queue> Queue_;
-        std::vector<Allocation> Arena_;
+        DeviceStates Device_;
+        ArenaStates Arena_;
+        InstrumentationStates Instrumentation_;
+        const DenseExecutionPolicy Policy_ = DenseExecutionPolicy::FromEnvironment();
     public:
 
-        constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend_);}
+        constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Device_.Backend);}
 
-        StateOfADT(DenseMathBackend backend);
+        StateOfADT(DenseMathBackend backend) : Device_(backend) {};
 
         sycl::queue& ComputeQueue();
 

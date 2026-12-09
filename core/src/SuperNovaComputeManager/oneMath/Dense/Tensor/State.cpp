@@ -79,21 +79,13 @@ namespace BidirectionalInMemGraph::ComputerDetail
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    
-    SyncDenseTensor::StateOfADT::StateOfADT(DenseMathBackend backend) : Backend_(backend)
-    {
-        if (backend == DenseMathBackend::OneMathCPU) 
-        {
-            Queue_.emplace(sycl::cpu_selector_v, [](const sycl::exception_list& errors){
-                if (errors.size()) std::rethrow_exception(*errors.begin());
-            });
-        }
-    }
 
     sycl::queue& SyncDenseTensor::StateOfADT::ComputeQueue()
     {
-        if (!Queue_) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
-        return *Queue_;
+        if (!Device_.Queue || (Gpu() && (
+            !Device_.BoundGPUQueue || *Device_.Queue != *Device_.BoundGPUQueue
+        ))) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
+        return *Device_.Queue;
     }
 
     KarnelView<const float> SyncDenseTensor::StateOfADT::View(const DenseTensor& tensor) const
@@ -199,5 +191,15 @@ namespace BidirectionalInMemGraph::ComputerDetail
             });
         }
     }
+
+    void KarnelInfoOfDT::InstrumentationStates::Reset(bool enabled, size_t bytes) noexcept
+    {
+        Enabled = enabled;
+        Counters = {};
+        if (!Enabled) return;
+        Counters.Storage.ArenaBytes = bytes;
+        Counters.Storage.PeakArenaBytes = bytes;
+    }
+
 }
 #endif
