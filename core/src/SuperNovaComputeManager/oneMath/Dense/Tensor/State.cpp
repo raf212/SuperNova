@@ -169,18 +169,20 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     std::shared_ptr<void> SyncDenseTensor::StateOfADT::Allocate(size_t count) 
     {
-        auto best = Arena_.end();
-        for (auto it = Arena_.begin(); it != Arena_.end(); it++)
+        for (auto fit = Arena_.Allocation.lower_bound(count); 
+            fit != Arena_.Allocation.end(); fit++) 
         {
-            if (it->Owner.use_count() == 1 && it->Size >= count &&
-                (
-                    best == Arena_.end() || it->Size < best->Size
-            )) 
+            Instrumentation_.Record(Instrumentation_.Counters.Storage.ArenaProbes);
+            if (fit->second.use_count() == 1) 
             {
-                best = it;
+                Instrumentation_.Record(Instrumentation_.Counters.Storage.ArenaReuses);
+                return fit->second;
             }
         }
-        if (best != Arena_.end()) return best->Owner;
+        if (count > ((SIZE_MAX - Arena_.Bytes) / sizeof(float))) 
+        {
+            throw std::bad_alloc{};
+        }
         std::shared_ptr<void> owner;
         if (Gpu()) 
         {
@@ -197,7 +199,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 delete []  static_cast<float*>(data);
             });
         }
-        Arena_.push_back({owner, count});
+        Arena_.Allocation.emplace(count, owner);
+        Arena_.Bytes += count * sizeof(float);
+        if (Instrumentation_.Enabled) 
+        {
+            ++Instrumentation_.Counters.Storage.ArenaAllocations;
+            Instrumentation_.Counters.Storage.ArenaBytes = Arena_.Bytes;
+            Instrumentation_.Counters.Storage.PeakArenaBytes = std::max(
+                Instrumentation_.Counters.Storage.PeakArenaBytes,
+                Instrumentation_.Counters.Storage.ArenaBytes
+            );
+        }
         return owner;
     }
 
