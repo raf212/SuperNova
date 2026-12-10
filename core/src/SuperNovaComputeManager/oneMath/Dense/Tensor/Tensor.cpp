@@ -310,5 +310,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         State_->TrimScratch();
     }
 
+    
+
 #endif
 }

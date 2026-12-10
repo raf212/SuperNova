@@ -29,7 +29,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             size_t LocalBytes{};
         };
 
-        struct DeviceStates final
+        struct DeviceStats final
         {
             const DenseMathBackend Backend;
             InstantProfiller Profile;
@@ -44,12 +44,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
             //Cached hardware capabilities
             std::optional<TemporalLimits> Limits{};
             
-            DeviceStates(DenseMathBackend backend);
+            DeviceStats(DenseMathBackend backend);
 
             bool SameQueue() const {return Queue && BoundGPUQueue && *Queue == *BoundGPUQueue;}
         };
 
-        struct ArenaStates final
+        struct ArenaStats final
         {
             using AllocationOwner = std::shared_ptr<void>;
             using AllocationMap = std::multimap<size_t, AllocationOwner>;
@@ -59,7 +59,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             const std::shared_ptr<const void> Identity = std::make_shared<char>();
         };
 
-        struct InstrumentationStates final
+        struct InstrumentationStats final
         {
             bool Enabled{};
             mutable DenseExecutionStats Counters{};
@@ -77,9 +77,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
         struct UpdateInstrumentCounters final
         {
         private:
-            const InstrumentationStates& Instrumentation_;
+            const InstrumentationStats& Instrumentation_;
         public:
-            explicit UpdateInstrumentCounters(InstrumentationStates& is) noexcept: Instrumentation_(is) {}
+            explicit UpdateInstrumentCounters(InstrumentationStats& is) noexcept: Instrumentation_(is) {}
 
             constexpr void Optimizer() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.OptimizerGroups);}
             constexpr void PackedGemm(size_t bytes) noexcept {Instrumentation_.Record(
@@ -95,9 +95,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
     private:
         friend class SyncDenseTensor;
 
-        DeviceStates Device_;
-        ArenaStates Arena_;
-        InstrumentationStates Instrumentation_;
+        DeviceStats Device_;
+        ArenaStats Arena_;
+        InstrumentationStats Instrumentation_;
         const DenseExecutionPolicy Policy_ = DenseExecutionPolicy::FromEnvironment();
     public:
         UpdateInstrumentCounters CountUp;

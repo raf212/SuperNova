@@ -150,8 +150,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     void SyncDenseTensor::StateOfADT::TrimScratch()
     {
-        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStates::IdleByteBudget/ sizeof(float));
-        if (Arena_.Bytes <= ArenaStates::IdleByteBudget) return;
+        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStats::IdleByteBudget/ sizeof(float));
+        if (Arena_.Bytes <= ArenaStats::IdleByteBudget) return;
         size_t remaining = IDLE_FLOAT_BUDGET;
         std::erase_if(Arena_.Allocation, [&](const auto& entry){
             if (entry.second.use_count() != 1) return false;
@@ -218,9 +218,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    using DeviceStates = KarnelInfoOfDT::DeviceStates;
+    using DeviceStats = KarnelInfoOfDT::DeviceStats;
 
-    DeviceStates::DeviceStates(DenseMathBackend backend):
+    DeviceStats::DeviceStats(DenseMathBackend backend):
         Backend(backend), Profile(InstantProfiller::Set(backend == DenseMathBackend::OneMathCPU))
     {
         if (backend == DenseMathBackend::OneMathCPU) 
@@ -231,7 +231,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
     }
 
-    void KarnelInfoOfDT::InstrumentationStates::Reset(bool enabled, size_t bytes) noexcept
+    void KarnelInfoOfDT::InstrumentationStats::Reset(bool enabled, size_t bytes) noexcept
     {
         Enabled = enabled;
         Counters = {};
