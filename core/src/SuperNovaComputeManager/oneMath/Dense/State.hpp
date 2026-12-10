@@ -23,15 +23,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     struct KarnelInfoOfDT
     {
-    protected:
-
         struct TemporalLimits final
         {
             size_t Lanes{};
             size_t LocalBytes{};
         };
-
-    public:
 
         struct DeviceStates final
         {
@@ -49,7 +45,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
             std::optional<TemporalLimits> Limits{};
             
             DeviceStates(DenseMathBackend backend);
-            constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend);}
+
+            bool SameQueue() const {return Queue && BoundGPUQueue && *Queue == *BoundGPUQueue;}
         };
 
         struct ArenaStates final
@@ -61,26 +58,55 @@ namespace BidirectionalInMemGraph::ComputerDetail
             size_t Bytes{};
             const std::shared_ptr<const void> Identity = std::make_shared<char>();
         };
+
+        struct InstrumentationStates final
+        {
+            bool Enabled{};
+            mutable DenseExecutionStats Counters{};
+
+            constexpr void Record(uint64_t &counter, uint64_t amount = 1) const noexcept
+            {
+                if (Enabled) counter += amount;
+            }
+
+            void Reset(bool enabled, size_t bytes) noexcept;
+
+            DenseExecutionStats Snapshot() const noexcept {return Counters;}
+        };
+
+        struct UpdateInstrumentCounters final
+        {
+        private:
+            const InstrumentationStates& Instrumentation_;
+        public:
+            explicit UpdateInstrumentCounters(InstrumentationStates& is) noexcept: Instrumentation_(is) {}
+
+            constexpr void Optimizer() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.OptimizerGroups);}
+            constexpr void PackedGemm(size_t bytes) noexcept {Instrumentation_.Record(
+                Instrumentation_.Counters.Transfer.GemmPackBytes, bytes);}
+            constexpr void Temporal() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Dispatch.TemporalKernels);}
+            constexpr void Gemm() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.GemmCalls);}
+            constexpr void Reduction() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ReductionCalls);}
+        };
     };
 
     struct SyncDenseTensor::StateOfADT : private KarnelInfoOfDT
     {
     private:
         friend class SyncDenseTensor;
-        struct Allocation final
-        {
-            std::shared_ptr<void> Owner;
-            size_t Size;
-        };
 
-        DenseMathBackend Backend_;
-        std::optional<sycl::queue> Queue_;
-        std::vector<Allocation> Arena_;
+        DeviceStates Device_;
+        ArenaStates Arena_;
+        InstrumentationStates Instrumentation_;
+        const DenseExecutionPolicy Policy_ = DenseExecutionPolicy::FromEnvironment();
     public:
+        UpdateInstrumentCounters CountUp;
 
-        constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend_);}
+        StateOfADT(DenseMathBackend backend) : Device_(backend), CountUp(Instrumentation_) {};
 
-        StateOfADT(DenseMathBackend backend);
+        constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Device_.Backend);}
+        constexpr bool GroupUpdates() const noexcept {return Policy_.GroupUpdates_.value_or(Device_.Profile.CudaProfile());}
+        const TemporalLimits& RecurrentLimits();
 
         sycl::queue& ComputeQueue();
 
@@ -92,12 +118,18 @@ namespace BidirectionalInMemGraph::ComputerDetail
         
         std::shared_ptr<void> Allocate(size_t count);
 
+        void Submitted(sycl::event event)
+        {
+            if (Device_.TrackCompletion) Device_.LastSubmission = std::move(event);
+        }
+
         template<class OP>
         void ForEach(size_t count, OP operation)
         {
+            Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ElementwiseCalls);
             if (Gpu()) 
             {
-                Executor::Submit(ComputeQueue(), 0, count, operation);
+                Submitted(Executor::Submit(ComputeQueue(), 0, count, operation));
                 return;
             }
             if (!Executor::CPU(0, count, operation)) 

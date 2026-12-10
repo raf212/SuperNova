@@ -84,7 +84,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     };
 
 
-    struct DenseExecutionStates
+    struct DenseExecutionStats
     {
         DenseArithmeticStats Arithmetic{};
         DenseTransferStats Transfer{};

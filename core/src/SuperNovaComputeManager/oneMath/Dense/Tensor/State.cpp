@@ -1,8 +1,6 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-#pragma once
-
 #include "../State.hpp"
 
 namespace BidirectionalInMemGraph::ComputerDetail 
@@ -52,7 +50,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         );
     }
 
-    inline bool OverLap(const DenseTensor& a, const DenseTensor& b)
+    bool OverLap(const DenseTensor& a, const DenseTensor& b)
     {
         if (OneMathInfo::IsGPU(a.Device()) != OneMathInfo::IsGPU(b.Device())) return false;
         const uintptr_t start_a = reinterpret_cast<uintptr_t>(a.Data());
@@ -79,21 +77,27 @@ namespace BidirectionalInMemGraph::ComputerDetail
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    
-    SyncDenseTensor::StateOfADT::StateOfADT(DenseMathBackend backend) : Backend_(backend)
+    const KarnelInfoOfDT::TemporalLimits& SyncDenseTensor::StateOfADT::RecurrentLimits()
     {
-        if (backend == DenseMathBackend::OneMathCPU) 
+        if (!Device_.Limits)
         {
-            Queue_.emplace(sycl::cpu_selector_v, [](const sycl::exception_list& errors){
-                if (errors.size()) std::rethrow_exception(*errors.begin());
-            });
+            const sycl::device device = ComputeQueue().get_device();
+            Device_.Limits.emplace(std::min(
+                    device.get_info<sycl::info::device::max_work_group_size>(),
+                    device.get_info<sycl::info::device::max_work_item_sizes<1>>()[0]
+                ),
+                device.get_info<sycl::info::device::local_mem_size>()
+            );
         }
+        return *Device_.Limits;
     }
 
     sycl::queue& SyncDenseTensor::StateOfADT::ComputeQueue()
     {
-        if (!Queue_) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
-        return *Queue_;
+        if (!Device_.Queue || (Gpu() && (
+            !Device_.BoundGPUQueue || !Device_.SameQueue()
+        ))) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
+        return *Device_.Queue;
     }
 
     KarnelView<const float> SyncDenseTensor::StateOfADT::View(const DenseTensor& tensor) const
@@ -103,21 +107,30 @@ namespace BidirectionalInMemGraph::ComputerDetail
             throw std::invalid_argument("Dense tensor residensy differs from selected baclend");
         }
         ValidateStorage(tensor);
-        if (OneMathInfo::IsGPU(tensor.Device())) 
+        const KarnelView<const float> view{tensor.Data(), tensor.Columns(), 
+            tensor.RowStride(), tensor.ColumnStride(), IsContiguous(tensor)};
+
+        if (Gpu()) 
         {
-            if (!Queue_) throw std::logic_error("Dense device tensor requires an admitted compute queue");
-            const auto kind = sycl::get_pointer_type(tensor.Data(), Queue_->get_context());
+            if (!Device_.Queue || !Device_.BoundGPUQueue || !Device_.SameQueue()) 
+                throw std::logic_error("Dense device tensor requires an admitted compute queue");
+            if (tensor.ArenaIdentity_ == Arena_.Identity) 
+            {
+                Instrumentation_.Record(Instrumentation_.Counters.Storage.OwnedViewHits);
+                return view;
+            }
+            Instrumentation_.Record(Instrumentation_.Counters.Storage.PointerChecks);
+            const auto kind = sycl::get_pointer_type(tensor.Data(), Device_.Queue->get_context());
             if (kind != sycl::usm::alloc::device && kind != sycl::usm::alloc::shared) 
             {
                 throw std::invalid_argument("Dense tensor in the compute queue cointext");
             }
-            if (sycl::get_pointer_device(tensor.Data(), Queue_->get_context()) != Queue_->get_device())
+            if (sycl::get_pointer_device(tensor.Data(), Device_.Queue->get_context()) != Device_.Queue->get_device())
             {
                 throw std::invalid_argument("Dense tensor beloungs to a different device");
             }
         }
-        return {tensor.Data(), tensor.Columns(), 
-            tensor.RowStride(), tensor.ColumnStride(), IsContiguous(tensor)};
+        return view;
     }
 
     KarnelView<float> SyncDenseTensor::StateOfADT::WriteView(const DenseTensor& tensor) const
@@ -137,30 +150,38 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     void SyncDenseTensor::StateOfADT::TrimScratch()
     {
-        constexpr size_t IDLE_FLOAT_BUDGET = 256u * 1024u * (1024u / sizeof(float));
+        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStates::IdleByteBudget/ sizeof(float));
+        if (Arena_.Bytes <= ArenaStates::IdleByteBudget) return;
         size_t remaining = IDLE_FLOAT_BUDGET;
-        std::erase_if(Arena_, [&](const Allocation& entry){
-            if (entry.Owner.use_count() != 1) return false;
-            if (entry.Size > remaining) return true;
-            remaining -= entry.Size;
-            return false;
+        std::erase_if(Arena_.Allocation, [&](const auto& entry){
+            if (entry.second.use_count() != 1) return false;
+            if (entry.first <= remaining)
+            {
+                remaining -= entry.first;
+                return false;
+            }
+            Arena_.Bytes -= entry.first * sizeof(float);
+            Instrumentation_.Counters.Storage.ArenaBytes = Instrumentation_.Enabled ? Arena_.Bytes : 0;
+            return true;
         });
     }
 
     std::shared_ptr<void> SyncDenseTensor::StateOfADT::Allocate(size_t count) 
     {
-        auto best = Arena_.end();
-        for (auto it = Arena_.begin(); it != Arena_.end(); it++)
+        for (auto fit = Arena_.Allocation.lower_bound(count); 
+            fit != Arena_.Allocation.end(); fit++) 
         {
-            if (it->Owner.use_count() == 1 && it->Size >= count &&
-                (
-                    best == Arena_.end() || it->Size < best->Size
-            )) 
+            Instrumentation_.Record(Instrumentation_.Counters.Storage.ArenaProbes);
+            if (fit->second.use_count() == 1) 
             {
-                best = it;
+                Instrumentation_.Record(Instrumentation_.Counters.Storage.ArenaReuses);
+                return fit->second;
             }
         }
-        if (best != Arena_.end()) return best->Owner;
+        if (count > ((SIZE_MAX - Arena_.Bytes) / sizeof(float))) 
+        {
+            throw std::bad_alloc{};
+        }
         std::shared_ptr<void> owner;
         if (Gpu()) 
         {
@@ -177,7 +198,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 delete []  static_cast<float*>(data);
             });
         }
-        Arena_.push_back({owner, count});
+        Arena_.Allocation.emplace(count, owner);
+        Arena_.Bytes += count * sizeof(float);
+        if (Instrumentation_.Enabled) 
+        {
+            ++Instrumentation_.Counters.Storage.ArenaAllocations;
+            Instrumentation_.Counters.Storage.ArenaBytes = Arena_.Bytes;
+            Instrumentation_.Counters.Storage.PeakArenaBytes = std::max(
+                Instrumentation_.Counters.Storage.PeakArenaBytes,
+                Instrumentation_.Counters.Storage.ArenaBytes
+            );
+        }
         return owner;
     }
 
@@ -199,5 +230,15 @@ namespace BidirectionalInMemGraph::ComputerDetail
             });
         }
     }
+
+    void KarnelInfoOfDT::InstrumentationStates::Reset(bool enabled, size_t bytes) noexcept
+    {
+        Enabled = enabled;
+        Counters = {};
+        if (!Enabled) return;
+        Counters.Storage.ArenaBytes = bytes;
+        Counters.Storage.PeakArenaBytes = bytes;
+    }
+
 }
 #endif

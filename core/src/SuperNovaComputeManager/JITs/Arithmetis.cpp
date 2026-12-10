@@ -64,6 +64,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
             DenseTensor view = Memory_.Empty(input.Rows(), input.Columns());
             Memory_.Copy(view, input);
+            Memory_.State_->CountUp.PackedGemm(Elements(input.Rows(), input.Columns()) * sizeof(float));
             return view;
         };
 
@@ -74,7 +75,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const bool padded = static_cast<size_t>(out.Rows()) <= (out.ExtentOfTensor() / out.RowStride());
         DenseTensor c = padded ? out : Memory_.Empty(out.Rows(), out.Columns());
 
-        if (!padded && accumulate) Memory_.Copy(c, out);
+        if (!padded && accumulate)
+        {
+            Memory_.Copy(c, out);
+            Memory_.State_->CountUp.PackedGemm(Elements(out.Rows(), out.Columns()) * sizeof(float));
+        }
         const RowMajorGemm geometry{
             left.Rows(), right.Columns(), left.Columns(),
             trans_a ? a.ColumnStride() : a.RowStride(),
@@ -86,9 +91,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const GSCF a_storage{a.Data(), a.ExtentOfTensor()};
         const GSCF b_storage{b.Data(), b.ExtentOfTensor()};
         const GemmStorage<float> c_storage{c.WriteData(), c.ExtentOfTensor()};
+        Memory_.State_->CountUp.Gemm();
         if (Memory_.State_->Gpu())
         {
-            SubmitOneMathGemm(queue_c, geometry, a_storage, b_storage, c_storage);
+            Memory_.State_->Submitted(SubmitOneMathGemm(queue_c, geometry, a_storage, b_storage, c_storage));
         }
         else 
         {
@@ -97,6 +103,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         if (!padded) 
         {
             Memory_.Copy(out, c);
+            Memory_.State_->CountUp.PackedGemm(Elements(out.Rows(), out.Columns()) * sizeof(float));
         }
     }
 
@@ -179,13 +186,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         float* dst = out_view.WriteData();
         const size_t rows = static_cast<size_t>(input.Rows());
         const size_t columns = static_cast<size_t>(input.Columns());
+        Memory_.State_->CountUp.Reduction();
         Memory_.State_->ForEach(columns, [=](size_t column){
             float sum{};
             for (size_t row = 0; row < rows; row++)
             {
                 sum += src[(row * columns) + column];
-                dst[column] = sum;
             }
+            dst[column] = sum;
         });
         return out_view;
     }
@@ -203,13 +211,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         };
         float* dst = out.WriteData();
         const float divisor = static_cast<float>(count);
+        Memory_.State_->CountUp.Reduction();
         if (OneMathInfo::IsGPU(out.Device())) 
         {
             sycl::queue& queue = Memory_.ComputeQueue();
-            Reduction::Submit(queue, count, SquaredError___, dst);
-            queue.single_task([=]{
+            Memory_.State_->Submitted(Reduction::Submit(queue, count, SquaredError___, dst));
+            Memory_.State_->Submitted(queue.single_task([=]{
                 *dst /= divisor;
-            });
+            }));
         }
         else 
         {
@@ -257,6 +266,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             throw std::invalid_argument("Learning rate underflows fp32");   
         }
         RequireDisJoint(weigt, gradient);
+        Memory_.State_->CountUp.Optimizer();
         Memory_.State_->ForEach(Elements(weigt.Rows(), weigt.Columns()), [=](size_t i){
             w[i] -= lr_f * g[i];
         });
