@@ -22,7 +22,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
         INTEL  = 0x8086
     };
 
-
     struct OneMathInfo
     {
         static constexpr bool HasOneMath() noexcept
@@ -58,28 +57,28 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         
     #if defined (SN_ONEMATH_ENABLED)
-        static bool SupportsOneMathGPU(const sycl::device& device)
+        static std::optional<PCIVendorID> SupportsOneMathGPU(const sycl::device& device)
         {
             if (!device.is_gpu() || !device.has(sycl::aspect::usm_device_allocations)) 
             {
-                return false;
+                return std::nullopt;
             }
 
             switch (static_cast<PCIVendorID>(device.get_info<sycl::info::device::vendor_id>()))
             {
             //NVDIA
             #if defined (SN_OB_CUBLAS)
-                case PCIVendorID::NVIDIA: return true;
+                case PCIVendorID::NVIDIA: return PCIVendorID::NVIDIA;
             #endif
             //AMD
             #if defined (SN_OB_ROCBLAS)
-                case PCIVendorID::AMD: return true;
+                case PCIVendorID::AMD: return PCIVendorID::AMD;
             #endif
             //INTEL
             #if defined (SN_OB_MKLGPU)
-                case PCIVendorID::INTEL: return true;
+                case PCIVendorID::INTEL: return PCIVendorID::INTEL;
             #endif
-                default: return false;
+                default: return std::nullopt;
             }
         }
 
@@ -87,11 +86,34 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             for (const sycl::device& device : sycl::device::get_devices(sycl::info::device_type::gpu)) 
             {
-                if (SupportsOneMathGPU(device)) return  device;
+                if (SupportsOneMathGPU(device).has_value()) return  device;
             }
             return std::nullopt;
         }
     #endif
+    };
+
+    struct InstantProfiller final
+    {
+        bool Cpu = true;
+        std::optional<PCIVendorID> Gpu = std::nullopt;
+        bool ForceCudaProfile = false;
+
+        static constexpr InstantProfiller ActiveGpu(PCIVendorID gpu) noexcept
+        {
+            return {false, gpu, false};
+        }
+        
+        [[nodiscard]] static constexpr InstantProfiller Set(bool cpu = true, std::optional<PCIVendorID> gpu = std::nullopt, 
+            bool force_cuda = false) noexcept
+        {
+            return {cpu, gpu, force_cuda};
+        }
+
+        constexpr bool CudaProfile() const noexcept
+        {
+            return (Gpu.has_value() && Gpu == PCIVendorID::NVIDIA) || ForceCudaProfile;
+        }
     };
 
 }

@@ -3,46 +3,10 @@
 
 #pragma once
 
-#include <SuperNova>
+#include "Policy.hpp"
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-
-    inline constexpr size_t Elements(int64_t rows, int64_t columns)
-    {
-        if (rows <= UNSIGNED_ZERO || columns <= UNSIGNED_ZERO || 
-            rows > std::numeric_limits<int64_t>::max() / columns ||
-            static_cast<uint64_t>(rows * columns) > (SIZE_MAX / sizeof(float))
-        )
-        {
-            throw std::invalid_argument("Invalid dense tensor dimension");
-        }
-        return static_cast<size_t>(rows * columns);
-    }
-
-    inline void ValidateStorage(const DenseTensor& tensor)
-    {
-        (void)Elements(tensor.Rows(), tensor.Columns());
-        if (!tensor.Data() || tensor.RowStride() <= UNSIGNED_ZERO ||
-            tensor.ColumnStride() <= UNSIGNED_ZERO ||
-            tensor.ExtentOfTensor() == UNSIGNED_ZERO || tensor.ExtentOfTensor() > (SIZE_MAX / sizeof(float))) 
-        {
-            throw std::invalid_argument("Invalid Dense tensor storage");
-        }
-        const size_t row_stride = static_cast<size_t>(tensor.RowStride());
-        const size_t column_stride = static_cast<size_t>(tensor.ColumnStride());
-        const size_t rows = static_cast<size_t>(tensor.Rows() - 1);
-        const size_t columns = static_cast<size_t>(tensor.Columns() -1);
-        const size_t last = tensor.ExtentOfTensor() - 1;
-        if (
-            rows > (last / row_stride) || 
-            columns > (last - rows * row_stride) / column_stride
-        ) 
-        {
-            throw std::invalid_argument("Dense tensor exceeds its storage.");
-        }
-    }
-
 #if  defined (SN_ONEMATH_ENABLED)
     template<class T>
     struct KarnelView final
@@ -57,120 +21,115 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
     };
 
-    inline bool IsContiguous(const DenseTensor& tensor) noexcept
+    struct KarnelInfoOfDT
     {
-        return tensor.ColumnStride() == 1 && 
-        (
-            tensor.Rows() == 1 ||
-            tensor.RowStride() == tensor.Columns()
-        );
-    }
-
-    inline bool OverLap(const DenseTensor& a, const DenseTensor& b)
-    {
-        if (OneMathInfo::IsGPU(a.Device()) != OneMathInfo::IsGPU(b.Device())) return false;
-        const uintptr_t start_a = reinterpret_cast<uintptr_t>(a.Data());
-        const uintptr_t start_b = reinterpret_cast<uintptr_t>(b.Data());
-        const auto bytes = [](const DenseTensor& t) -> size_t
+        struct TemporalLimits final
         {
-            return (static_cast<size_t>(t.Rows() - 1) * t.RowStride() +
-                static_cast<size_t>(t.Columns() - 1) * t.ColumnStride() + 1) * sizeof(float);
+            size_t Lanes{};
+            size_t LocalBytes{};
         };
-        return  start_a <= start_b ? (start_b - start_a) < bytes(a) : 
-            (start_a - start_b) < bytes(b);
-    }
 
-    inline void RequireDisJoint(const DenseTensor& out, const DenseTensor& input)
-    {
-        if (OverLap(out, input)) 
+        struct DeviceStates final
         {
-            throw std::invalid_argument("Overlaping dense operands are unsupported for this operation");
-        }
-    }
+            const DenseMathBackend Backend;
+            InstantProfiller Profile;
 
-    inline void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
-    {
-        if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
-    }
+            // Active execution queue.
+            std::optional<sycl::queue> Queue{};
+            // Original admitted GPU queue.
+            std::optional<sycl::queue> BoundGPUQueue{};
+            //Asynchronous completion trackinng
+            std::optional<sycl::event> LastSubmission{};
+            bool TrackCompletion{};
+            //Cached hardware capabilities
+            std::optional<TemporalLimits> Limits{};
+            
+            DeviceStates(DenseMathBackend backend);
 
-    struct SyncDenseTensor::StateOfADT 
+            bool SameQueue() const {return Queue && BoundGPUQueue && *Queue == *BoundGPUQueue;}
+        };
+
+        struct ArenaStates final
+        {
+            using AllocationOwner = std::shared_ptr<void>;
+            using AllocationMap = std::multimap<size_t, AllocationOwner>;
+            static constexpr size_t IdleByteBudget = 256ull * 1024 * 1024;
+            AllocationMap Allocation{};
+            size_t Bytes{};
+            const std::shared_ptr<const void> Identity = std::make_shared<char>();
+        };
+
+        struct InstrumentationStates final
+        {
+            bool Enabled{};
+            mutable DenseExecutionStats Counters{};
+
+            constexpr void Record(uint64_t &counter, uint64_t amount = 1) const noexcept
+            {
+                if (Enabled) counter += amount;
+            }
+
+            void Reset(bool enabled, size_t bytes) noexcept;
+
+            DenseExecutionStats Snapshot() const noexcept {return Counters;}
+        };
+
+        struct UpdateInstrumentCounters final
+        {
+        private:
+            const InstrumentationStates& Instrumentation_;
+        public:
+            explicit UpdateInstrumentCounters(InstrumentationStates& is) noexcept: Instrumentation_(is) {}
+
+            constexpr void Optimizer() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.OptimizerGroups);}
+            constexpr void PackedGemm(size_t bytes) noexcept {Instrumentation_.Record(
+                Instrumentation_.Counters.Transfer.GemmPackBytes, bytes);}
+            constexpr void Temporal() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Dispatch.TemporalKernels);}
+            constexpr void Gemm() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.GemmCalls);}
+            constexpr void Reduction() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ReductionCalls);}
+        };
+    };
+
+    struct SyncDenseTensor::StateOfADT : private KarnelInfoOfDT
     {
     private:
         friend class SyncDenseTensor;
-        struct Allocation final
-        {
-            std::shared_ptr<void> Owner;
-            size_t Size;
-        };
 
-        DenseMathBackend Backend_;
-        std::optional<sycl::queue> Queue_;
-        std::vector<Allocation> Arena_;
+        DeviceStates Device_;
+        ArenaStates Arena_;
+        InstrumentationStates Instrumentation_;
+        const DenseExecutionPolicy Policy_ = DenseExecutionPolicy::FromEnvironment();
     public:
+        UpdateInstrumentCounters CountUp;
 
-        constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend_);}
+        StateOfADT(DenseMathBackend backend) : Device_(backend), CountUp(Instrumentation_) {};
 
-        explicit StateOfADT(DenseMathBackend backend) : Backend_(backend)
+        constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Device_.Backend);}
+        constexpr bool GroupUpdates() const noexcept {return Policy_.GroupUpdates_.value_or(Device_.Profile.CudaProfile());}
+        const TemporalLimits& RecurrentLimits();
+
+        sycl::queue& ComputeQueue();
+
+        KarnelView<const float> View(const DenseTensor& tensor) const;
+
+        KarnelView<float> WriteView(const DenseTensor& tensor) const;
+
+        void TrimScratch();
+        
+        std::shared_ptr<void> Allocate(size_t count);
+
+        void Submitted(sycl::event event)
         {
-            if (backend == DenseMathBackend::OneMathCPU) 
-            {
-                Queue_.emplace(sycl::cpu_selector_v, [](const sycl::exception_list& errors){
-                    if (errors.size()) std::rethrow_exception(*errors.begin());
-                });
-            }
-        }
-
-        sycl::queue& ComputeQueue()
-        {
-            if (!Queue_) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
-            return *Queue_;
-        }
-
-        KarnelView<const float> View(const DenseTensor& tensor) const
-        {
-            if (OneMathInfo::IsGPU(tensor.Device()) != Gpu()) 
-            {
-                throw std::invalid_argument("Dense tensor residensy differs from selected baclend");
-            }
-            ValidateStorage(tensor);
-            if (OneMathInfo::IsGPU(tensor.Device())) 
-            {
-                if (!Queue_) throw std::logic_error("Dense device tensor requires an admitted compute queue");
-                const auto kind = sycl::get_pointer_type(tensor.Data(), Queue_->get_context());
-                if (kind != sycl::usm::alloc::device && kind != sycl::usm::alloc::shared) 
-                {
-                    throw std::invalid_argument("Dense tensor in the compute queue cointext");
-                }
-                if (sycl::get_pointer_device(tensor.Data(), Queue_->get_context()) != Queue_->get_device())
-                {
-                    throw std::invalid_argument("Dense tensor beloungs to a different device");
-                }
-            }
-            return {tensor.Data(), tensor.Columns(), 
-                tensor.RowStride(), tensor.ColumnStride(), IsContiguous(tensor)};
-        }
-
-        KarnelView<float> WriteView(const DenseTensor& tensor) const
-        {
-            const KarnelView<const float> view = View(tensor);
-            const int64_t divisor = std::gcd(tensor.RowStride(), tensor.ColumnStride());
-            if (
-                (tensor.Rows() - 1) >= (tensor.ColumnStride() / divisor) &&
-                (tensor.Columns() - 1) >= (tensor.RowStride() / divisor)
-            ) 
-            {
-                throw std::invalid_argument("Dense destination contains overlaping coordinates.");
-            }
-            return {tensor.WriteData(), tensor.Columns(), tensor.RowStride(), 
-                view.ColumnStride, view.Contiguous};
+            if (Device_.TrackCompletion) Device_.LastSubmission = std::move(event);
         }
 
         template<class OP>
         void ForEach(size_t count, OP operation)
         {
+            Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ElementwiseCalls);
             if (Gpu()) 
             {
-                Executor::Submit(ComputeQueue(), 0, count, operation);
+                Submitted(Executor::Submit(ComputeQueue(), 0, count, operation));
                 return;
             }
             if (!Executor::CPU(0, count, operation)) 
@@ -179,54 +138,23 @@ namespace BidirectionalInMemGraph::ComputerDetail
             }
         }
 
-        void TrimScratch()
-        {
-            constexpr size_t IDLE_FLOAT_BUDGET = 256u * 1024u * (1024u / sizeof(float));
-            size_t remaining = IDLE_FLOAT_BUDGET;
-            std::erase_if(Arena_, [&](const Allocation& entry){
-                if (entry.Owner.use_count() != 1) return false;
-                if (entry.Size > remaining) return true;
-                remaining -= entry.Size;
-                return false;
-            });
-        }
-
-        std::shared_ptr<void> Allocate(size_t count) 
-        {
-            auto best = Arena_.end();
-            for (auto it = Arena_.begin(); it != Arena_.end(); it++)
-            {
-                if (it->Owner.use_count() == 1 && it->Size >= count &&
-                    (
-                        best == Arena_.end() || it->Size < best->Size
-                )) 
-                {
-                    best = it;
-                }
-            }
-            if (best != Arena_.end()) return best->Owner;
-            std::shared_ptr<void> owner;
-            if (Gpu()) 
-            {
-                const sycl::queue queue = ComputeQueue();
-                float* f_ptr = sycl::malloc_device<float>(count, queue);
-                if (!f_ptr) throw std::bad_alloc{};
-                owner = std::shared_ptr<void>(f_ptr, [queue](void* data){
-                    sycl::free(data, queue);
-                });
-            }
-            else 
-            {
-                owner = std::shared_ptr<void>(new float[count], [](void* data){
-                    delete []  static_cast<float*>(data);
-                });
-            }
-            Arena_.push_back({owner, count});
-            return owner;
-        }
-
     };
+
+    bool IsContiguous(const DenseTensor& tensor) noexcept;
+
+    bool OverLap(const DenseTensor& a, const DenseTensor& b);
+
+    void RequireDisJoint(const DenseTensor& out, const DenseTensor& input);
+
+    inline void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
+    {
+        if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
+    }
 #else
     struct SyncDenseTensor::StateOfADT {};
 #endif
+
+    size_t Elements(int64_t rows, int64_t columns);
+
+    void ValidateStorage(const DenseTensor& tensor);
 }

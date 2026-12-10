@@ -15,9 +15,14 @@ set_target_properties(SuperNovaTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAK
 
 # Keep the suite name, test source, and CTest name in sync.
 set(test_sources
+    #Model-tests
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelIR/DenseModelIRTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelIR/DensePassTests.cpp"
+    #APC-Tests
     "${CMAKE_CURRENT_SOURCE_DIR}/AdaptivePackedCellContainer/FabricExecutionTests.cpp"
+    #Manager-Tests
+    "${CMAKE_CURRENT_SOURCE_DIR}/SuperNovaComputeManager/Runtime/reduction_execution.cpp"
+
 )
 foreach(source IN LISTS test_sources)
     get_filename_component(filename "${source}" NAME_WE)

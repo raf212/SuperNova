@@ -3,7 +3,7 @@
 
 #include <SuperNova>
 
-#include "State.hpp"
+#include "../State.hpp"
 
 //Implimentation of DenseTensor
 namespace BidirectionalInMemGraph::ComputerDetail
@@ -89,9 +89,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
     SyncDenseTensor::~SyncDenseTensor()
     {
     #if defined (SN_ONEMATH_ENABLED)
-        if (State_->Gpu() && State_->Queue_) 
+        if (State_->Device_.BoundGPUQueue) 
         {
-            State_->Queue_->wait();
+            State_->Device_.BoundGPUQueue->wait();
         }
     #endif
     }
@@ -129,8 +129,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const size_t count = Elements(rows, columns);
         std::shared_ptr<void> allocation = State_->Allocate(count);
         DenseTensor view = BorrowWritable(static_cast<float*>(allocation.get()), rows, columns,
-            columns, count, State_->Backend_);
+            columns, count, State_->Device_.Backend);
         view.Lease_ = std::move(allocation);
+        if (State_->Gpu()) view.ArenaIdentity_ = State_->Arena_.Identity;
         if (zero) Fill(view, 0);
         return view;
     }
@@ -142,7 +143,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         if (State_->Gpu()) 
         {
             DenseTensor result_view = Empty(rows, columns);
-            State_->ComputeQueue().memcpy(result_view.WriteData(), host_view.Data(), 
+            State_->Submitted(ComputeQueue().memcpy(result_view.WriteData(), host_view.Data(), 
+                (result_view.ExtentOfTensor() * sizeof(float))));
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.UploadCalls);
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.UploadBytes, 
                 (result_view.ExtentOfTensor() * sizeof(float)));
             return result_view;
         }
@@ -161,7 +165,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         if (OneMathInfo::IsGPU(input.Device())) 
         {
             const DenseTensor contigious = Contiguous(input);
-            State_->ComputeQueue().memcpy(out.WriteData(), contigious.Data_, (out.ExtentOfTensor() * sizeof(float)));
+            const size_t bytes = out.ExtentOfTensor() * sizeof(float);
+            State_->Submitted(ComputeQueue().memcpy(out.WriteData(), contigious.Data_, bytes));
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.DownloadCalls);
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.DownloadBytes, bytes);
             return;
         }
         Copy(out, input);
@@ -173,9 +180,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const KarnelView src = State_->View(input);
         const KarnelView dst = State_->WriteView(out);
         const size_t count = Elements(out.Rows(), out.Columns());
+        const size_t bytes = count * sizeof(float);
         if (!State_->Gpu() && src.Contiguous && dst.Contiguous)
         {
             std::memmove(dst.Data, src.Data, count * sizeof(float));
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.HostCopyBytes, bytes);
             return;
         }
         if (dst.Data == src.Data && dst.RowStride == src.RowStride &&
@@ -184,9 +193,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             throw std::invalid_argument("Overlapping Dense copy operands are unsupported.");
         }
+        State_->Instrumentation_.Record(State_->Gpu() ?
+            State_->Instrumentation_.Counters.Transfer.DeviceCopyBytes :
+            State_->Instrumentation_.Counters.Transfer.HostCopyBytes, 
+            bytes
+        );
         if (State_->Gpu() && src.Contiguous && dst.Contiguous)
         {
-            State_->ComputeQueue().memcpy(dst.Data, src.Data, count * sizeof(float));
+            State_->Submitted(ComputeQueue().memcpy(dst.Data, src.Data, bytes));
             return;
         }
         State_->ForEach(count, [=](size_t i){ dst[i] = src[i]; });
@@ -198,9 +212,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const size_t count = Elements(out.Rows(), out.Columns());
         if (dst.Contiguous) 
         {
-            if (OneMathInfo::IsGPU(out.Device())) State_->ComputeQueue().fill(
+            
+            if (State_->Gpu()) State_->Submitted(ComputeQueue().fill(
                 dst.Data, value, count
-            );
+            ));
             else
             {
                 std::fill_n(dst.Data, count, value);
@@ -221,23 +236,55 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return out_view;
     }
 
-    void SyncDenseTensor::BindQueue(sycl::queue &queue)
+    void SyncDenseTensor::BindQueue(sycl::queue &queue, bool force_cuda_profile)
     {
+        if (State_->Device_.Queue) 
+        {
+            if (ComputeQueue() != queue)
+            {
+                throw std::logic_error("Dense arena queue changed");
+            }
+            return;
+        }
+        std::optional<PCIVendorID> vendor = OneMathInfo::SupportsOneMathGPU(queue.get_device());
         if (!State_->Gpu() || !queue.is_in_order() || 
-            !OneMathInfo::SupportsOneMathGPU(queue.get_device()))
+            !vendor.has_value())
         {
             throw std::logic_error("Dense execution requires its in-order USM queue");
         }
-        if (State_->Queue_ && *State_->Queue_ != queue) 
-        {
-            throw std::logic_error("Dense arena queue changed.");
-        }
-        if (!State_->Queue_) State_->Queue_ = queue;
+
+        State_->Device_.Profile = InstantProfiller::Set(false, vendor.value(), force_cuda_profile);
+        State_->Device_.BoundGPUQueue = queue;
+        State_->Device_.Queue = queue;
+    }
+
+    const DenseExecutionPolicy& SyncDenseTensor::Policy() const noexcept
+    {
+        return State_->Policy_;
+    }
+
+    InstantProfiller SyncDenseTensor::Profile() const noexcept
+    {
+        return State_->Device_.Profile;
+    }
+
+    void SyncDenseTensor::BeginPassCompletion(bool capture) noexcept
+    {
+        State_->Device_.LastSubmission.reset();
+        State_->Device_.TrackCompletion = capture;
     }
 
     sycl::event SyncDenseTensor::Tail()
     {
-        return State_->ComputeQueue().single_task([]{});
+        State_->Device_.TrackCompletion = false;
+        if (std::optional<sycl::event> last = std::exchange(
+            State_->Device_.LastSubmission, std::nullopt)) 
+        {
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Completion.ReusedCompletionEvents);
+            return std::move(*last);
+        }
+        State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Completion.CompletionMarkers);
+        return ComputeQueue().single_task([]{});
     }
 
     sycl::queue& SyncDenseTensor::ComputeQueue()
@@ -247,7 +294,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     void SyncDenseTensor::Wait()
     {
-        if (State_->Gpu() && State_->Queue_) State_->Queue_->wait_and_throw();
+        if (State_->Gpu() && State_->Device_.Queue) 
+        {
+            ComputeQueue().wait_and_throw();
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Completion.CompletionWaits);
+        }
         State_->TrimScratch();
     }
 
@@ -255,6 +306,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
     {
         sycl::event completion = tail;
         completion.wait_and_throw();
+        State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Completion.CompletionWaits);
+        State_->TrimScratch();
     }
 
 #endif

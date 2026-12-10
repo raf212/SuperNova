@@ -31,6 +31,8 @@ namespace {
     AdamCoefficients ParameterUpdateKernels::AdamStep(double lr, double beta1, double beta2, double epsilon, uint64_t step)
     {
         if (!step) throw std::invalid_argument("Adam step must be positive");
+        if (!(beta1 >= 0 && beta1 < 1 && beta2 >= 0 && beta2 < 1))
+            throw std::invalid_argument("Invalid Adam decay");
         const AdamCoefficients co_eff{
             beta1, beta2, lr / (1 - std::pow(beta1, step)),
             std::sqrt(1 - std::pow(beta2, step)), epsilon};
@@ -61,6 +63,7 @@ namespace {
         RequireDisJoint(weight, gradient);
         RequireDisJoint(first, gradient);
         RequireDisJoint(second, gradient);
+        Memory_.State_->CountUp.Optimizer();
         Memory_.State_->ForEach(Elements(weight.Rows(), weight.Columns()), [=](size_t i){
             const float grad = g[i];
             m[i] += first_gain * (grad - m[i]);

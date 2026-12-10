@@ -1,0 +1,244 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include "../State.hpp"
+
+namespace BidirectionalInMemGraph::ComputerDetail 
+{
+    size_t Elements(int64_t rows, int64_t columns)
+    {
+        if (rows <= UNSIGNED_ZERO || columns <= UNSIGNED_ZERO || 
+            rows > std::numeric_limits<int64_t>::max() / columns ||
+            static_cast<uint64_t>(rows * columns) > (SIZE_MAX / sizeof(float))
+        )
+        {
+            throw std::invalid_argument("Invalid dense tensor dimension");
+        }
+        return static_cast<size_t>(rows * columns);
+    }
+
+    void ValidateStorage(const DenseTensor& tensor)
+    {
+        (void)Elements(tensor.Rows(), tensor.Columns());
+        if (!tensor.Data() || tensor.RowStride() <= UNSIGNED_ZERO ||
+            tensor.ColumnStride() <= UNSIGNED_ZERO ||
+            tensor.ExtentOfTensor() == UNSIGNED_ZERO || tensor.ExtentOfTensor() > (SIZE_MAX / sizeof(float))) 
+        {
+            throw std::invalid_argument("Invalid Dense tensor storage");
+        }
+        const size_t row_stride = static_cast<size_t>(tensor.RowStride());
+        const size_t column_stride = static_cast<size_t>(tensor.ColumnStride());
+        const size_t rows = static_cast<size_t>(tensor.Rows() - 1);
+        const size_t columns = static_cast<size_t>(tensor.Columns() -1);
+        const size_t last = tensor.ExtentOfTensor() - 1;
+        if (
+            rows > (last / row_stride) || 
+            columns > (last - rows * row_stride) / column_stride
+        ) 
+        {
+            throw std::invalid_argument("Dense tensor exceeds its storage.");
+        }
+    }
+
+#if defined (SN_ONEMATH_ENABLED)
+    bool IsContiguous(const DenseTensor& tensor) noexcept
+    {
+        return tensor.ColumnStride() == 1 && 
+        (
+            tensor.Rows() == 1 ||
+            tensor.RowStride() == tensor.Columns()
+        );
+    }
+
+    bool OverLap(const DenseTensor& a, const DenseTensor& b)
+    {
+        if (OneMathInfo::IsGPU(a.Device()) != OneMathInfo::IsGPU(b.Device())) return false;
+        const uintptr_t start_a = reinterpret_cast<uintptr_t>(a.Data());
+        const uintptr_t start_b = reinterpret_cast<uintptr_t>(b.Data());
+        const auto bytes = [](const DenseTensor& t) -> size_t
+        {
+            return (static_cast<size_t>(t.Rows() - 1) * t.RowStride() +
+                static_cast<size_t>(t.Columns() - 1) * t.ColumnStride() + 1) * sizeof(float);
+        };
+        return  start_a <= start_b ? (start_b - start_a) < bytes(a) : 
+            (start_a - start_b) < bytes(b);
+    }
+
+    void RequireDisJoint(const DenseTensor& out, const DenseTensor& input)
+    {
+        if (OverLap(out, input)) 
+        {
+            throw std::invalid_argument("Overlaping dense operands are unsupported for this operation");
+        }
+    }
+#endif
+}
+
+#if defined (SN_ONEMATH_ENABLED)
+namespace BidirectionalInMemGraph::ComputerDetail 
+{
+    const KarnelInfoOfDT::TemporalLimits& SyncDenseTensor::StateOfADT::RecurrentLimits()
+    {
+        if (!Device_.Limits)
+        {
+            const sycl::device device = ComputeQueue().get_device();
+            Device_.Limits.emplace(std::min(
+                    device.get_info<sycl::info::device::max_work_group_size>(),
+                    device.get_info<sycl::info::device::max_work_item_sizes<1>>()[0]
+                ),
+                device.get_info<sycl::info::device::local_mem_size>()
+            );
+        }
+        return *Device_.Limits;
+    }
+
+    sycl::queue& SyncDenseTensor::StateOfADT::ComputeQueue()
+    {
+        if (!Device_.Queue || (Gpu() && (
+            !Device_.BoundGPUQueue || !Device_.SameQueue()
+        ))) throw std::logic_error("Dense arithmetic requires the admitted compute queue.");
+        return *Device_.Queue;
+    }
+
+    KarnelView<const float> SyncDenseTensor::StateOfADT::View(const DenseTensor& tensor) const
+    {
+        if (OneMathInfo::IsGPU(tensor.Device()) != Gpu()) 
+        {
+            throw std::invalid_argument("Dense tensor residensy differs from selected baclend");
+        }
+        ValidateStorage(tensor);
+        const KarnelView<const float> view{tensor.Data(), tensor.Columns(), 
+            tensor.RowStride(), tensor.ColumnStride(), IsContiguous(tensor)};
+
+        if (Gpu()) 
+        {
+            if (!Device_.Queue || !Device_.BoundGPUQueue || !Device_.SameQueue()) 
+                throw std::logic_error("Dense device tensor requires an admitted compute queue");
+            if (tensor.ArenaIdentity_ == Arena_.Identity) 
+            {
+                Instrumentation_.Record(Instrumentation_.Counters.Storage.OwnedViewHits);
+                return view;
+            }
+            Instrumentation_.Record(Instrumentation_.Counters.Storage.PointerChecks);
+            const auto kind = sycl::get_pointer_type(tensor.Data(), Device_.Queue->get_context());
+            if (kind != sycl::usm::alloc::device && kind != sycl::usm::alloc::shared) 
+            {
+                throw std::invalid_argument("Dense tensor in the compute queue cointext");
+            }
+            if (sycl::get_pointer_device(tensor.Data(), Device_.Queue->get_context()) != Device_.Queue->get_device())
+            {
+                throw std::invalid_argument("Dense tensor beloungs to a different device");
+            }
+        }
+        return view;
+    }
+
+    KarnelView<float> SyncDenseTensor::StateOfADT::WriteView(const DenseTensor& tensor) const
+    {
+        const KarnelView<const float> view = View(tensor);
+        const int64_t divisor = std::gcd(tensor.RowStride(), tensor.ColumnStride());
+        if (
+            (tensor.Rows() - 1) >= (tensor.ColumnStride() / divisor) &&
+            (tensor.Columns() - 1) >= (tensor.RowStride() / divisor)
+        ) 
+        {
+            throw std::invalid_argument("Dense destination contains overlaping coordinates.");
+        }
+        return {tensor.WriteData(), tensor.Columns(), tensor.RowStride(), 
+            view.ColumnStride, view.Contiguous};
+    }
+
+    void SyncDenseTensor::StateOfADT::TrimScratch()
+    {
+        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStates::IdleByteBudget/ sizeof(float));
+        if (Arena_.Bytes <= ArenaStates::IdleByteBudget) return;
+        size_t remaining = IDLE_FLOAT_BUDGET;
+        std::erase_if(Arena_.Allocation, [&](const auto& entry){
+            if (entry.second.use_count() != 1) return false;
+            if (entry.first <= remaining)
+            {
+                remaining -= entry.first;
+                return false;
+            }
+            Arena_.Bytes -= entry.first * sizeof(float);
+            Instrumentation_.Counters.Storage.ArenaBytes = Instrumentation_.Enabled ? Arena_.Bytes : 0;
+            return true;
+        });
+    }
+
+    std::shared_ptr<void> SyncDenseTensor::StateOfADT::Allocate(size_t count) 
+    {
+        for (auto fit = Arena_.Allocation.lower_bound(count); 
+            fit != Arena_.Allocation.end(); fit++) 
+        {
+            Instrumentation_.Record(Instrumentation_.Counters.Storage.ArenaProbes);
+            if (fit->second.use_count() == 1) 
+            {
+                Instrumentation_.Record(Instrumentation_.Counters.Storage.ArenaReuses);
+                return fit->second;
+            }
+        }
+        if (count > ((SIZE_MAX - Arena_.Bytes) / sizeof(float))) 
+        {
+            throw std::bad_alloc{};
+        }
+        std::shared_ptr<void> owner;
+        if (Gpu()) 
+        {
+            const sycl::queue queue = ComputeQueue();
+            float* f_ptr = sycl::malloc_device<float>(count, queue);
+            if (!f_ptr) throw std::bad_alloc{};
+            owner = std::shared_ptr<void>(f_ptr, [queue](void* data){
+                sycl::free(data, queue);
+            });
+        }
+        else 
+        {
+            owner = std::shared_ptr<void>(new float[count], [](void* data){
+                delete []  static_cast<float*>(data);
+            });
+        }
+        Arena_.Allocation.emplace(count, owner);
+        Arena_.Bytes += count * sizeof(float);
+        if (Instrumentation_.Enabled) 
+        {
+            ++Instrumentation_.Counters.Storage.ArenaAllocations;
+            Instrumentation_.Counters.Storage.ArenaBytes = Arena_.Bytes;
+            Instrumentation_.Counters.Storage.PeakArenaBytes = std::max(
+                Instrumentation_.Counters.Storage.PeakArenaBytes,
+                Instrumentation_.Counters.Storage.ArenaBytes
+            );
+        }
+        return owner;
+    }
+
+}
+#endif
+
+#if defined (SN_ONEMATH_ENABLED)
+namespace BidirectionalInMemGraph::ComputerDetail 
+{
+    using DeviceStates = KarnelInfoOfDT::DeviceStates;
+
+    DeviceStates::DeviceStates(DenseMathBackend backend):
+        Backend(backend), Profile(InstantProfiller::Set(backend == DenseMathBackend::OneMathCPU))
+    {
+        if (backend == DenseMathBackend::OneMathCPU) 
+        {
+            Queue.emplace(sycl::cpu_selector_v, [](const sycl::exception_list& error){
+                if (!error.empty()) std::rethrow_exception(*error.begin());
+            });
+        }
+    }
+
+    void KarnelInfoOfDT::InstrumentationStates::Reset(bool enabled, size_t bytes) noexcept
+    {
+        Enabled = enabled;
+        Counters = {};
+        if (!Enabled) return;
+        Counters.Storage.ArenaBytes = bytes;
+        Counters.Storage.PeakArenaBytes = bytes;
+    }
+
+}
+#endif

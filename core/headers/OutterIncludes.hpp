@@ -1,4 +1,4 @@
-// Copyright (c) 2025 Rifatul Majumder
+// Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
 #pragma once
@@ -40,6 +40,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <type_traits>
 #include <utility>

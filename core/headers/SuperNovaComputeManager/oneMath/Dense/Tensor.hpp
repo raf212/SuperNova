@@ -5,6 +5,7 @@
 
 #include "../OneMathInfo.hpp"
 #include "../RNG/RandomGeneration.hpp"
+#include "DenseExecutionStats.hpp"
 
 
 namespace BidirectionalInMemGraph::ComputerDetail 
@@ -18,6 +19,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         int64_t Rows_{}, Columns_{}, RowStride_{}, ColumnStride_{};
         size_t ExtentOfTensor_{};
         std::shared_ptr<void> Lease_{};
+        std::shared_ptr<const void> ArenaIdentity_{};
         DenseMathBackend Device_{};
     public:
         DenseTensor Transpose() const;
@@ -67,11 +69,20 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void Copy(DenseTensor out, const DenseTensor& input);
         void Fill(DenseTensor out, float value);
         DenseTensor Contiguous(const DenseTensor& input);
-        void BindQueue(sycl::queue& queue);
+        void BindQueue(sycl::queue& queue, bool force_cuda_profile = false);
         sycl::queue& ComputeQueue();
+        const DenseExecutionPolicy& Policy() const noexcept;
+        InstantProfiller Profile() const noexcept;
+        void BeginPassCompletion(bool capture) noexcept;
         sycl::event Tail();
         void Wait();
         void Wait(const sycl::event& tail);
+        void ResetStats(bool enabled);
+        DenseExecutionStats Stats() const noexcept;
+        void CountProjection(size_t bytes) noexcept;
+        void CountPlan(bool hit) noexcept;
+        void CountGemmPath(DenseGemmPath path, size_t tiles) noexcept;
+        void CountTemporalPath(bool requested, bool fused, bool tiled) noexcept;
     #endif
     };
 

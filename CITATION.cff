@@ -7,8 +7,8 @@ title: "SuperNova"
 type: software
 
 authors:
-  - family-names: "[Majumder]"
-    given-names: "[Rifatul]"
+  - family-names: "Majumder"
+    given-names: "Rifatul"
 
 repository-code: "https://github.com/raf212/SuperNova"
 
