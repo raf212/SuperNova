@@ -1,8 +1,6 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-#pragma once
-
 #include "../State.hpp"
 
 namespace BidirectionalInMemGraph::ComputerDetail 
@@ -52,7 +50,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         );
     }
 
-    inline bool OverLap(const DenseTensor& a, const DenseTensor& b)
+    bool OverLap(const DenseTensor& a, const DenseTensor& b)
     {
         if (OneMathInfo::IsGPU(a.Device()) != OneMathInfo::IsGPU(b.Device())) return false;
         const uintptr_t start_a = reinterpret_cast<uintptr_t>(a.Data());
@@ -79,7 +77,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    const KarnelInfoOfDT::TemporalLimits& SyncDenseTensor::StateOfADT::RecurrentLimits() noexcept
+    const KarnelInfoOfDT::TemporalLimits& SyncDenseTensor::StateOfADT::RecurrentLimits()
     {
         if (!Device_.Limits)
         {
@@ -121,6 +119,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 Instrumentation_.Record(Instrumentation_.Counters.Storage.OwnedViewHits);
                 return view;
             }
+            Instrumentation_.Record(Instrumentation_.Counters.Storage.PointerChecks);
             const auto kind = sycl::get_pointer_type(tensor.Data(), Device_.Queue->get_context());
             if (kind != sycl::usm::alloc::device && kind != sycl::usm::alloc::shared) 
             {
@@ -152,13 +151,13 @@ namespace BidirectionalInMemGraph::ComputerDetail
     void SyncDenseTensor::StateOfADT::TrimScratch()
     {
         constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStates::IdleByteBudget/ sizeof(float));
-        if (Arena_.Bytes <= IDLE_FLOAT_BUDGET) return;
+        if (Arena_.Bytes <= ArenaStates::IdleByteBudget) return;
         size_t remaining = IDLE_FLOAT_BUDGET;
         std::erase_if(Arena_.Allocation, [&](const auto& entry){
             if (entry.second.use_count() != 1) return false;
             if (entry.first <= remaining)
             {
-                remaining -= entry.Size;
+                remaining -= entry.first;
                 return false;
             }
             Arena_.Bytes -= entry.first * sizeof(float);

@@ -104,7 +104,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             return {false, gpu, false};
         }
         
-        static constexpr InstantProfiller Set(bool cpu = true, std::optional<PCIVendorID> gpu = std::nullopt, 
+        [[nodiscard]] static constexpr InstantProfiller Set(bool cpu = true, std::optional<PCIVendorID> gpu = std::nullopt, 
             bool force_cuda = false) noexcept
         {
             return {cpu, gpu, force_cuda};

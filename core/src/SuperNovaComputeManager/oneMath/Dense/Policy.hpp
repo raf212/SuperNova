@@ -70,17 +70,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
     {
         friend class SyncDenseTensor;
     private:
-        GemmStrategyD Gemm_;
-        RecurrentStratagyD Recurrent_;
+        GemmStrategyD Gemm_ = GemmStrategyD::Auto;
+        RecurrentStratagyD Recurrent_ = RecurrentStratagyD::Auto;
         std::optional<bool> GroupUpdates_, GroupPacks_, EventTail_, PrefixHistory_;
 
-        static constexpr std::optional<std::string_view> Environment_(const char* key)
+        static std::optional<std::string_view> Environment_(const char* key)
         {
             if (const char* value = std::getenv(key)) return value;
             return std::nullopt;
         }
 
-        static constexpr std::optional<bool> Switch_(const char* key)
+        static std::optional<bool> Switch_(const char* key)
         {
             const std::optional<std::string_view> value = Environment_(key);
             if (!value) return std::nullopt;
@@ -92,7 +92,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     public:
 
-        static constexpr DenseExecutionPolicy FromEnvironment()
+        static DenseExecutionPolicy FromEnvironment()
         {
             const std::string_view gemm = Environment_(KeysOfDensePolicy::GemmStrategy).value_or(PolicyValuesD::Auto);
             const std::string_view rnn = Environment_(KeysOfDensePolicy::RecurrentStrategy).value_or(PolicyValuesD::Auto);
@@ -132,7 +132,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             return policy;
         }
 
-        constexpr bool Pack(size_t rows, size_t columns, size_t batch, InstantProfiller ip)
+        constexpr bool Pack(size_t rows, size_t columns, size_t batch, InstantProfiller ip) const noexcept
         {
             if (Gemm_ == GemmStrategyD::Packed) return true;
             return Gemm_ == GemmStrategyD::Auto &&

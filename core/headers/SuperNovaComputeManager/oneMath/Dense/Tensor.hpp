@@ -78,7 +78,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void Wait();
         void Wait(const sycl::event& tail);
         void ResetStats(bool enabled);
-        DenseExecutionStates Stats() const noexcept;
+        DenseExecutionStats Stats() const noexcept;
         void CountProjection(size_t bytes) noexcept;
         void CountPlan(bool hit) noexcept;
         void CountGemmPath(DenseGemmPath path, size_t tiles) noexcept;

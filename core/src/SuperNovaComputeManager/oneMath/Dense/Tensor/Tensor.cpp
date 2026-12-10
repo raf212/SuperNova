@@ -184,7 +184,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         if (!State_->Gpu() && src.Contiguous && dst.Contiguous)
         {
             std::memmove(dst.Data, src.Data, count * sizeof(float));
-            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.HostCopyBytes);
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.HostCopyBytes, bytes);
             return;
         }
         if (dst.Data == src.Data && dst.RowStride == src.RowStride &&
@@ -200,7 +200,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         );
         if (State_->Gpu() && src.Contiguous && dst.Contiguous)
         {
-            (ComputeQueue().memcpy(dst.Data, src.Data, bytes));
+            State_->Submitted(ComputeQueue().memcpy(dst.Data, src.Data, bytes));
             return;
         }
         State_->ForEach(count, [=](size_t i){ dst[i] = src[i]; });
@@ -240,10 +240,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
     {
         if (State_->Device_.Queue) 
         {
-            if (ComputeQueue() == State_->Device_.Queue)
+            if (ComputeQueue() != queue)
             {
                 throw std::logic_error("Dense arena queue changed");
             }
+            return;
         }
         std::optional<PCIVendorID> vendor = OneMathInfo::SupportsOneMathGPU(queue.get_device());
         if (!State_->Gpu() || !queue.is_in_order() || 
@@ -252,9 +253,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
             throw std::logic_error("Dense execution requires its in-order USM queue");
         }
 
-        State_->Device_.Profile.Set(false, vendor.value(), force_cuda_profile);
+        State_->Device_.Profile = InstantProfiller::Set(false, vendor.value(), force_cuda_profile);
         State_->Device_.BoundGPUQueue = queue;
         State_->Device_.Queue = queue;
+    }
+
+    const DenseExecutionPolicy& SyncDenseTensor::Policy() const noexcept
+    {
+        return State_->Policy_;
     }
 
     InstantProfiller SyncDenseTensor::Profile() const noexcept

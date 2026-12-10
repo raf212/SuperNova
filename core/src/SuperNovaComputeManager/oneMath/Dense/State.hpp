@@ -46,7 +46,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             
             DeviceStates(DenseMathBackend backend);
 
-            constexpr bool SameQueue() const {return *Queue == *BoundGPUQueue;}
+            bool SameQueue() const {return Queue && BoundGPUQueue && *Queue == *BoundGPUQueue;}
         };
 
         struct ArenaStates final
@@ -62,7 +62,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         struct InstrumentationStates final
         {
             bool Enabled{};
-            mutable DenseExecutionStates Counters{};
+            mutable DenseExecutionStats Counters{};
 
             constexpr void Record(uint64_t &counter, uint64_t amount = 1) const noexcept
             {
@@ -71,7 +71,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
             void Reset(bool enabled, size_t bytes) noexcept;
 
-            DenseExecutionStates Snapshot() const noexcept {return Counters;}
+            DenseExecutionStats Snapshot() const noexcept {return Counters;}
         };
 
         struct UpdateInstrumentCounters final
@@ -106,7 +106,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         constexpr bool Gpu() const noexcept {return OneMathInfo::IsGPU(Device_.Backend);}
         constexpr bool GroupUpdates() const noexcept {return Policy_.GroupUpdates_.value_or(Device_.Profile.CudaProfile());}
-        const TemporalLimits& RecurrentLimits() noexcept;
+        const TemporalLimits& RecurrentLimits();
 
         sycl::queue& ComputeQueue();
 
