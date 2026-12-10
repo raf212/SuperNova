@@ -57,28 +57,28 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         
     #if defined (SN_ONEMATH_ENABLED)
-        static bool SupportsOneMathGPU(const sycl::device& device)
+        static std::optional<PCIVendorID> SupportsOneMathGPU(const sycl::device& device)
         {
             if (!device.is_gpu() || !device.has(sycl::aspect::usm_device_allocations)) 
             {
-                return false;
+                return std::nullopt;
             }
 
             switch (static_cast<PCIVendorID>(device.get_info<sycl::info::device::vendor_id>()))
             {
             //NVDIA
             #if defined (SN_OB_CUBLAS)
-                case PCIVendorID::NVIDIA: return true;
+                case PCIVendorID::NVIDIA: return PCIVendorID::NVIDIA;
             #endif
             //AMD
             #if defined (SN_OB_ROCBLAS)
-                case PCIVendorID::AMD: return true;
+                case PCIVendorID::AMD: return PCIVendorID::AMD;
             #endif
             //INTEL
             #if defined (SN_OB_MKLGPU)
-                case PCIVendorID::INTEL: return true;
+                case PCIVendorID::INTEL: return PCIVendorID::INTEL;
             #endif
-                default: return false;
+                default: return std::nullopt;
             }
         }
 
@@ -86,7 +86,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             for (const sycl::device& device : sycl::device::get_devices(sycl::info::device_type::gpu)) 
             {
-                if (SupportsOneMathGPU(device)) return  device;
+                if (SupportsOneMathGPU(device).has_value()) return  device;
             }
             return std::nullopt;
         }

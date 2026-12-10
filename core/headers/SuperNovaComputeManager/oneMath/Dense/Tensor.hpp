@@ -69,11 +69,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void Copy(DenseTensor out, const DenseTensor& input);
         void Fill(DenseTensor out, float value);
         DenseTensor Contiguous(const DenseTensor& input);
-        void BindQueue(sycl::queue& queue);
+        void BindQueue(sycl::queue& queue, bool force_cuda_profile = false);
         sycl::queue& ComputeQueue();
-        const DenseExecutionPolicy& policy() const noexcept;
-        bool CudaProfile() const noexcept;
-        void BeginPassCompletion(bool capture);
+        const DenseExecutionPolicy& Policy() const noexcept;
+        InstantProfiller Profile() const noexcept;
+        void BeginPassCompletion(bool capture) noexcept;
         sycl::event Tail();
         void Wait();
         void Wait(const sycl::event& tail);

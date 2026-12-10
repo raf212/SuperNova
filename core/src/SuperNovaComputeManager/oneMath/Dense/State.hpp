@@ -81,12 +81,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
         public:
             explicit UpdateInstrumentCounters(InstrumentationStates& is) noexcept: Instrumentation_(is) {}
 
-            constexpr void CountOptimizer() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.OptimizerGroups);}
-            constexpr void CountPackedGemm(size_t bytes) noexcept {Instrumentation_.Record(
+            constexpr void Optimizer() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.OptimizerGroups);}
+            constexpr void PackedGemm(size_t bytes) noexcept {Instrumentation_.Record(
                 Instrumentation_.Counters.Transfer.GemmPackBytes, bytes);}
-            constexpr void CountTemporal() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Dispatch.TemporalKernels);}
-            constexpr void CountGemm() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.GemmCalls);}
-            constexpr void CountReduction() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ReductionCalls);}
+            constexpr void Temporal() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Dispatch.TemporalKernels);}
+            constexpr void Gemm() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.GemmCalls);}
+            constexpr void Reduction() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ReductionCalls);}
         };
     };
 
