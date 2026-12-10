@@ -87,6 +87,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
             constexpr void Temporal() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Dispatch.TemporalKernels);}
             constexpr void Gemm() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.GemmCalls);}
             constexpr void Reduction() noexcept {Instrumentation_.Record(Instrumentation_.Counters.Arithmetic.ReductionCalls);}
+            constexpr void Plan(bool hit) noexcept {Instrumentation_.Record(hit ? Instrumentation_.Counters.Dispatch.PlanHits :
+                Instrumentation_.Counters.Dispatch.PlanBuilds);}
+            constexpr void Projection(size_t bytes) noexcept {Instrumentation_.Record(
+                Instrumentation_.Counters.Transfer.ProjectionBytes, bytes);}
+            void GemmPath(DenseGemmPath path, size_t tiles) noexcept;
+            void TemoralPath(bool requested, bool fused, bool tiled) noexcept;
         };
     };
 

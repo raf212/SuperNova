@@ -219,6 +219,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
     using DeviceStats = KarnelInfoOfDT::DeviceStats;
+    using UpdateInstrumentCounters = KarnelInfoOfDT::UpdateInstrumentCounters;
 
     DeviceStats::DeviceStats(DenseMathBackend backend):
         Backend(backend), Profile(InstantProfiller::Set(backend == DenseMathBackend::OneMathCPU))
@@ -239,6 +240,34 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Counters.Storage.ArenaBytes = bytes;
         Counters.Storage.PeakArenaBytes = bytes;
     }
+
+    void UpdateInstrumentCounters::GemmPath(DenseGemmPath path, size_t tiles) noexcept
+    {
+        switch (path) 
+        {
+            case DenseGemmPath::Single :
+                Instrumentation_.Record(Instrumentation_.Counters.Dispatch.SingleGemmPaths);
+                break;
+            case DenseGemmPath::Direct :
+                Instrumentation_.Record(Instrumentation_.Counters.Dispatch.DirectGemmPaths);
+                Instrumentation_.Record(Instrumentation_.Counters.Dispatch.DirectGemmTiles, tiles);
+                break;
+            case DenseGemmPath::Packed:
+                Instrumentation_.Record(Instrumentation_.Counters.Dispatch.PackedGemmPaths);
+                break;
+        }
+    }
+
+    void UpdateInstrumentCounters::TemoralPath(bool requested, bool fused, bool tiled) noexcept
+    {
+        if (tiled) Instrumentation_.Record(Instrumentation_.Counters.Dispatch.TemporalTiledLayers);
+        if (!fused)
+        {
+            Instrumentation_.Record(requested ? Instrumentation_.Counters.Dispatch.TemporalFallbackLayers : 
+                Instrumentation_.Counters.Dispatch.TemporalQueueLayers);
+        }
+    }
+
 
 }
 #endif

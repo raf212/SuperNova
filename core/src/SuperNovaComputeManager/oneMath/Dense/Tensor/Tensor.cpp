@@ -310,7 +310,32 @@ namespace BidirectionalInMemGraph::ComputerDetail
         State_->TrimScratch();
     }
 
-    
+    void SyncDenseTensor::ResetStats(bool enabled)
+    {
+        State_->Instrumentation_.Enabled = enabled;
+        State_->Instrumentation_.Counters = {};
+        if (!enabled) return;
+        State_->Instrumentation_.Counters.Storage.ArenaBytes = State_->Arena_.Bytes;
+        State_->Instrumentation_.Counters.Storage.PeakArenaBytes = State_->Arena_.Bytes;
+    }
 
+    DenseExecutionStats SyncDenseTensor::Stats() const noexcept
+    {
+        return State_->Instrumentation_.Counters;
+    }
+
+    void SyncDenseTensor::CountGemmPath(DenseGemmPath path, size_t tiles) noexcept
+    {
+        State_->CountUp.GemmPath(path, tiles);
+    }
+
+    void SyncDenseTensor::CountTemporalPath(bool requested, bool fused, bool tiled) noexcept
+    {
+        State_->CountUp.TemoralPath(requested, fused, tiled);
+    }
+
+    void SyncDenseTensor::CountPlan(bool hit) noexcept {State_->CountUp.Plan(hit);}
+
+    void SyncDenseTensor::CountProjection(size_t bytes) noexcept {return State_->CountUp.Projection(bytes);}
 #endif
 }
