@@ -23,6 +23,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     struct KarnelInfoOfDT
     {
+        template<class T>
+        struct Work
+        {
+            KarnelView<T> Dest;
+            KarnelView<const T> Source;
+            size_t End;
+        };
+
         struct TemporalLimits final
         {
             size_t Lanes{};

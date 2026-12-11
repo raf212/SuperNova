@@ -337,5 +337,41 @@ namespace BidirectionalInMemGraph::ComputerDetail
     void SyncDenseTensor::CountPlan(bool hit) noexcept {State_->CountUp.Plan(hit);}
 
     void SyncDenseTensor::CountProjection(size_t bytes) noexcept {return State_->CountUp.Projection(bytes);}
+
+    void SyncDenseTensor::CopyBlocks(std::span<const CopyBlock> blocks)
+    {
+        using Work = KarnelInfoOfDT::Work<float>;
+        constexpr size_t MAX_GROUP = 4; //unreliable
+        std::array<Work, MAX_GROUP> items{};
+        const auto Overlaps___ = [](const CopyBlock& block, const CopyBlock& other)
+        {
+            return OverLap(block.Dest, other.Dest) || OverLap(block.Dest, other.Source) ||
+                OverLap(block.Source, other.Dest);
+        };
+
+        for (size_t start = 0; start < blocks.size();) 
+        {
+            size_t count = 0, total = 0;
+            while (count < MAX_GROUP && count < (blocks.size() - start)) 
+            {
+                const CopyBlock& block =  blocks[start + count];
+                RequireSameShape(block.Dest, block.Source);
+                Work item{
+                    State_->WriteView(block.Dest),
+                    State_->View(block.Source), 0
+                };
+                if (OverLap(block.Dest, block.Source)) break;
+                const size_t elements = Elements(block.Source.Rows(), block.Source.Columns());
+                const std::span preceding = blocks.subspan(start, count);
+                if (elements > ((SIZE_MAX / (sizeof(float)) - total)) ||
+                    std::any_of(preceding.begin(), preceding.end(), [&](const CopyBlock& other){
+                        return Overlaps___(block, other);
+                })) break;
+                total += elements;
+                item.End = total;
+                item[count++] = item
+            }
+        }
+    }
 #endif
 }
