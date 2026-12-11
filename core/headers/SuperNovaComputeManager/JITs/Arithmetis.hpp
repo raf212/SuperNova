@@ -36,11 +36,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void AddBiasPair(DenseTensor out, const DenseTensor& first, const DenseTensor& second);
         void RecurrentDerivative(DenseTensor upstream, const DenseTensor hidden, 
             const DenseTensor& recurrence, bool tanh);
-        void RecurrentTemporal(DenseTensor sequence, const DenseTensor& hidden, const DenseTensor& weight,
+        bool RecurrentTemporal(DenseTensor sequence, const DenseTensor& hidden, const DenseTensor& weight,
             size_t batch, bool tanh, bool backward, bool title_weight = false, bool* title = nullptr);
         DenseTensor Relu(const DenseTensor input);
         void ReluInPlace(DenseTensor activation);
-        void ReluBackward(const DenseTensor gradient, const DenseTensor& activation);
+        void ReluBackward(DenseTensor gradient, const DenseTensor& activation);
         DenseTensor ReluBakward(const DenseTensor& gradient, const DenseTensor& activation);
         DenseTensor SumRows(const DenseTensor& input);
         DenseTensor MSE(const DenseTensor& input, const DenseTensor& target);
@@ -52,7 +52,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         );
         DenseTensor SGD(DenseTensor weigt, const DenseTensor& gradient, double lr);
         DenseTensor CrossEntropy(const DenseTensor& logits, const DenseTensor& labels);
-        std::pair<DenseTensor, DenseTensor> CrossRntropyWithGradient(const DenseTensor& logits, const DenseTensor& labels);
+        std::pair<DenseTensor, DenseTensor> CrossEntropyWithGradient(const DenseTensor& logits, const DenseTensor& labels);
         DenseTensor CrossEntropyBackward(const DenseTensor& logits, const DenseTensor& labels);
         DenseTensor CrossEntropyBackward(
             const DenseTensor& seed, 
