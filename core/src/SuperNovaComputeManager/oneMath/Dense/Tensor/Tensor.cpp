@@ -369,8 +369,24 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 })) break;
                 total += elements;
                 item.End = total;
-                item[count++] = item
+                items[count++] = item;
             }
+            if (count <= 1) 
+            {
+                Copy(blocks[start].Dest, blocks[start].Source);
+                start++;
+                continue;
+            }
+            State_->ForEach(total, [=](size_t i){
+                size_t block = 0;
+                while (i >= items[block].End) block++;
+                const size_t coordinate = i - (block ? items[block - 1].End : 0);
+                items[block].Dest[coordinate] = items[block].Source[coordinate];
+            });
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.PackedCopyGroups);
+            State_->Instrumentation_.Record(State_->Gpu() ? State_->Instrumentation_.Counters.Transfer.DeviceCopyBytes :
+                State_->Instrumentation_.Counters.Transfer.HostCopyBytes, (total * sizeof(float)));
+            start += count;
         }
     }
 #endif
