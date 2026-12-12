@@ -23,11 +23,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
         ~ParameterUpdateKernels() = default;
 
     #if defined (SN_ONEMATH_ENABLED)
+        struct Block
+        {
+            DenseTensor Weight, Gradient, First, Second;
+        };
+
+        // Blocks are submitted in order. Only pairwise independent blocks may share a launch.
+        void Apply(std::span<const Block> blocks, double lr, const AdamCoefficients* adam);
         static AdamCoefficients AdamStep(
             double lr, double beta1, double beta2, 
             double epsilon, uint64_t step
         );
-        
         void Adam(
             DenseTensor weight, DenseTensor first, DenseTensor second,
             const DenseTensor& gradient, const AdamCoefficients& coefficients
