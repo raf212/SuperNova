@@ -92,4 +92,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
     #endif
     };
 
+    template<class T>
+    struct TensorValue
+    {
+        std::vector<uint32_t> Shape;
+        std::vector<T> Data;
+    };
 }

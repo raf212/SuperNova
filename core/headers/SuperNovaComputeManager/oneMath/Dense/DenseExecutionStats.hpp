@@ -7,6 +7,7 @@
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
+    struct DenseExecutionPolicy;
 
     //Responsibility: Record the numerical operations executed by the dense computational subsystem.
     //How much numerical execution work did SuperNova request?
@@ -100,5 +101,37 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Packed = 2
     };
 
-    struct DenseExecutionPolicy;
+    enum class Opcode : uint8_t
+    {
+        Input = 0,
+        Target,
+        Parameter,
+        Transpose,
+        Matmul,
+        Addmm,
+        ReLu,
+        ReLuBackward,
+        SumRows,
+        MSE,
+        MSEBackward,
+        One,
+        Tanh,
+        TanhBackward,
+        CrossEntropy,
+        CrossEntropyBackward
+    };
+
+    enum class OptimizerKindDense : uint8_t
+    {
+        SGD = 0,
+        Adam = 1
+    };
+
+    enum class DenseRunMode
+    {
+        Predict = 0,
+        Evalute = 1,
+        Gradients = 2,
+        Train = 3
+    };
 }
