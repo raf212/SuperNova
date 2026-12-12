@@ -150,8 +150,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     void SyncDenseTensor::StateOfADT::TrimScratch()
     {
-        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStates::IdleByteBudget/ sizeof(float));
-        if (Arena_.Bytes <= ArenaStates::IdleByteBudget) return;
+        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStats::IdleByteBudget/ sizeof(float));
+        if (Arena_.Bytes <= ArenaStats::IdleByteBudget) return;
         size_t remaining = IDLE_FLOAT_BUDGET;
         std::erase_if(Arena_.Allocation, [&](const auto& entry){
             if (entry.second.use_count() != 1) return false;
@@ -218,9 +218,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    using DeviceStates = KarnelInfoOfDT::DeviceStates;
+    using DeviceStats = KarnelInfoOfDT::DeviceStats;
+    using UpdateInstrumentCounters = KarnelInfoOfDT::UpdateInstrumentCounters;
 
-    DeviceStates::DeviceStates(DenseMathBackend backend):
+    DeviceStats::DeviceStats(DenseMathBackend backend):
         Backend(backend), Profile(InstantProfiller::Set(backend == DenseMathBackend::OneMathCPU))
     {
         if (backend == DenseMathBackend::OneMathCPU) 
@@ -231,7 +232,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
     }
 
-    void KarnelInfoOfDT::InstrumentationStates::Reset(bool enabled, size_t bytes) noexcept
+    void KarnelInfoOfDT::InstrumentationStats::Reset(bool enabled, size_t bytes) noexcept
     {
         Enabled = enabled;
         Counters = {};
@@ -239,6 +240,34 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Counters.Storage.ArenaBytes = bytes;
         Counters.Storage.PeakArenaBytes = bytes;
     }
+
+    void UpdateInstrumentCounters::GemmPath(DenseGemmPath path, size_t tiles) noexcept
+    {
+        switch (path) 
+        {
+            case DenseGemmPath::Single :
+                Instrumentation_.Record(Instrumentation_.Counters.Dispatch.SingleGemmPaths);
+                break;
+            case DenseGemmPath::Direct :
+                Instrumentation_.Record(Instrumentation_.Counters.Dispatch.DirectGemmPaths);
+                Instrumentation_.Record(Instrumentation_.Counters.Dispatch.DirectGemmTiles, tiles);
+                break;
+            case DenseGemmPath::Packed:
+                Instrumentation_.Record(Instrumentation_.Counters.Dispatch.PackedGemmPaths);
+                break;
+        }
+    }
+
+    void UpdateInstrumentCounters::TemoralPath(bool requested, bool fused, bool tiled) noexcept
+    {
+        if (tiled) Instrumentation_.Record(Instrumentation_.Counters.Dispatch.TemporalTiledLayers);
+        if (!fused)
+        {
+            Instrumentation_.Record(requested ? Instrumentation_.Counters.Dispatch.TemporalFallbackLayers : 
+                Instrumentation_.Counters.Dispatch.TemporalQueueLayers);
+        }
+    }
+
 
 }
 #endif

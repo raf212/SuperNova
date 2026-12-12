@@ -23,6 +23,15 @@ namespace BidirectionalInMemGraph::ComputerDetail
         size_t AccessibleElements;
     };
 
+    inline constexpr bool HOST_GEMM_REQUIRES_FULL_PITCH = 
+    #if defined (SN_OB_NETLIB) && !defined (SN_OB_OPENBLAS) && !defined (SN_OB_MKLCPU) && !defined (SN_OB_ARMPL)
+        false;
+    #else
+        true;
+    #endif
+
+    size_t GemmSpan(int64_t row, int64_t columns, int64_t stride, bool full_pitch);
+
     // Host-pointer CPU entry point. The borrowed spans are available on return.
     void HostOneMathGemm(
         sycl::queue& queue,

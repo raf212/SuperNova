@@ -34,20 +34,20 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     struct PolicyValuesD final
     {
-        static constexpr std::string_view Auto = "auto";
+        static constexpr std::string Auto = "auto";
 
         // GEMM strategies
-        static constexpr std::string_view Direct = "direct";
-        static constexpr std::string_view Packed = "packed";
+        static constexpr std::string Direct = "direct";
+        static constexpr std::string Packed = "packed";
 
         // Recurrent strategies
-        static constexpr std::string_view Queue = "queue";
-        static constexpr std::string_view Temporal = "temporal";
-        static constexpr std::string_view Tiled = "tiled";
+        static constexpr std::string Queue = "queue";
+        static constexpr std::string Temporal = "temporal";
+        static constexpr std::string Tiled = "tiled";
 
         // Feature overrides
-        static constexpr std::string_view Disabled = "0";
-        static constexpr std::string_view Enabled = "1";
+        static constexpr std::string Disabled = "0";
+        static constexpr std::string Enabled = "1";
     };
 
     struct PolicyThresholdsD final
@@ -74,15 +74,23 @@ namespace BidirectionalInMemGraph::ComputerDetail
         RecurrentStratagyD Recurrent_ = RecurrentStratagyD::Auto;
         std::optional<bool> GroupUpdates_, GroupPacks_, EventTail_, PrefixHistory_;
 
-        static std::optional<std::string_view> Environment_(const char* key)
+        static std::optional<std::string> Environment_(const char* key)
         {
+        #if defined (_MSC_VER)
+            char* buffer = nullptr;
+            const auto result = ::_dupenv_s(&buffer, nullptr, key);
+            const std::unique_ptr<char, decltype(&std::free)>value(buffer, &std::free);
+            if (result == 0 && value) return std::string(value.get());
+        #else
             if (const char* value = std::getenv(key)) return value;
+        #endif
+        
             return std::nullopt;
         }
 
         static std::optional<bool> Switch_(const char* key)
         {
-            const std::optional<std::string_view> value = Environment_(key);
+            const std::optional<std::string> value = Environment_(key);
             if (!value) return std::nullopt;
             if (*value == PolicyValuesD::Disabled) return false;
             if (*value == PolicyValuesD::Enabled) return true;
@@ -94,8 +102,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         static DenseExecutionPolicy FromEnvironment()
         {
-            const std::string_view gemm = Environment_(KeysOfDensePolicy::GemmStrategy).value_or(PolicyValuesD::Auto);
-            const std::string_view rnn = Environment_(KeysOfDensePolicy::RecurrentStrategy).value_or(PolicyValuesD::Auto);
+            const std::string gemm = Environment_(KeysOfDensePolicy::GemmStrategy).value_or(PolicyValuesD::Auto);
+            const std::string rnn = Environment_(KeysOfDensePolicy::RecurrentStrategy).value_or(PolicyValuesD::Auto);
             GemmStrategyD gemm_stratgy = GemmStrategyD::Auto;
             RecurrentStratagyD recurrent = RecurrentStratagyD::Auto;
             if (gemm == PolicyValuesD::Direct) gemm_stratgy = GemmStrategyD::Direct;

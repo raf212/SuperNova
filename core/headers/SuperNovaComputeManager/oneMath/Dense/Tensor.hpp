@@ -62,6 +62,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         static DenseTensor BorrowWritable(float* data, int64_t rows, int64_t columns,
             int64_t stride, size_t extent, DenseMathBackend device);
     #if defined (SN_ONEMATH_ENABLED)
+        struct CopyBlock final
+        {
+            DenseTensor Dest, Source;
+        };
+
         DenseTensor Empty(int64_t rows, int64_t columns, bool zero = false);
         // Device transfers are enqueued. Keep host storage alive until Wait().
         DenseTensor Upload(std::span<const float> values, int64_t rows, int64_t columns);
@@ -83,6 +88,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void CountPlan(bool hit) noexcept;
         void CountGemmPath(DenseGemmPath path, size_t tiles) noexcept;
         void CountTemporalPath(bool requested, bool fused, bool tiled) noexcept;
+        void CopyBlocks(std::span<const CopyBlock> blocks);
     #endif
     };
 
