@@ -138,8 +138,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
-    void ArithmetiOfDT::AddBias(DenseTensor out, const DenseTensor &bias)
+    void ArithmetiOfDT::AddBias(DenseTensor out, const DenseTensor &bias, DenseActivation activation)
     {
+        (void)activation;
         if (bias.Rows() != 1 || bias.Columns() != out.Columns()) 
         {
             throw std::invalid_argument("Dense bias must have one row matching the output width");
