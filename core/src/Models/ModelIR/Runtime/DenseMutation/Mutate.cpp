@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include "State.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense
@@ -196,8 +199,9 @@ namespace BidirectionalInMemGraph::GMI::Dense
         return true;
     }
 
-    PassStatus DenseMutationEngine::ExecuteCPU(uint64_t revision, PassAccess access, const CPUWork &work)
+    PassStatus DenseMutationEngine::ExecuteCPU(uint64_t revision, PassAccess access, const CPUWork &work, bool inspact)
     {
+        (void)inspact;
         StateDM& state = *State_;
         if (UseGPU()) throw std::logic_error("Dense parameters reside inside GPU");
         const bool write = access == PassAccess::Write;
@@ -546,8 +550,9 @@ namespace BidirectionalInMemGraph::GMI::Dense
     }
 
 #if defined (SN_ACPP_ENABLED)
-    PassStatus DenseMutationEngine::SubmitGPU(uint64_t revision, PassAccess access, const GPUWork &work)
+    PassStatus DenseMutationEngine::SubmitGPU(uint64_t revision, PassAccess access, const GPUWork &work, bool inspact)
     {
+        (void)inspact;
         StateDM& state = *State_;
         DMEState::Cache& cache = state.Cache_;
         DMEState::StateGPUCache& device = state.GPUCache_;
