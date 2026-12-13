@@ -21,6 +21,15 @@ namespace BidirectionalInMemGraph
         
         static constexpr uint8_t FORMAT_VERSION = 3u;
 
+        // Groups describe consecutive slots. IDs remain Fabric-wide.
+        struct SlotLayoutGroup final
+        {
+            uint32_t SlotCount{};
+            uint32_t CellCount{};
+            uint32_t BatchCapacity{};
+            uint16_t RegionMask{};
+        };
+
         enum class FabricBackigOwnership : uint8_t
         {
             NONE = 0,

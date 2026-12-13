@@ -25,7 +25,7 @@ struct StorageAllocationDef
             cache.ActiveRegionMask_ == UNSIGNED_ZERO ||
             (cache.ActiveRegionMask_ & ~ADS::ValidRegionMask()) ||
             cache.MatrixBatchCapacity_ == UNSIGNED_ZERO ||
-            cache.ModelDiaphragm_.ModelCount_ == GMI::ModelDependency::INVALID_MODEL_IDX ||
+            cache.ModelDiaphragm_.ModelCount_ == GMI::MAX_MODEL_COUNT ||
             cache.ModelDiaphragm_.DynamicsRevision_ == UNSIGNED_ZERO
         ) 
         {

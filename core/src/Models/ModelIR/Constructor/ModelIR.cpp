@@ -133,7 +133,7 @@ namespace BidirectionalInMemGraph::GMI
     bool ModelIR::Valid(uint32_t slot_count) const noexcept
     {
         if (
-            Description.size() >= ModelDependency::INVALID_MODEL_IDX ||
+            Description.size() >= MAX_MODEL_COUNT ||
             Dependencies.size() > ADS::APC_INDEX_BOUND_SENTINAL
         ) 
         {
@@ -263,7 +263,7 @@ namespace BidirectionalInMemGraph::GMI
         uint32_t slot_count
     ) noexcept
     {
-        if (models.size() >= ModelDependency::INVALID_MODEL_IDX) return false;
+        if (models.size() >= MAX_MODEL_COUNT) return false;
         try 
         {
             ModelIRBuildStorage candidate{};
