@@ -5,25 +5,36 @@
 
 namespace BidirectionalInMemGraph 
 {
+    using CFC = CoreOfFabricCoordinator;
 
-    bool CoreOfFabricCoordinator::IsValidEdgeTable(FabricSegments table_class) noexcept
+    bool CFC::IsValidEdgeTable(FabricSegments table_class) noexcept
     {
         return
             table_class == FabricSegments::VALUE_PARENT_EDGE_TABLE_H ||
             table_class == FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V;
     }
 
-    size_t CoreOfFabricCoordinator::DefaultFabricAlignment16Cell(size_t value) noexcept
+    size_t CFC::DefaultFabricAlignment16Cell(size_t value) noexcept
     {
         const uint8_t alignment_value_15 = 16 - 1;
         return (value + alignment_value_15) & ~static_cast<size_t>(alignment_value_15);
     }
 
-    uint64_t CoreOfFabricCoordinator::GetStartingOfAnyFabricTable_(FabricSegments table_class) noexcept
+    uint64_t CFC::GetStartingOfAnyFabricTable_(FabricSegments table_class) noexcept
     {
-        const uint64_t offset = static_cast<uint64_t>(table_class) * CoreOfFabricCoordinator::RECORD_BOOK_WIDTH;
+        const uint64_t offset = static_cast<uint64_t>(table_class) * CFC::RECORD_BOOK_WIDTH;
         const uint64_t entry = DefaultFabricAlignment16Cell(FABRIC_UNIT_COUNT)  + offset;
         return entry;        
+    }
+
+    CFC::SlotLayoutRecord CFC::FabricCache::UniformSlotLayout(uint32_t slot) const noexcept
+    {
+        return {
+            uint64_t{slot} * PerAPCRuntimeCellCount_,
+            uint64_t{slot} * MatrixViewRowCellCount_,
+            PerAPCRuntimeCellCount_, MatrixBatchCapacity_,
+            ActiveRegionMask_, GMI::NO_MODEL, slot
+        };
     }
 
 namespace GMI {
