@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once 
+
 #include "../../AdaptivePackedCellContainer/AdaptivePackedCellContainer.hpp"
 #include "../../Models/ModelIR/Constructor/DenseModelIR.hpp"
 
@@ -14,7 +18,7 @@ namespace BidirectionalInMemGraph
         static constexpr size_t WORK_RECORD_WIDTH_OF_FABRIC = 0u;
         static constexpr size_t DEFAULT_FABRIC_CONTROLIO_LENGTH = 512u;
         ///--------------------------
-
+        
         static constexpr uint8_t FORMAT_VERSION = 3u;
 
         enum class FabricBackigOwnership : uint8_t
@@ -28,6 +32,12 @@ namespace BidirectionalInMemGraph
         {
             ON_DEMAND = 0,
             PRE_TOUCHED = 1
+        };
+
+        enum class RecordBookInternalIndexing : uint8_t
+        {
+            BEGIN64 = 0,
+            END64 = 1,
         };
 
         struct FabricInitConf final
@@ -85,9 +95,7 @@ namespace BidirectionalInMemGraph
             uint64_t Reserved_[1]{};
             FabricCache* Construct(uint64_t* data) noexcept
             {
-                return std::construct_at(
-                    reinterpret_cast<FabricCache*>(data), *this
-                );
+                return std::construct_at(reinterpret_cast<FabricCache*>(data), *this);
             }
         };
 
@@ -117,39 +125,9 @@ namespace BidirectionalInMemGraph
             }
         };
         
-        enum class RecordBookInternalIndexing : uint8_t
-        {
-            BEGIN64 = 0,
-            END64 = 1,
-        };
-        static constexpr uint8_t RECORD_BOOK_WIDTH = static_cast<uint8_t>(RecordBookInternalIndexing::END64) + 1u;
-
-
-        static constexpr uint8_t FABRIC_UNIT_COUNT = sizeof(FabricCache) / sizeof(uint64_t);
-
-        static constexpr bool IsValidEdgeTable(FabricSegments table_class) noexcept
-        {
-            return
-                table_class == FabricSegments::VALUE_PARENT_EDGE_TABLE_H ||
-                table_class == FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V;
-        }
-
-        static constexpr size_t DefaultFabricAlignment16Cell(size_t value) noexcept
-        {
-            const uint8_t alignment_value_15 = 16 - 1;
-            return (value + alignment_value_15) & ~static_cast<size_t>(alignment_value_15);
-        }
-
-        static constexpr uint64_t GetStartingOfAnyFabricTable_(
-            FabricSegments table_class
-        ) noexcept
-        {
-            const uint64_t offset = static_cast<uint64_t>(table_class) * CoreOfFabricCoordinator::RECORD_BOOK_WIDTH;
-            const uint64_t entry = DefaultFabricAlignment16Cell(FABRIC_UNIT_COUNT)  + offset;
-            return entry;        
-        }
-
-        static constexpr uint8_t RECORD_BOOK_INTERNAL_SEGMENT_COUNT = static_cast<uint8_t>(FabricSegments::SEGMENT_POOL) + 1;
+        static bool IsValidEdgeTable(FabricSegments table_class) noexcept;
+        static size_t DefaultFabricAlignment16Cell(size_t value) noexcept;
+        static uint64_t GetStartingOfAnyFabricTable_(FabricSegments table_class) noexcept;
 
         struct FabricSegmentBounds
         {
@@ -158,40 +136,21 @@ namespace BidirectionalInMemGraph
             FabricSegments OwnerTableOfTheBounds{};
             bool IsValid = false;  
         };
+
+        static constexpr uint8_t RECORD_BOOK_WIDTH = static_cast<uint8_t>(RecordBookInternalIndexing::END64) + 1u;
+        static constexpr uint8_t FABRIC_UNIT_COUNT = sizeof(FabricCache) / sizeof(uint64_t);
+        static constexpr uint8_t RECORD_BOOK_INTERNAL_SEGMENT_COUNT = static_cast<uint8_t>(FabricSegments::SEGMENT_POOL) + 1;
     };
 
     namespace GMI
     {
         using CFC = CoreOfFabricCoordinator;
-
         // Each model's 64-byte description owns its configuration and
         // incoming-dependency ranges. The array data is flat/relocatable.
         // Directory order: Descriptions, Dependencies, Layers, LayerAPCs, Dynamics.
         static ModelIR GetModelIR(
             const CFC::FabricCache& cache,
             const uint64_t* hot
-        ) noexcept
-        {
-            const std::byte* cursor = reinterpret_cast<const std::byte*>(
-                hot + cache.ModelDiaphragm_.LocalDirectoryBeginIdx_
-            );
-
-            ModelIR result{};
-            const auto Take___ = [&cursor]<class T>(size_t count) noexcept -> std::span<const T>
-            {
-                const T* ptr = reinterpret_cast<const T*>(cursor);
-                cursor += count * sizeof(T);
-                return {ptr, count};
-            };
-
-            result.Description = Take___.template operator()<IndividualModelDescription>(cache.ModelDiaphragm_.ModelCount_);
-            result.Dependencies = Take___.template operator()<ModelDependency>(cache.ModelDiaphragm_.ModelDependencyCount_);
-            result.Layers = Take___.template operator()<LayerDescription>(cache.ModelDiaphragm_.LayerCount_);
-            result.LayerAPCs = Take___.template operator()<ModelAPC>(cache.ModelDiaphragm_.APCRecordCount_);
-            result.Dynamics = {cursor, cache.ModelDiaphragm_.ModelDynamicsByteCount_};
-            return result;
-        }
+        ) noexcept;
     }
-
-
 }

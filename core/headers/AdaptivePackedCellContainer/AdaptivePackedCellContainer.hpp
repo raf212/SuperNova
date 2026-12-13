@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once 
 #include "FabricToAPCLinker.hpp"
 
@@ -30,7 +33,8 @@ static_assert(__cpp_lib_atomic_wait, "C++ must suppoet atomic wait/notify");
         {
             COMMITTED = 0,
             INVALID = 1,
-            RETRY = 2
+            RETRY = 2,
+            UNSUPPORTED = 3
         };
 
         MutationResult AddParent(
