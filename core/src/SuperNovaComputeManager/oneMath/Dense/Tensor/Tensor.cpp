@@ -310,5 +310,84 @@ namespace BidirectionalInMemGraph::ComputerDetail
         State_->TrimScratch();
     }
 
+    void SyncDenseTensor::ResetStats(bool enabled)
+    {
+        State_->Instrumentation_.Enabled = enabled;
+        State_->Instrumentation_.Counters = {};
+        if (!enabled) return;
+        State_->Instrumentation_.Counters.Storage.ArenaBytes = State_->Arena_.Bytes;
+        State_->Instrumentation_.Counters.Storage.PeakArenaBytes = State_->Arena_.Bytes;
+    }
+
+    DenseExecutionStats SyncDenseTensor::Stats() const noexcept
+    {
+        return State_->Instrumentation_.Counters;
+    }
+
+    void SyncDenseTensor::CountGemmPath(DenseGemmPath path, size_t tiles) noexcept
+    {
+        State_->CountUp.GemmPath(path, tiles);
+    }
+
+    void SyncDenseTensor::CountTemporalPath(bool requested, bool fused, bool tiled) noexcept
+    {
+        State_->CountUp.TemoralPath(requested, fused, tiled);
+    }
+
+    void SyncDenseTensor::CountPlan(bool hit) noexcept {State_->CountUp.Plan(hit);}
+
+    void SyncDenseTensor::CountProjection(size_t bytes) noexcept {return State_->CountUp.Projection(bytes);}
+
+    void SyncDenseTensor::CopyBlocks(std::span<const CopyBlock> blocks)
+    {
+        using Work = KarnelInfoOfDT::Work<float>;
+        constexpr size_t MAX_GROUP = 4; //unreliable
+        std::array<Work, MAX_GROUP> items{};
+        const auto Overlaps___ = [](const CopyBlock& block, const CopyBlock& other)
+        {
+            return OverLap(block.Dest, other.Dest) || OverLap(block.Dest, other.Source) ||
+                OverLap(block.Source, other.Dest);
+        };
+
+        for (size_t start = 0; start < blocks.size();) 
+        {
+            size_t count = 0, total = 0;
+            while (count < MAX_GROUP && count < (blocks.size() - start)) 
+            {
+                const CopyBlock& block =  blocks[start + count];
+                RequireSameShape(block.Dest, block.Source);
+                Work item{
+                    State_->WriteView(block.Dest),
+                    State_->View(block.Source), 0
+                };
+                if (OverLap(block.Dest, block.Source)) break;
+                const size_t elements = Elements(block.Source.Rows(), block.Source.Columns());
+                const std::span preceding = blocks.subspan(start, count);
+                if (elements > ((SIZE_MAX / (sizeof(float)) - total)) ||
+                    std::any_of(preceding.begin(), preceding.end(), [&](const CopyBlock& other){
+                        return Overlaps___(block, other);
+                })) break;
+                total += elements;
+                item.End = total;
+                items[count++] = item;
+            }
+            if (count <= 1) 
+            {
+                Copy(blocks[start].Dest, blocks[start].Source);
+                start++;
+                continue;
+            }
+            State_->ForEach(total, [=](size_t i){
+                size_t block = 0;
+                while (i >= items[block].End) block++;
+                const size_t coordinate = i - (block ? items[block - 1].End : 0);
+                items[block].Dest[coordinate] = items[block].Source[coordinate];
+            });
+            State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.PackedCopyGroups);
+            State_->Instrumentation_.Record(State_->Gpu() ? State_->Instrumentation_.Counters.Transfer.DeviceCopyBytes :
+                State_->Instrumentation_.Counters.Transfer.HostCopyBytes, (total * sizeof(float)));
+            start += count;
+        }
+    }
 #endif
 }

@@ -1,11 +1,16 @@
-#pragma once 
-#include "../../../NeuromorphicTimeSpace/APCFinilizer.hpp"
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
 #include "../../../SuperNovaComputeManager/Computer.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense
 {
     using Vect2DU64 = std::vector<std::vector<uint64_t>>;
     using MdlSnapCPtr = std::shared_ptr<const ModelSnapshot>;
+
+    inline constexpr size_t MIN_MUTATION_LEAD = 3;
     
     struct DenseMutationConfig final
     {
@@ -26,12 +31,19 @@ namespace BidirectionalInMemGraph::GMI::Dense
         uint32_t Position{};
     };
 
+    enum class MutationClock : uint8_t
+    {
+        Execution = 0,
+        Update = 1
+    };
+
     struct MutationRequest final
     {
         uint64_t ExpectedRevision{};
         uint64_t TargetPass{};
         uint64_t NextPass{}; // Inclusive publication deadline.
         std::vector<BlockEdit> Edits;
+        MutationClock Clock{MutationClock::Execution};
     };
 
     enum class MutationStatus : uint8_t
@@ -53,13 +65,20 @@ namespace BidirectionalInMemGraph::GMI::Dense
     // with this image. Physical addresses are resolved again on restore.
     struct DenseMutationImage final
     {
-        static constexpr uint32_t FORMAT_VERSION = 2u;
+        static constexpr uint32_t FORMAT_VERSION = 3u;
 
         struct RegionImage final
         {
             ModelAPC APC;
             MacroColumnOfAPC Region{};
             std::vector<std::byte> Bytes{};
+        };
+
+        struct PendingImage
+        {
+            Vect2DU64 Layers;
+            uint64_t Target{}, Deadline{};
+            MutationClock Clock{MutationClock::Execution};
         };
 
         uint32_t Version{FORMAT_VERSION};
@@ -70,11 +89,18 @@ namespace BidirectionalInMemGraph::GMI::Dense
         uint64_t LastPass{};
         Vect2DU64 Layers;
         std::vector<RegionImage> Regions;
+        std::optional<PendingImage> Pending;
     };
 
     class DenseMutationEngine final
     {
+        friend class DenseTrainer;
         struct StateDM;
+
+        using ValidateOpen = std::function<void(const ModelSnapshot&, const ModelSnapshot&, bool)>;
+
+        DenseMutationEngine(std::shared_ptr<APCFinilizer>fabric, uint32_t instance, DenseMutationConfig config,
+            const DenseMutationImage* restore, const ValidateOpen& validate);
 
         std::unique_ptr<StateDM> State_;
 
@@ -102,10 +128,13 @@ namespace BidirectionalInMemGraph::GMI::Dense
         // Pass IDs come only from successful admissions to the execution interface.
         // Advance attempts the boundary before the next admission.
         uint64_t LastPass() const;
+        void CheckHealth() const;
 
         MutationStatus Prepare(MutationRequest request);
 
         MutationStatus Advance();
+        // Publish a ready update-clock edit before the next write without advancing either clock.
+        MutationStatus AdvanceUpdate();
 
         bool Cancel();
 
@@ -115,7 +144,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         // covering every numerical and descriptor access. 
         // External work must be joined to that queue before returning.
         using CPUWork = std::function<void(const DensePass&)>;
-        PassStatus ExecuteCPU(uint64_t revision, PassAccess access, const CPUWork& work);
+        PassStatus ExecuteCPU(uint64_t revision, PassAccess access, const CPUWork& work, bool inspact = false);
 
         DenseMutationImage Capture() {return Capture_(false);}
 
@@ -130,8 +159,20 @@ namespace BidirectionalInMemGraph::GMI::Dense
             sycl::queue&, const DensePass&, DevicePlan
         )>;
 
-        PassStatus SubmitGPU(uint64_t revision, PassAccess access, const GPUWork& work);
+        PassStatus SubmitGPU(uint64_t revision, PassAccess access, const GPUWork& work, bool inspact = false);
     #endif
     };
+
+
+namespace Detail {
+    // Both trainers publish immediately before the target admission.
+    // A deadline is exclusive in units of already-completed work.
+    constexpr MutationStatus CheckMutationBoundry(uint64_t completed, uint64_t target, uint64_t deadline) noexcept
+    {
+        if (completed >= deadline) return MutationStatus::Expired;
+        if (target > completed && (target - completed) > 1) return MutationStatus::TooEarly;
+        return MutationStatus::Prepared;
+    }
+}
 
 }
