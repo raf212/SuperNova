@@ -148,7 +148,7 @@ namespace BidirectionalInMemGraph
         // Each model's 64-byte description owns its configuration and
         // incoming-dependency ranges. The array data is flat/relocatable.
         // Directory order: Descriptions, Dependencies, Layers, LayerAPCs, Dynamics.
-        static ModelIR GetModelIR(
+        ModelIR GetModelIR(
             const CFC::FabricCache& cache,
             const uint64_t* hot
         ) noexcept;

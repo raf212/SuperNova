@@ -27,7 +27,7 @@ namespace BidirectionalInMemGraph
     }
 
 namespace GMI {
-    static ModelIR GetModelIR(
+    ModelIR GetModelIR(
         const CFC::FabricCache& cache,
         const uint64_t* hot
     ) noexcept
