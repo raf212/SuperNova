@@ -182,7 +182,7 @@ namespace BidirectionalInMemGraph
 
     bool SlabToFabricConverterAndCordinator::__InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept
     {
-        for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments__) 
+        for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments) 
         {
             WriteARecordBookOfTSCEntry_(
                 range.OwnerTableOfTheBounds, 
@@ -191,7 +191,7 @@ namespace BidirectionalInMemGraph
             );
         }
 
-        const CFC::FabricSegmentBounds& matrix_table_bounds = layout.DefaultSegments__[
+        const CFC::FabricSegmentBounds& matrix_table_bounds = layout.DefaultSegments[
             static_cast<uint8_t>(FabricSegments::MATRIX_VIEW_TABLE)
         ];
 
@@ -387,7 +387,7 @@ namespace BidirectionalInMemGraph
         StorageAllocationDef layout{};
         CFC::FabricCache expected = *FabCache_;
         if (!layout.BuildStorage(expected)) return false;
-        for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments__) 
+        for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments) 
         {
             if (
                 range.BeginIndex != range.EndIndex &&
