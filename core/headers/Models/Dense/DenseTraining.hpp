@@ -60,7 +60,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
     };
 
     template<class T>
-    struct RunResultDense
+    struct RunResultDense_t
     {
         uint64_t Revision{}, Pass{};
         size_t Rows{}, Columns{};
@@ -69,30 +69,35 @@ namespace BidirectionalInMemGraph::GMI::Dense
         std::vector<TensorValueF32> Gradients;
         std::vector<float> InputGradient;
     };
-    using RunResultDF32 = RunResultDense<float>;
-    
-    struct TrainingCheckpointDense final
+
+    template<class T>
+    struct TrainingCheckpointDense_t final
     {
         DenseMutationImage Fabric;
         ProgramDense Program;
         OptimizerDense Optimizer;
         uint64_t Step{};
-        std::vector<MomentImageDense<float>> Moments{};
+        std::vector<MomentImageDense<T>> Moments{};
     };
 
     class DenseTrainer final
     {
-        struct StateTrain;
-        std::unique_ptr<StateTrain> State_;
+        struct StateFnn;
+        std::unique_ptr<StateFnn> State_;
     public:
+        template<class T>
         DenseTrainer(std::unique_ptr<APCFinilizer> fabric, uint32_t instance, DenseMutationConfig config,
-            ProgramDense program, OptimizerDense optimizer, DenseMathBackend backend, const TrainingCheckpointDense* restore = nullptr);
+            ProgramDense program, OptimizerDense optimizer, DenseMathBackend backend, const TrainingCheckpointDense_t<T> restore = nullptr);
         ~DenseTrainer();
 
-        RunResultDF32 Run(const DenseBatch& batch, DenseRunMode mode, bool prediction = true, bool loss = true);
+        template<class T>
+        RunResultDense_t<T> Run(const DenseBatch& batch, DenseRunMode mode, bool prediction = true, bool loss = true);
         std::vector<TensorValueF32> ReadParameters();
         void WarmUp(const DenseBatch& batch);
-        TrainingCheckpointDense Capture();
+
+        template<class T>
+        TrainingCheckpointDense_t<T> Capture();
+
         void ResetStats(bool enabled);
         DenseExecutionStats Stats() const;
         MdlSnapCPtr Model() const noexcept;

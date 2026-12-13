@@ -68,12 +68,78 @@ namespace BidirectionalInMemGraph::GMI::Dense
         size_t StateRows{};
         std::vector<T> Hidden;
     };
-    using RecurrentCheckpointF32 = RecurrentCheckpoint_t<float>;
 
     template<class T>
     struct RecurrentResult_t final
     {
+        uint64_t Revision{}, Update{};
+        std::optional<T> Loss;
+        std::vector<T> Predictions, FinalHidden, InputGradient, InitialHiddenGradient;
+        RecurrentValues<T> Gradients;
+    };
 
+    template<class T>
+    struct RecurrentBatch_t
+    {
+        std::span<const T> Inputs;
+        std::span<const T> Targets;
+        size_t Steps{}, Rows{};
+        // Time-major inputs and targets. FinalStepLoss uses one batch of targets.
+        // CrossEntropy uses one class index per prediction row included in the loss.
+        // An explicit initial hidden state uses layer, batch, then active slot order.
+        std::span<const T> InitialHidden;
+        bool CarryState{};
+    };
+
+    // Stacked vanilla recurrent layers with an affine readout per time step.
+    // Layers share an active slot list. The layer and parameter family remain
+    // part of each physical coordinate, including both axes of each W_hh.
+    struct RecurrentActiveState final
+    {
+        uint64_t Revision{}, Update{};
+        std::vector<size_t> Active;
+        // Indexed by parameter family; an absent bias has no APC
+        std::vector<std::optional<std::pair<uint32_t, uint32_t>>> Regions;
+    };
+
+    class RecurrentTrainer final 
+    {
+        struct StateRnn;
+        std::unique_ptr<StateRnn> State_;
+
+    public:
+        template<class T>
+        RecurrentTrainer(RecurrentShape shape, size_t hidden_width, const RecurrentValues<T>& parameters, 
+            OptimizerDense optimizer, uint64_t reserved_seed = 0);
+        
+        template<class T>
+        RecurrentTrainer(RecurrentShape shape, size_t hidden_width, const RecurrentValues<T>& parameters, 
+            OptimizerDense optimizer, uint64_t reserved_seed, DenseMathBackend backend);
+
+        template<class T>
+        explicit RecurrentTrainer(const RecurrentCheckpoint_t<T>& checkpoint);
+        template<class T>
+        RecurrentTrainer(const RecurrentCheckpoint_t<T>& checkpoint, DenseMathBackend backend);
+        ~RecurrentTrainer();
+        
+        template<class T>
+        RecurrentResult_t<T> Run(const RecurrentBatch_t<T>& batch, DenseRunMode mode, bool retuen_outputs = true,
+            bool last_prediction_only = false, bool return_loss = true);
+
+        template<class T>
+        RecurrentCheckpoint_t<T> Capture() const;
+
+        size_t ActiveWidth() const;
+        RecurrentActiveState ActiveState() const;
+        void ResetStates(bool enabled);
+        DenseExecutionStats Stats() const;
+        RecurrentShape Shape() const noexcept;
+        void ResetHidden();
+        MutationStatus Advance();
+        MutationStatus Prepare(uint64_t expected_revision, std::vector<size_t> active,
+            uint64_t target_update, uint64_t deadline_update);
+        bool Cancel();
+        MutationStatus SetActive(uint64_t expected_revision, std::vector<size_t> active);
     };
 
 }
