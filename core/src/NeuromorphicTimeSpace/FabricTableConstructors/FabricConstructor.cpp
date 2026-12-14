@@ -1,31 +1,32 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph
 {
     using HAS = HandleOfAPCStatic;
+    using CFC = CoreOfFabricCoordinator;
 
-
-    ADS::RangeOfAPC FabricConstructor::GetSegmentPoolRange(uint64_t single_description_index) noexcept
+    CFC::SlotLayoutRecord FabricConstructor::SlotLayout_(uint32_t slot) const noexcept
     {
-        ADS::RangeOfAPC desired_segment_pool_range{};
+        if (!FabCache_ || slot >= FabCache_->CountOfAPC_) return {};
 
-        if (
-            single_description_index >= FabCache_->CountOfAPC_ ||
-            FabCache_->PerAPCRuntimeCellCount_ == UNSIGNED_ZERO
-        )
-        {
-            return desired_segment_pool_range;
-        }
+        CFC::SlotLayoutRecord profile{};
+        const uint64_t offset = FabCache_->SlotLayoutTableBegin() + (uint64_t{slot} * CFC::SLOT_LAYOUT_CELLS);
+        std::memcpy(&profile, (DisposableFCache___.SlabBasePtr_ + offset), sizeof(profile));
+        return profile;
+    }
 
-        const uint64_t apc_count_offset = single_description_index * FabCache_->PerAPCRuntimeCellCount_;
-        desired_segment_pool_range.BeginIndex = FabCache_->SegmentPoolBegin_ + static_cast<size_t>(apc_count_offset);
-        desired_segment_pool_range.EndIndex = desired_segment_pool_range.BeginIndex + static_cast<size_t>(FabCache_->PerAPCRuntimeCellCount_);
-        desired_segment_pool_range.IsValid =
-            desired_segment_pool_range.BeginIndex >= FabCache_->SegmentPoolBegin_ &&
-            desired_segment_pool_range.BeginIndex < desired_segment_pool_range.EndIndex &&
-            desired_segment_pool_range.EndIndex <= FabCache_->SlabCellCount_;
-
-        return desired_segment_pool_range;
+    ADS::RangeOfAPC FabricConstructor::GetSegmentPoolRange(uint32_t slot) noexcept
+    {
+        if (!FabCache_ || slot >= FabCache_->CountOfAPC_) return {};
+        const CFC::SlotLayoutRecord profile = SlotLayout_(slot);
+        const uint64_t availavle = FabCache_->SlabCellCount_ - FabCache_->SegmentPoolBegin_;
+        if (profile.CellCapacity == 0 || profile.NumericalOffset > availavle ||
+            profile.CellCapacity > (availavle - profile.NumericalOffset)) return {};
+        const size_t begin = FabCache_->SegmentPoolBegin_ + profile.NumericalOffset;
+        return {begin, (begin + profile.CellCapacity), true};
     }
 
     bool FabricConstructor::ReadAFabricU64Directly(
@@ -152,7 +153,6 @@ namespace BidirectionalInMemGraph
         return true;
     }
 
-
     void FabricConstructor::RefreshNumericalBase_() noexcept
     {
         DisposableFCache___.StorageBasePtr_ = NumericalBacking__.DataPtr() ? 
@@ -191,37 +191,11 @@ namespace BidirectionalInMemGraph
 
     GMI::ModelAPC* FabricConstructor::ModelAPC_(uint32_t slot) noexcept
     {
-        if (
-            !FabCache_  || !DisposableFCache___.SlabBasePtr_ ||
-            slot >= FabCache_->CountOfAPC_
-        ) 
-        {
-            return nullptr;
-        }
-
-        const GMI::ModelIR ir = GMI::GetModelIR(*FabCache_, DisposableFCache___.SlabBasePtr_);
-        if (
-            slot < ir.LayerAPCs.size() &&
-            ir.LayerAPCs[slot].Slot == slot
-        ) 
-        {
-            return const_cast<GMI::ModelAPC*>(&ir.LayerAPCs[slot]);
-        }
-
-        for (const GMI::LayerDescription& layer : ir.Layers) 
-        {
-            for (uint32_t p = 0; p < layer.APCCount; p++) 
-            {
-                const GMI::ModelAPC& candidate = ir.LayerAPCs[layer.FirstAPCRecord + p];
-                if (candidate.Slot == slot) 
-                {
-                    return const_cast<GMI::ModelAPC*>(&candidate);
-                }
-            }
-        }
-        return nullptr;
+        if (slot >= DisposableFCache___.SlotAssignments_.size() ||
+            DisposableFCache___.SlotAssignments_[slot].Owner == GMI::NO_MODEL) return nullptr;
+        const GMI::ModelIR ir = GMI::GetModelIR(*FabCache_, DisposableFCache___.StorageBasePtr_);
+        return const_cast<GMI::ModelAPC*>(&ir.LayerAPCs[DisposableFCache___.SlotAssignments_[slot].RecordIndex]);
     }
-
 
     constexpr bool FabricConstructor::IsDesiredIndexValidInSLab(size_t desired_idx) noexcept
     {
@@ -232,6 +206,18 @@ namespace BidirectionalInMemGraph
         return false;
     }
 
+    bool FabricConstructor::HasModelStateOutsideSlab_() noexcept
+    {
+        std::lock_guard lock(DisposableFCache___.ModelClaims_.Mutex);
+        return DisposableFCache___.ModelClaims_.ActiveCount.load(std::memory_order_relaxed) == 0 ||
+            !DisposableFCache___.DenseRoots_.empty();
+    }
 
+    bool FabricConstructor::IsSlotClaimed_(uint32_t slot) noexcept
+    {
+        if (DisposableFCache___.ModelClaims_.ActiveCount.load(std::memory_order_acquire) != 0) return false;
+        std::lock_guard lock(DisposableFCache___.ModelClaims_.Mutex);
+        return DisposableFCache___.ModelClaims_.Slots.contains(slot);
+    }
 
 }

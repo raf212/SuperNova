@@ -24,7 +24,7 @@ namespace BidirectionalInMemGraph
         {
             return false;
         }
-        const ADS::RangeOfAPC range_of_this_apc = fabric_owner->GetSegmentPoolRange(fabric_slot_idx);
+        const ADS::RangeOfAPC range_of_this_apc = fabric_owner->GetSegmentPoolRange(static_cast<uint32_t>(fabric_slot_idx));
         if (!range_of_this_apc.IsValid ||
             raw_cells_ptr != fabric_owner->ResolveCell_(range_of_this_apc.BeginIndex)) return false;
 

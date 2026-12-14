@@ -44,7 +44,7 @@ namespace BidirectionalInMemGraph
 
         constexpr bool IsCellStorageHot_(uint64_t index) noexcept;
 
-        ADS::RangeOfAPC GetSegmentPoolRange(uint64_t single_description_index) noexcept;
+        ADS::RangeOfAPC GetSegmentPoolRange(uint32_t slot) noexcept;
 
         bool ReadAFabricU64Directly(
             size_t slab_index,
