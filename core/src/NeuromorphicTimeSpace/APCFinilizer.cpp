@@ -1071,19 +1071,22 @@ namespace BidirectionalInMemGraph
         uint32_t slot,
         uint32_t generation,
         uint32_t max_tries,
-        GMI::ModelId reserved_owner
+        GMI::ModelId reserve_owner
     ) noexcept
     {
-        ReadLease phase = ExecutionGate().TryTransientRead();
-        if (!phase || ModelCacheL_.ModelOwnsSlot(slot)) return false;
+        auto phase = ExecutionGate().TryTransientRead();
+        if (!phase || !IsFabricActive() || IsSlotClaimed_(slot)) return false;
 
         if (
             slot >= FabCache_->CountOfAPC_ ||
+            (SlotLayout_(slot).ReservedFor != reserve_owner) ||
             !HandleOfAPCStatic::IsGenerationValid(generation)
         )
         {
             return false;
         }
+
+        if (!FabCache_->HasRelationDomains()) return CommitAPCRetirement_(slot, generation, max_tries);
 
         using Domain = EdgeBuilder::EdgeDomain;
         constexpr FabricSegments H =
@@ -1215,7 +1218,7 @@ namespace BidirectionalInMemGraph
             {
                 return false;
             }
-            for (uint8_t ordinal = 0u;
+            for (uint32_t ordinal = 0u;
                 ordinal < FabCache_->MaxDirectParentsPerAxis_;
                 ++ordinal)
             {
@@ -1241,38 +1244,9 @@ namespace BidirectionalInMemGraph
             v_list_before.TailLocator != EdgeBuilder::RELATION_NULL ||
             !ReservedRowIsEmpty___(H) ||
             !ReservedRowIsEmpty___(V) ||
-            !CloseAPCGeneration_(slot, generation)
+            !CommitAPCRetirement_(slot, generation, max_tries)
         )
         {
-            ReleaseDomains___();
-            return false;
-        }
-
-        if (SwitchDescriptionState(
-            slot,
-            StateOfAPC::RESERVED,
-            StateOfAPC::LIVE,
-            max_tries
-        ) != SeqLockedOperation::FOUND)
-        {
-            OpenAPCGeneration_(slot, generation);
-            ReleaseDomains___();
-            return false;
-        }
-        if (SwitchDescriptionState(
-            slot,
-            StateOfAPC::RETIRED,
-            StateOfAPC::RESERVED,
-            max_tries
-        ) != SeqLockedOperation::FOUND)
-        {
-            SwitchDescriptionState(
-                slot,
-                StateOfAPC::LIVE,
-                StateOfAPC::RESERVED,
-                max_tries
-            );
-            OpenAPCGeneration_(slot, generation);
             ReleaseDomains___();
             return false;
         }
@@ -1315,6 +1289,7 @@ namespace BidirectionalInMemGraph
         h_parent_reserved = false;
         return true;
     }
+
     bool APCFinilizer::ReclaimRetiredSlotTemp_(uint32_t slot) noexcept
     {
         if (slot >= FabCache_->CountOfAPC_)
@@ -1382,7 +1357,7 @@ namespace BidirectionalInMemGraph
                 return false;
             }
 
-            for (uint8_t ordinal = 0u;
+            for (uint32_t ordinal = 0u;
                 ordinal < FabCache_->MaxDirectParentsPerAxis_;
                 ++ordinal)
             {
@@ -1431,63 +1406,22 @@ namespace BidirectionalInMemGraph
         return HandleOfAPCStatic::IsGenerationValid(new_generation);
     }
 
-
-    constexpr bool APCFinilizer::IsNodePolicyReConfigurable_(const SD::RegionSchemaTable& table) noexcept
+    bool APCFinilizer::CommitAPCRetirement_(uint32_t slot, uint32_t generation, uint32_t max_tries) noexcept
     {
-        if (!FabCache_->HasDefaultRegionTable_)
+        if (!CloseAPCGeneration_(slot, generation)) return false;
+        if (SwitchDescriptionState(slot, StateOfAPC::RESERVED, 
+            StateOfAPC::LIVE, max_tries) != SeqLockedOperation::FOUND) 
         {
-            return true;
+            OpenAPCGeneration_(slot, generation);
+            return false;
         }
 
-        for (uint8_t i = 0; i < ADS::CountOfMacroColumn(); i++)
+        if (SwitchDescriptionState(slot, StateOfAPC::RETIRED, 
+            StateOfAPC::RESERVED, max_tries) != SeqLockedOperation::FOUND) 
         {
-            const SD::RegionSchemaRecord& expected = DisposableFCache___.DefaultRegionTable_[i];
-
-            const SD::RegionSchemaRecord& supplied = table[i];
-            const bool expected_disabled = SD::HasSchemaFlag(expected.Flags, SD::SchemaFlags::REGION_DISABLED);
-            const bool supplied_disabled = SD::HasSchemaFlag(supplied.Flags, SD::SchemaFlags::REGION_DISABLED);
-
-            if (
-                supplied.Region != expected.Region ||
-                expected_disabled != supplied_disabled
-            )
-            {
-                return false;
-            }
-
-            if (expected_disabled)
-            {
-                if (SD::SealedFlags(supplied.Flags) != SD::SealedFlags(expected.Flags))
-                {
-                    return false;
-                }
-                continue;
-            }
-            
-            if (
-                supplied.Dtype != expected.Dtype ||
-                supplied.MatrixHeight != expected.MatrixHeight ||
-                supplied.MatrixWidth != expected.MatrixWidth ||
-                supplied.CellCount != expected.CellCount ||
-                supplied.Flags != expected.Flags ||
-                SD::SealedFlags(supplied.Flags) != SD::SealedFlags(expected.Flags)
-            )
-            {
-                return false;
-            }
-
-            // An exceptional node may change synchronization policy, but not
-            // physical record count or vector geometry.
-            switch (supplied.Protocol)
-            {
-            case SD::SchemaProtocols::PRIVATE_REGION:
-            case SD::SchemaProtocols::IMMUTABLE_SNAPSHOT:
-            case SD::SchemaProtocols::ATOMIC_WORD_ARRAY:
-                break;
-
-            default:
-                return false;
-            }            
+            SwitchDescriptionState(slot, StateOfAPC::LIVE, StateOfAPC::RESERVED, max_tries);
+            OpenAPCGeneration_(slot, generation);
+            return false;
         }
         return true;
     }
