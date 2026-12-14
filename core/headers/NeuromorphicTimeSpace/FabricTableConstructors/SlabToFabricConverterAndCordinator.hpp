@@ -8,7 +8,7 @@
 namespace BidirectionalInMemGraph
 {
     class RelocatableSlabStorage;
-    class SlabToFabricConverterAndCordinator : protected ModelToFabricLinker
+    class SlabToFabricConverterAndCordinator : public ModelToFabricLinker
     {
         friend class AdaptivePackedCellContainer;
         friend class RelocatableSlabStorage;
