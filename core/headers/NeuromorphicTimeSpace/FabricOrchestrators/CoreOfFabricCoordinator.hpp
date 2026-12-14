@@ -71,7 +71,7 @@ namespace BidirectionalInMemGraph
             uint64_t MaxCheckPointCells{uint64_t{1} << 27}; // it should be free ram * .8;-> MAX for that system based on runtime
             GMI::ModelIR ModelDescription{};
             uint64_t DynamicRevision{1};
-            uint64_t MaxNumericalCell{LIMIT_OF_CELL_COUNT};
+            uint64_t MaxNumericalCells{LIMIT_OF_CELL_COUNT};
             uint64_t MaxMetadataCells{LIMIT_OF_CELL_COUNT};
             // Online installation is opt-in on a v4 Fabric. 
             // Zero means the initial IR fixes the corresponding directory capacity.

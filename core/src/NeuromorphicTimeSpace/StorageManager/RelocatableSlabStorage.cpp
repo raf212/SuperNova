@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph
@@ -7,7 +10,7 @@ namespace BidirectionalInMemGraph
         if (ExecutionGate().IsPoisoned()) return {};
 
         auto phase = ExecutionGate().TryMaintenance();
-        if (!phase || ModelCacheL_.HasModelStateOutsideSlab()) return {};
+        if (!phase || HasModelStateOutsideSlab_()) return {};
 
         CFC::DetachFabric detached{};
         if (
@@ -32,6 +35,7 @@ namespace BidirectionalInMemGraph
         FabCache_ = nullptr;
         DisposableFCache___.HotCellCount_ = UNSIGNED_ZERO;
         DisposableFCache___.BackingOwnership_ = CFC::FabricBackigOwnership::NONE;
+        std::vector<GMI::SlotAssignment>{}.swap(DisposableFCache___.SlotAssignments_);
         return detached;
     }
 
@@ -42,7 +46,7 @@ namespace BidirectionalInMemGraph
         ExclusiveLease ex_phase = ExecutionGate().TryMaintenance();
         if (
             !ex_phase ||
-            ModelCacheL_.HasModelStateOutsideSlab() ||
+            HasModelStateOutsideSlab_() ||
             !IsFabricActive() ||
             !destination.data() ||
             destination.size() < FabCache_->SegmentPoolBegin_ ||
@@ -70,7 +74,7 @@ namespace BidirectionalInMemGraph
         if (ExecutionGate().IsPoisoned()) return false;
 
         auto phase = ExecutionGate().TryMaintenance();
-        if (!phase || ModelCacheL_.HasModelStateOutsideSlab()) return false;
+        if (!phase || HasModelStateOutsideSlab_()) return false;
 
         if (
             !IsFabricActive() ||
@@ -110,7 +114,7 @@ namespace BidirectionalInMemGraph
     {
         ExclusiveLease phase = ExecutionGate().TryMaintenance();
         return phase &&
-            !ModelCacheL_.HasModelStateOutsideSlab() &&
+            !HasModelStateOutsideSlab_() &&
             !DisposableFCache___.ExecutionGate_.IsPoisoned() &&
             NumericalBacking__.Flush();
     }
@@ -122,22 +126,14 @@ namespace BidirectionalInMemGraph
     ) noexcept
     {
         ReadLease read_phase = ExecutionGate().TryRead();
-        if (
-            !read_phase ||
-            !IsFabricActive() ||
-            slot >= FabCache_->CountOfAPC_ ||
-            cell_offset > FabCache_->PerAPCRuntimeCellCount_ ||
-            cells > (FabCache_->PerAPCRuntimeCellCount_  - cell_offset)
-        ) 
-        {
-            return false;
-        }
+        if (!read_phase || !IsFabricActive()) return false;
+        const ADS::RangeOfAPC range = GetSegmentPoolRange(slot);
+        if (!range.IsValid) return false;
+        const size_t capacity = range.EndIndex - range.BeginIndex;
+        if (cell_offset > capacity || cells > capacity - cell_offset) return false;
 
         return !IsDiskPaged() ||
-            NumericalBacking__.Prefetch(
-                static_cast<uint64_t>(slot) * FabCache_->PerAPCRuntimeCellCount_ + cell_offset, 
-                cells
-            );
+            NumericalBacking__.Prefetch(range.BeginIndex - FabCache_->SegmentPoolBegin_ + cell_offset, cells);
     }
 
     bool RelocatableSlabStorage::AttachFabric(
@@ -148,7 +144,7 @@ namespace BidirectionalInMemGraph
     ) noexcept
     {
         auto phase = ExecutionGate().TryMaintenance();
-        if (!phase || ModelCacheL_.HasModelStateOutsideSlab()) return false;
+        if (!phase || HasModelStateOutsideSlab_()) return false;
 
         if (
             !raw_cells || cell_count < CFC::FABRIC_UNIT_COUNT || 
@@ -175,7 +171,9 @@ namespace BidirectionalInMemGraph
         const uint64_t varified_cell_count = hot_only ? cache.SegmentPoolBegin_ : cache.SlabCellCount_;
         if (
             cell_count != varified_cell_count ||
-            !StorageAllocationDef::ValidateFabricCache(cache)
+            !StorageAllocationDef::ValidateFabricCache(cache) ||
+            cache.SegmentPoolBegin_ > storage.MaxMetadataCells ||
+            cache.SlabCellCount_ - cache.SegmentPoolBegin_ > storage.MaxNumericalCells
         ) 
         {
             return false;
@@ -199,7 +197,8 @@ namespace BidirectionalInMemGraph
         DisposableFCache___.BackingOwnership_ = CFC::FabricBackigOwnership::BORROWED;
         DisposableFCache___.DefaultRegionTable_ = SD::RegionSchemaTable{};
 
-        if (!ValidateAttachedFabricLayout_())
+        std::vector<GMI::SlotAssignment> assignments;
+        if (!ValidateAttachedFabricLayout_(assignments))
         {
             ResetScalarsofTheFabric_();
             return false;
@@ -244,12 +243,12 @@ namespace BidirectionalInMemGraph
         }
         NumericalBacking__.CommitCreation();
         DisposableFCache___.BackingOwnership_ = ownership;
+        DisposableFCache___.SlotAssignments_.swap(assignments);
         DisposableFCache___.SealedDAGRevision_.fetch_add(replacement.Revision() + 1, std::memory_order_release);
         DisposableFCache___.FabricInitialized_.store(true, std::memory_order_release);
         (void)ExecutionGate().ConfirmedRestored();
 
         replacement.Commit();
-        ModelCacheL_.ResetLiveModels();
         return true;
         
     }
