@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
 
 #include "SlabToFabricConverterAndCordinator.hpp"
@@ -114,6 +117,9 @@ namespace BidirectionalInMemGraph
         friend class AdaptivePackedCellContainer;
         friend class FabricToAPCLinker;
         friend class GHGFStructralLearningModel;
+
+        bool CanLinkModelSlots_(uint32_t parent, uint32_t child) const noexcept;
+        bool CanAddRankedRelation_(uint32_t parent, uint32_t child) const noexcept;
     public:
         using MutationResult = AdaptivePackedCellContainer::MutationResult;
 

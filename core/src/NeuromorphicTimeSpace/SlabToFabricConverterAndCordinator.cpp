@@ -128,7 +128,7 @@ namespace BidirectionalInMemGraph
         }
     };
 
-    bool SlabToFabricConverterAndCordinator::__InitSlabAndCache__(const CFC::FabricInitConf& storage, CFC::FabricCache& cache) noexcept
+    bool SlabToFabricConverterAndCordinator::InitSlabAndCache__(const CFC::FabricInitConf& storage, CFC::FabricCache& cache) noexcept
     {
         const size_t  physical_cells = storage.SegmentPoolPath.empty() ?
             cache.SlabCellCount_ : cache.SegmentPoolBegin_;
@@ -156,7 +156,7 @@ namespace BidirectionalInMemGraph
         return true;
     }
 
-    void SlabToFabricConverterAndCordinator::__InitModelStorage__(
+    void SlabToFabricConverterAndCordinator::InitModelStorage__(
         const GMI::ModelIR& ir,
         std::byte* directory
     ) noexcept
@@ -180,7 +180,7 @@ namespace BidirectionalInMemGraph
         }
     }
 
-    bool SlabToFabricConverterAndCordinator::__InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept
+    bool SlabToFabricConverterAndCordinator::InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept
     {
         for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments) 
         {
@@ -280,14 +280,14 @@ namespace BidirectionalInMemGraph
         Numerics::Replacement replacement{*this};
         AllocatorOfFabric_ = allocator;
 
-        if (!__InitSlabAndCache__(storage, cache)) return false;
+        if (!InitSlabAndCache__(storage, cache)) return false;
 
-        __InitModelStorage__(
+        InitModelStorage__(
             ir,
             reinterpret_cast<std::byte*>(DisposableFCache___.SlabBasePtr_ + cache.ModelDiaphragm_.LocalDirectoryBeginIdx_)
         );
 
-        if (!__InitMatrixRegionTable__(layout)) return false;
+        if (!InitMatrixRegionTable__(layout)) return false;
         
         //IDELS
         IdleAFabricTableClassRangesMemory_(FabricSegments::WORK_QUEUE);

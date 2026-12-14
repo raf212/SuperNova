@@ -139,6 +139,16 @@ namespace BidirectionalInMemGraph::GMI
         std::atomic<uint32_t> ActiveCount{};
     };
 
+    enum class ModelInstallResult : uint8_t
+    {
+        Installed = 0,
+        Busy = 1,
+        Invalid = 2,
+        NO_IDS = 3,
+        NO_Capacity = 4,
+        Failed
+    };
+
     constexpr bool IsModelCountRepresentable(size_t count) noexcept {return count < MAX_MODEL_COUNT;}
     constexpr bool IsModelValid(uint32_t id) noexcept
     {
