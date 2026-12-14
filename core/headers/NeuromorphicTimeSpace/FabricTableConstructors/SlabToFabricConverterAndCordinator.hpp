@@ -44,7 +44,7 @@ namespace BidirectionalInMemGraph
 
         bool IsDiskPaged() const noexcept
         {
-            return __NumericalBacking__.DataPtr() != nullptr;
+            return NumericalBacking__.DataPtr() != nullptr;
         }
 
 

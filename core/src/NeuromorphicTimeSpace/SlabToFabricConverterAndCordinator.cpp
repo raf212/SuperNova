@@ -18,7 +18,7 @@ namespace BidirectionalInMemGraph
         DisposableFCache___.FabricInitialized_.store(false, std::memory_order_release);
         DisposableFCache___.InitializationInProgress_.store(false, std::memory_order_release);
 
-        __NumericalBacking__.Close();
+        NumericalBacking__.Close();
         DisposableFCache___.BackingOwnership_ = CoreOfFabricCoordinator::FabricBackigOwnership::NONE;
         DisposableFCache___.SlabBasePtr_ = nullptr;
         FabCache_ = nullptr;
@@ -143,7 +143,7 @@ namespace BidirectionalInMemGraph
         DisposableFCache___.BackingOwnership_ = CFC::FabricBackigOwnership::OWNED;
         if (
             !storage.SegmentPoolPath.empty() &&
-            !__NumericalBacking__.Create(
+            !NumericalBacking__.Create(
                 storage.SegmentPoolPath,
                 (cache.SlabCellCount_ - cache.SegmentPoolBegin_)
             )
@@ -306,12 +306,12 @@ namespace BidirectionalInMemGraph
             storage.Cache == CFC::NumericalCachePolicy::PRE_TOUCHED
         ) 
         {
-            __NumericalBacking__.WarmAll();
+            NumericalBacking__.WarmAll();
         }
 
         if (!ValidateAttachedFabricLayout_()) return false;
 
-        __NumericalBacking__.CommitCreation();
+        NumericalBacking__.CommitCreation();
         DisposableFCache___.SealedDAGRevision_.store(replacement.Revision() + 1, std::memory_order_release);
         DisposableFCache___.FabricInitialized_.store(true, std::memory_order_release);
         (void) ExecutionGate().ConfirmedRestored();

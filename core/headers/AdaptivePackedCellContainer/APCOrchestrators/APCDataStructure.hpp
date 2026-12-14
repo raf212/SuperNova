@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once 
 
 #include "ExecutionGate.hpp"
@@ -28,6 +31,15 @@ namespace BidirectionalInMemGraph
             size_t BeginIndex = UNSIGNED_ZERO;
             size_t EndIndex = UNSIGNED_ZERO;
             bool IsValid = false;
+        };
+
+        struct CacheOfAPC
+        {
+            APCFinilizer* FabricOwnerPtr_{nullptr};
+            std::byte* RawAPCBasePtr_{nullptr};
+            uint32_t APCSlotIdx_{APCDataStructure::APC_INDEX_BOUND_SENTINAL};
+            uint64_t* GenerationCellPtr_{nullptr};
+            uint32_t CurrentGeneration_{UNSIGNED_ZERO};
         };
 
         static constexpr uint8_t CountOfMacroColumn() noexcept
@@ -61,38 +73,17 @@ namespace BidirectionalInMemGraph
             const uint16_t lower = static_cast<uint16_t>(active_mask & static_cast<uint16_t>(RegionBit(column) - 1u));
             return static_cast<uint8_t>(std::popcount(lower));
         }
-
-        static constexpr bool ValidateSlotIdx(uint64_t index) noexcept
-        {
-            return index < APC_INDEX_BOUND_SENTINAL;
-        }
-
-        static constexpr bool IsValidFabricUnit(uint64_t index) noexcept
-        {
-            return index < FABRIC_CELL_SENTINAL;
-        }
-
+        static constexpr bool IsValidEven64(uint64_t value) noexcept{return (value & 1u) == UNSIGNED_ZERO;}
+        static constexpr bool ValidateSlotIdx(uint64_t index) noexcept {return index < APC_INDEX_BOUND_SENTINAL;}
+        static constexpr bool IsValidFabricUnit(uint64_t index) noexcept {return index < FABRIC_CELL_SENTINAL;}
         static constexpr bool IsCapacityOfAPCValid(uint64_t capacity) noexcept
         {
             return capacity >= MINIMUM_APC_CELL_COUNT &&
                 ValidateSlotIdx(capacity);
         }
-
-        static constexpr bool IsValidEven64(uint64_t value) noexcept
-        {
-            return 
-                (value & 1u) == UNSIGNED_ZERO;
-        }
-
-        struct CacheOfAPC
-        {
-            APCFinilizer* FabricOwnerPtr_{nullptr};
-            std::byte* RawAPCBasePtr_{nullptr};
-            uint32_t APCSlotIdx_{APCDataStructure::APC_INDEX_BOUND_SENTINAL};
-            uint64_t* GenerationCellPtr_{nullptr};
-            uint32_t CurrentGeneration_{UNSIGNED_ZERO};
-        };
     };
+    using ADS = APCDataStructure;
+
 
     //Static struct
     struct DescriptionOfAPC 
@@ -120,9 +111,6 @@ namespace BidirectionalInMemGraph
         }
 
     };
-
-    using ADS = APCDataStructure;
-
 
     class APCUseScope final
     {
@@ -175,28 +163,6 @@ namespace BidirectionalInMemGraph
             std::atomic_ref<uint64_t>(*ControlCell_).fetch_sub(1u, std::memory_order_release);
             ControlCell_ = nullptr;
             Phase_.Reset();
-        }
-    };
-
-
-    struct TwinU32ToU64
-    {
-        static constexpr uint64_t PackDoubleUnsigned32In64(uint32_t low_32, uint32_t high_32) noexcept
-        {
-            return (
-                (uint64_t{low_32} << UNSIGNED_ZERO) |
-                (uint64_t{high_32} << BIT_COUNT_OF_UINT32_T)
-            );
-        }
-
-        static constexpr uint32_t ExtractLow32Of64(uint64_t packed_value) noexcept
-        {
-            return static_cast<uint32_t>((packed_value >> UNSIGNED_ZERO) & MaskLowBitsForU64(BIT_COUNT_OF_UINT32_T));
-        }
-
-        static constexpr uint32_t ExtractHigh32Of64(uint64_t packed_value) noexcept
-        {
-            return static_cast<uint32_t>((packed_value >> BIT_COUNT_OF_UINT32_T) & MaskLowBitsForU64(BIT_COUNT_OF_UINT32_T));
         }
     };
     

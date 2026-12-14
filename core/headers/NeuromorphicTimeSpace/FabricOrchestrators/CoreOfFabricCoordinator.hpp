@@ -13,6 +13,7 @@ namespace BidirectionalInMemGraph
 
     struct CoreOfFabricCoordinator
     {
+        using RevisionRootAtomic = GMI::Dense::DMEState::RevisionRootAtomic;
         using ModelId = GMI::ModelId;
         /// UNCHECKED
         static constexpr size_t MODEL_DESCRIPTION_LEN = 0u;
@@ -151,6 +152,9 @@ namespace BidirectionalInMemGraph
             uint64_t HotCellCount_{UNSIGNED_ZERO};
             uint64_t* StorageBasePtr_{nullptr};
             uint64_t* SlabBasePtr_{nullptr};
+            std::vector<GMI::SlotAssignment> SlotAssignments_{};
+            GMI::ModelSessionClaims ModelClaims_{};
+            std::unordered_map<ModelId, std::shared_ptr<RevisionRootAtomic>> DenseRoots_{};
         };
 
         struct DetachFabric final

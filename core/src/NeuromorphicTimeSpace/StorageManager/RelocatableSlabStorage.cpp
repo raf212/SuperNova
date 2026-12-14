@@ -27,7 +27,7 @@ namespace BidirectionalInMemGraph
         detached.CellCount_ = FabCache_->SlabCellCount_;
         detached.Ownership_ = DisposableFCache___.BackingOwnership_;
 
-        __NumericalBacking__.Close();
+        NumericalBacking__.Close();
         DisposableFCache___.SlabBasePtr_ = nullptr;
         FabCache_ = nullptr;
         DisposableFCache___.HotCellCount_ = UNSIGNED_ZERO;
@@ -112,7 +112,7 @@ namespace BidirectionalInMemGraph
         return phase &&
             !ModelCacheL_.HasModelStateOutsideSlab() &&
             !DisposableFCache___.ExecutionGate_.IsPoisoned() &&
-            __NumericalBacking__.Flush();
+            NumericalBacking__.Flush();
     }
 
     bool RelocatableSlabStorage::PrefetchNumerical(
@@ -134,7 +134,7 @@ namespace BidirectionalInMemGraph
         }
 
         return !IsDiskPaged() ||
-            __NumericalBacking__.Prefetch(
+            NumericalBacking__.Prefetch(
                 static_cast<uint64_t>(slot) * FabCache_->PerAPCRuntimeCellCount_ + cell_offset, 
                 cells
             );
@@ -185,7 +185,7 @@ namespace BidirectionalInMemGraph
         AllocatorOfFabric_ = storage.HostAlloc ? *storage.HostAlloc : RawPackedCellAllocator{};
         if (
             !storage.SegmentPoolPath.empty() &&
-            !__NumericalBacking__.Create(storage.SegmentPoolPath, (cache.SlabCellCount_ - cache.SegmentPoolBegin_))
+            !NumericalBacking__.Create(storage.SegmentPoolPath, (cache.SlabCellCount_ - cache.SegmentPoolBegin_))
         ) 
         {
             return false;
@@ -240,9 +240,9 @@ namespace BidirectionalInMemGraph
 
         if (IsDiskPaged() && storage.Cache == CFC::NumericalCachePolicy::PRE_TOUCHED) 
         {
-            __NumericalBacking__.WarmAll();
+            NumericalBacking__.WarmAll();
         }
-        __NumericalBacking__.CommitCreation();
+        NumericalBacking__.CommitCreation();
         DisposableFCache___.BackingOwnership_ = ownership;
         DisposableFCache___.SealedDAGRevision_.fetch_add(replacement.Revision() + 1, std::memory_order_release);
         DisposableFCache___.FabricInitialized_.store(true, std::memory_order_release);
@@ -264,7 +264,7 @@ namespace BidirectionalInMemGraph::Numerics
             self.DisposableFCache___.SlabBasePtr_, self.DisposableFCache___.HotCellCount_, self.AllocatorOfFabric_,
             self.DisposableFCache___.BackingOwnership_ == CFC::FabricBackigOwnership::OWNED
         ),
-        Numbers_(std::move(self.__NumericalBacking__)),
+        Numbers_(std::move(self.NumericalBacking__)),
         Cache_(self.FabCache_),
         Ownership_(self.DisposableFCache___.BackingOwnership_),
         Allocator_(self.AllocatorOfFabric_),
@@ -285,7 +285,7 @@ namespace BidirectionalInMemGraph::Numerics
     Replacement::~Replacement()
     {
         if (Complete_) return;
-        Self_.__NumericalBacking__.Close();
+        Self_.NumericalBacking__.Close();
         if (
             Self_.DisposableFCache___.SlabBasePtr_ &&
             Self_.DisposableFCache___.BackingOwnership_ == CFC::FabricBackigOwnership::OWNED
@@ -296,7 +296,7 @@ namespace BidirectionalInMemGraph::Numerics
         Self_.DisposableFCache___.SlabBasePtr_ = Previous_.Relese();
         Self_.DisposableFCache___.HotCellCount_ = Previous_.Count();
         Self_.FabCache_ = Cache_;
-        Self_.__NumericalBacking__ = std::move(Numbers_);
+        Self_.NumericalBacking__ = std::move(Numbers_);
         Self_.RefreshNumericalBase_();
         Self_.DisposableFCache___.BackingOwnership_ = Ownership_;
         Self_.AllocatorOfFabric_ = Allocator_;

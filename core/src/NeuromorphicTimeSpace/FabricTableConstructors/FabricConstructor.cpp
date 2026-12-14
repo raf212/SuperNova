@@ -155,8 +155,8 @@ namespace BidirectionalInMemGraph
 
     void FabricConstructor::RefreshNumericalBase_() noexcept
     {
-        DisposableFCache___.StorageBasePtr_ = __NumericalBacking__.DataPtr() ? 
-            __NumericalBacking__.DataPtr() :
+        DisposableFCache___.StorageBasePtr_ = NumericalBacking__.DataPtr() ? 
+            NumericalBacking__.DataPtr() :
             (DisposableFCache___.SlabBasePtr_ && FabCache_ ? (DisposableFCache___.SlabBasePtr_ + FabCache_->SegmentPoolBegin_) : nullptr);
     }
 

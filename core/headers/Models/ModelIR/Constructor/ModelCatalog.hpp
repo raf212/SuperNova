@@ -126,6 +126,19 @@ namespace BidirectionalInMemGraph::GMI
         std::vector<LayerBuildDescription> Layers{};
     };
 
+    struct SlotAssignment final
+    {
+        uint32_t RecordIndex{ADS::APC_INDEX_BOUND_SENTINAL};
+        ModelId Owner{NO_MODEL};
+    };
+
+    struct ModelSessionClaims final
+    {
+        std::mutex Mutex;
+        std::unordered_set<uint32_t> Slots;
+        std::atomic<uint32_t> ActiveCount{};
+    };
+
     constexpr bool IsModelCountRepresentable(size_t count) noexcept {return count < MAX_MODEL_COUNT;}
     constexpr bool IsModelValid(uint32_t id) noexcept
     {

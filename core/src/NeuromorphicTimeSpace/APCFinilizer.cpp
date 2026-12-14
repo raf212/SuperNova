@@ -801,7 +801,7 @@ namespace BidirectionalInMemGraph
         }
 
         if (
-            __NumericalBacking__.DataPtr() ||
+            NumericalBacking__.DataPtr() ||
             !FabCache_->HasDefaultRegionTable_ ||
             override_table ||
             control_values.Generation != HandleOfAPCStatic::FIRST_GENERATION
