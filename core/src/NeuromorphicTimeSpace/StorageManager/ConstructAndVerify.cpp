@@ -65,9 +65,21 @@ namespace BidirectionalInMemGraph
         }
 
         cache.ModelDiaphragm_.DirectoryCellCount_ = lrm.value() + drm.value();
+        const uint64_t layout_cells = uint64_t{cache.CountOfAPC_} * CFC::SLOT_LAYOUT_CELLS;
+        if (layout_cells > (LIMIT_OF_CELL_COUNT - cache.ModelDiaphragm_.DirectoryCellCount_)) return false;
+        cache.ModelDiaphragm_.DirectoryCellCount_ += layout_cells;
 
+        if (cache.SegmentPoolDiskByteOffset_ != UNSIGNED_ZERO) 
+        {
+            if (cache.ModelDiaphragm_.DirectoryCellCount_ > cache.SegmentPoolDiskByteOffset_) return false;
+            cache.ModelDiaphragm_.DirectoryCellCount_ = cache.SegmentPoolDiskByteOffset_;
+        }
 
         const uint64_t directory_begin = cursor;
+        const std::optional<uint64_t> aligned_end = AlignedLayoutEnd(
+            directory_begin, cache.ModelDiaphragm_.DirectoryCellCount_, 1
+        );
+        if (!aligned_end) return false;
         if (cache.ModelDiaphragm_.DirectoryCellCount_ > (LIMIT_OF_CELL_COUNT - directory_begin))
         {
             return false;
@@ -80,8 +92,8 @@ namespace BidirectionalInMemGraph
             true
         };
         cache.ModelDiaphragm_.LocalDirectoryBeginIdx_ = directory_begin;
-        cursor = CFC::DefaultFabricAlignment16Cell(model_bounds.EndIndex);
-        return cursor > LIMIT_OF_CELL_COUNT ? false : true;
+        cursor = *aligned_end;
+        return true;
     }
 
     void StorageAllocationDef::InitHotCache_(CFC::FabricCache& cache, const SegmentBounds& segments) noexcept
@@ -99,7 +111,7 @@ namespace BidirectionalInMemGraph
     }
 
 
-    bool StorageAllocationDef::BuildStorage(CFC::FabricCache& cache) noexcept
+    bool StorageAllocationDef::BuildStorage(CFC::FabricCache& cache, uint64_t numerical_cells) noexcept
     {
         using FS = FabricSegments;
 
@@ -111,7 +123,7 @@ namespace BidirectionalInMemGraph
             return false;
         }
         cache.MatrixViewRowCellCount_ = static_cast<uint32_t>(cache.ActiveRegionCount_ * SD::RegionSchemaCellCount());
-        cache.EdgeTableRecordWidth_ = EB::EdgeTableRecordWidth(cache.MaxDirectParentsPerAxis_);
+        cache.EdgeTableRecordWidth_ = cache.HasRelationDomains() ? EB::EdgeTableRecordWidth(cache.MaxDirectParentsPerAxis_) : 0;
         cache.RegionAlignmentCellCount_ = SD::REGION_ALIGNMENT_CELLS;
 
         auto& segments = DefaultSegments;
@@ -120,13 +132,8 @@ namespace BidirectionalInMemGraph
 
         const auto Place___ = [&](FS segment, uint64_t count, uint64_t width) noexcept -> bool
         {
-            if (
-                width > UNSIGNED_ZERO &&
-                ((LIMIT_OF_CELL_COUNT - cursor) / width) < count
-            ) 
-            {
-                return false;
-            }
+            const std::optional<uint64_t> aligned_end = AlignedLayoutEnd(cursor, count, width);
+            if (!aligned_end) return false;
             CFC::FabricSegmentBounds& bounds = segments[static_cast<size_t>(segment)];
             bounds = {
                 cursor, 
@@ -134,8 +141,8 @@ namespace BidirectionalInMemGraph
                 segment,
                 true
             };
-            cursor = CFC::DefaultFabricAlignment16Cell(bounds.EndIndex);
-            return cursor <= LIMIT_OF_CELL_COUNT;
+            cursor = *aligned_end;
+            return true;
         };
 
         if (!Place___(FS::SLAB_RECORD_MAP, CFC::RECORD_BOOK_INTERNAL_SEGMENT_COUNT, CFC::RECORD_BOOK_WIDTH)) return false;
@@ -143,7 +150,7 @@ namespace BidirectionalInMemGraph
         cursor = std::max<uint64_t>(cursor, 512u / sizeof(uint64_t));
         if (
             !Place___(FS::VALUE_PARENT_EDGE_TABLE_H, cache.CountOfAPC_, cache.EdgeTableRecordWidth_) ||
-            !Place___(FS::MATRIX_VIEW_TABLE, cache.CountOfAPC_, cache.MatrixViewRowCellCount_) ||
+            !Place___(FS::MATRIX_VIEW_TABLE, cache.LayoutMatrixCellCount_, 1) ||
             !Place___(FS::VOLATILE_PARENT_EDGE_TABLE_V, cache.CountOfAPC_, cache.EdgeTableRecordWidth_) ||
             !Place___(FS::APC_HANDLE_TABLE, cache.CountOfAPC_, HandleOfAPCStatic::HANDLE_TABLE_WIDTH) ||
             !Place___(FS::WORK_QUEUE, cache.CountOfAPC_, CFC::WORK_RECORD_WIDTH_OF_FABRIC) ||
@@ -153,7 +160,7 @@ namespace BidirectionalInMemGraph
             return false;
         }
         cursor = std::max<uint64_t>(cursor, CFC::DEFAULT_FABRIC_CONTROLIO_LENGTH);
-        if (!Place___(FS::SEGMENT_POOL, cache.CountOfAPC_, cache.PerAPCRuntimeCellCount_)) return false;
+        if (numerical_cells == 0 ||!Place___(FS::SEGMENT_POOL,numerical_cells, 1)) return false;
         InitHotCache_(cache, segments);
         return true;
     }
@@ -179,19 +186,17 @@ namespace BidirectionalInMemGraph
 
     bool StorageAllocationDef::ValidateFabricCache(const CFC::FabricCache& cache) noexcept
     {
-        const uint64_t supplied_cell_count = cache.SlabCellCount_;
         if (
-            cache.FormateVersion_ != CFC::FORMAT_VERSION ||
-            cache.SegmentPoolDiskByteOffset_ != UNSIGNED_ZERO ||
             cache.ModelDiaphragm_.DynamicsRevision_ == UNSIGNED_ZERO ||
-            cache.SlabCellCount_ != supplied_cell_count
+            cache.SegmentPoolBegin_ >= cache.SlabCellCount_
         ) 
         {
             return false;
         }
         auto expected = cache;
         StorageAllocationDef planner;
-        return planner.BuildStorage(expected) && MatchesLayout(cache, expected);
+        return planner.BuildStorage(expected, (cache.SlabCellCount_ - cache.SegmentPoolBegin_)) && 
+            MatchesLayout(cache, expected);
     }
 
     std::optional<uint64_t> StorageAllocationDef::AlignedLayoutEnd(uint64_t begin, uint64_t count, uint64_t cells_per_entry) noexcept

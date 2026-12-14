@@ -20,7 +20,7 @@ struct StorageAllocationDef
     static uint64_t MAX_LAYOUT_CELLS;
 
     SegmentBounds DefaultSegments{};
-    bool BuildStorage(CFC::FabricCache& cache) noexcept;
+    bool BuildStorage(CFC::FabricCache& cache, uint64_t numerical_cells = 0) noexcept;
 private :
 
     static std::optional<uint64_t> LocalRecords_(CFC::FabricCache& cache) noexcept;
