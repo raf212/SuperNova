@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph::GMI::Dense 
@@ -372,38 +375,6 @@ namespace BidirectionalInMemGraph::GMI::Dense
             throw std::invalid_argument("Dense region write was not admitted");
         }
         return const_cast<void*>(Regions[index].Data);
-    }
-}
-
-namespace BidirectionalInMemGraph::GMI::Dense
-{
-    bool ModelLeaseCache::HasModelStateOutsideSlab() noexcept
-    {
-        std::lock_guard lock(ModelLeaseMutex);
-        return !LiveDenseModels.empty();
-    }
-
-    void ModelLeaseCache::ResetLiveModels() noexcept
-    {
-        std::lock_guard lock(ModelLeaseMutex);
-        LiveDenseModels.clear();
-    }
-
-    bool ModelLeaseCache::HasModelLease() const noexcept
-    {
-        return ModelLeasesActive.load(std::memory_order_acquire);
-    }
-
-    bool ModelLeaseCache::ModelOwnsSlot(uint32_t slot) noexcept
-    {
-        if (!HasModelLease()) return  false;
-        std::lock_guard lock(ModelLeaseMutex);
-        return LeaseModelSlots.contains(slot);
-    }
-
-    void ModelLeaseCache::ResetInstance(uint32_t instance) noexcept
-    {
-        LiveDenseModels.find(instance)->second.reset();
     }
 }
 
