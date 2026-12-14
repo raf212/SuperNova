@@ -26,7 +26,7 @@ namespace BidirectionalInMemGraph
         struct SlotLayoutGroup final
         {
             uint32_t SlotCount{};
-            uint32_t CellCount{};
+            uint32_t CellCapacity{};
             uint32_t BatchCapacity{};
             uint16_t RegionMask{};
             ModelId ReservedFor{GMI::NO_MODEL};
@@ -76,7 +76,8 @@ namespace BidirectionalInMemGraph
             // Zero means the initial IR fixes the corresponding directory capacity.
             uint32_t MaxModelCount{};
             uint64_t ModelDirectoryCapacityCells{};
-            std::span<const uint32_t> SlotDAGRanks{};
+            //optional
+            // std::span<const uint32_t> SlotDAGRanks{};
         };
 
         struct alignas(64) FabricCache final

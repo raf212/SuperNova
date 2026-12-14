@@ -41,5 +41,32 @@ public :
         return count > UNSIGNED_ZERO && count < ADS::APC_INDEX_BOUND_SENTINAL;
     }
     static std::optional<uint64_t> AlignedLayoutEnd(uint64_t begin, uint64_t count, uint64_t cells_per_entry) noexcept;
+    static bool ValidateSlotGeometry(uint32_t cells, uint16_t mask, uint32_t batch) noexcept;
+    static bool PlanSlotLayouts(std::span<const CFC::SlotLayoutGroup> groups, CFC::FabricCache& cache, uint64_t& cells);
+
+    template<class ReadLayout>
+    static bool ValidateSlotLayouts(const CFC::FabricCache& cache, ReadLayout read) noexcept
+    {
+        const uint64_t total_cells = cache.SlabCellCount_ - cache.SegmentPoolBegin_;
+        const uint64_t matrix_cells = cache.LayoutMatrixCellCount_;
+        uint64_t numerical = 0;
+        uint64_t matrix = 0;
+        for (uint32_t slot = 0; slot < cache.CountOfAPC_; slot++) 
+        {
+            CFC::SlotLayoutRecord row{};
+            if (!read(slot, row) || row.DAGRank >= cache.CountOfAPC_ || 
+                row.ReservedFor > cache.ModelDiaphragm_.ModelCapacity_ || row.NumericalOffset != numerical ||
+                row.MatrixOffset != matrix || !
+                ValidateSlotGeometry(row.CellCapacity, row.RegionMask, row.BatchCapacity)) 
+            return false;
+            const uint64_t row_cells = row.RegionCount() * SD::RegionSchemaCellCount();
+            if (row.CellCapacity > (total_cells - numerical) ||
+                row_cells > (matrix_cells - matrix)
+            ) return false;
+            numerical += row.CellCapacity;
+            matrix += row_cells;
+        }
+        return numerical == total_cells && matrix == matrix_cells;
+    }
 };
 }

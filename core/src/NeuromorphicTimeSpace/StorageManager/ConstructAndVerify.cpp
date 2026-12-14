@@ -17,23 +17,19 @@ namespace BidirectionalInMemGraph
 
     bool StorageAllocationDef::FabCacheValid(CFC::FabricCache& cache) noexcept
     {
-        if (
-            cache.CountOfAPC_ == UNSIGNED_ZERO ||
-            !ADS::ValidateSlotIdx(cache.CountOfAPC_) ||
-            !ADS::IsCapacityOfAPCValid(cache.PerAPCRuntimeCellCount_) ||
-            cache.PerAPCRuntimeCellCount_ % SD::REGION_ALIGNMENT_CELLS != UNSIGNED_ZERO ||
-            !EB::IsValidConfigurableParentCapacity(cache.MaxDirectParentsPerAxis_, cache.CountOfAPC_) ||
-            !EB::IsBoundedRelationLocatorSize(cache.MaxDirectParentsPerAxis_, cache.CountOfAPC_) ||
-            cache.ActiveRegionMask_ == UNSIGNED_ZERO ||
-            (cache.ActiveRegionMask_ & ~ADS::ValidRegionMask()) ||
-            cache.MatrixBatchCapacity_ == UNSIGNED_ZERO ||
-            cache.ModelDiaphragm_.ModelCount_ == GMI::MAX_MODEL_COUNT ||
+        if (!IsSupportedSlotCount(cache.CountOfAPC_) || 
+            (cache.HasRelationDomains() && !EB::IsBoundedRelationLocatorSize(
+                cache.MaxDirectParentsPerAxis_, cache.CountOfAPC_
+            )) ||
+            !GMI::IsModelCountRepresentable(cache.ModelDiaphragm_.ModelCount_);
             cache.ModelDiaphragm_.DynamicsRevision_ == UNSIGNED_ZERO
-        ) 
-        {
-            return false;
-        }
-        return true;
+        ) return false;
+
+        return cache.LayoutMatrixCellCount_ != UNSIGNED_ZERO &&
+            cache.ModelDiaphragm_.ModelCapacity_ >= cache.ModelDiaphragm_.ModelCount_ &&
+            GMI::IsModelCountRepresentable(cache.ModelDiaphragm_.ModelCapacity_) &&
+            !cache.HasDefaultRegionTable_ && cache.PerAPCRuntimeCellCount_ == UNSIGNED_ZERO &&
+            cache.ActiveRegionMask_ == UNSIGNED_ZERO && cache.MatrixBatchCapacity_== UNSIGNED_ZERO;
     }
 
     std::optional<uint64_t> StorageAllocationDef::LocalRecords_(CFC::FabricCache& cache) noexcept
@@ -197,5 +193,53 @@ namespace BidirectionalInMemGraph
         StorageAllocationDef planner;
         return planner.BuildStorage(expected) && MatchesLayout(cache, expected);
     }
+
+    std::optional<uint64_t> StorageAllocationDef::AlignedLayoutEnd(uint64_t begin, uint64_t count, uint64_t cells_per_entry) noexcept
+    {
+        if (begin > MAX_LAYOUT_CELLS || 
+            (cells_per_entry && count > (MAX_LAYOUT_CELLS - begin) / cells_per_entry)) 
+        {
+            return std::nullopt;
+        }
+        const uint64_t end = begin + (count * cells_per_entry);
+        constexpr uint64_t alignment = 16;
+        const uint64_t padding = (alignment - (end % alignment)) % alignment;
+        if (padding > (MAX_LAYOUT_CELLS - end)) return std::nullopt;
+        return end + padding;
+    }
+
+    bool StorageAllocationDef::ValidateSlotGeometry(uint32_t cells, uint16_t mask, uint32_t batch) noexcept
+    {
+        return ADS::IsCapacityOfAPCValid(cells) &&
+            cells % SD::REGION_ALIGNMENT_CELLS == UNSIGNED_ZERO &&
+            mask != UNSIGNED_ZERO && 
+            !(mask & ~ADS::ValidRegionMask()) && batch != UNSIGNED_ZERO;
+    }
+
+    bool StorageAllocationDef::PlanSlotLayouts(std::span<const CFC::SlotLayoutGroup> groups, CFC::FabricCache& cache, uint64_t& cells)
+    {
+        uint64_t total_slots = 0;
+        uint64_t matrix_cells = 0;
+        cells = 0;
+        if (groups.empty()) return false;
+        for (const CFC::SlotLayoutGroup& group : groups) 
+        {
+            if (!IsSupportedSlotCount(total_slots + group.SlotCount) || group.SlotCount == 0 ||
+                !ValidateSlotGeometry(group.CellCapacity, group.RegionMask, group.BatchCapacity) ||
+                (group.ReservedFor != GMI::NO_MODEL && !GMI::IsModelValid(group.ReservedFor))
+            ) return false;
+            const uint64_t row_cells = std::popcount(group.RegionMask) * SD::RegionSchemaCellCount();
+            if (group.SlotCount > (MAX_LAYOUT_CELLS - cells) / group.CellCapacity ||
+                group.SlotCount > (MAX_LAYOUT_CELLS - matrix_cells) / row_cells
+            ) return false;
+            total_slots += group.SlotCount;
+            cells += uint64_t{group.SlotCount} * group.CellCapacity;
+            matrix_cells += uint64_t{group.SlotCount} * row_cells;
+        }
+        cache.CountOfAPC_ = static_cast<uint32_t>(total_slots);
+        cache.LayoutMatrixCellCount_ = matrix_cells;
+        return true;
+    }
+
 
 }
