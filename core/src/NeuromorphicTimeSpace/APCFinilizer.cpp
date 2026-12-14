@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
+
 namespace BidirectionalInMemGraph
 {
     void APCFinilizer::NotifyExternalStructuralCommits(uint64_t count) noexcept
@@ -58,11 +62,10 @@ namespace BidirectionalInMemGraph
         {
             return false;
         }
-        
+        const ADS::RangeOfAPC range = GetSegmentPoolRange(slot);
+        if (!range.IsValid) return false;
         apc.APCCache_.FabricOwnerPtr_ = this;
-        apc.APCCache_.RawAPCBasePtr_ = reinterpret_cast<std::byte*>(
-            NumericalBase_() + static_cast<size_t>(slot) * FabCache_->PerAPCRuntimeCellCount_
-        );
+        apc.APCCache_.RawAPCBasePtr_ = reinterpret_cast<std::byte*>(ResolveCell_(range.BeginIndex));
         apc.APCCache_.APCSlotIdx_ = slot;
         apc.APCCache_.GenerationCellPtr_ = generation_cell;
         apc.APCCache_.CurrentGeneration_ = control.Generation;
@@ -698,13 +701,56 @@ namespace BidirectionalInMemGraph
         {
             return false;
         }
+        return CreateAPCFromReserved_(*slot_new, desired_apc, region_schemas, internal_max_tries, override_table);
+    }
 
+    APCFinilizer::ReservedAPCResult APCFinilizer::OpenReservedAPC(GMI::ModelId owner, AdaptivePackedCellContainer& apc,
+        uint32_t slot, const SD::RegionSchemaTable& schema) noexcept
+    {
+        ReadLease phase = ExecutionGate().TryTransientRead();
+        if (!phase) return ReservedAPCResult::Busy;
+        if (!IsFabricActive() || apc.IsFabricBound_() || !GMI::IsModelIdValid(owner) ||
+            owner > FabCache_->ModelDiaphragm_.ModelCount_ ||
+            SlotLayout_(slot).ReservedFor != owner ||
+            std::ranges::any_of(schema, [&](const SD::RegionSchemaRecord& record) {
+                return !SD::HasSchemaFlag(record.Flags, SD::SchemaFlags::REGION_DISABLED) &&
+                    record.ModelInstance != owner;
+            })) return ReservedAPCResult::Invalid;
+        HAS::LifeCycleControl control{};
+        if (ReadAPCStateAtomically_(slot, control) != SeqLockedOperation::FOUND ||
+            control.State == StateOfAPC::RESERVED) return ReservedAPCResult::Busy;
+        if (control.State == StateOfAPC::LIVE)  return ReservedAPCResult::Unavaliavle;
+        if (control.State == StateOfAPC::FREE) 
+        {
+            if (SwitchDescriptionState(slot, StateOfAPC::RESERVED, StateOfAPC::FREE) != 
+                SeqLockedOperation::FOUND) return ReservedAPCResult::Unavaliavle;
+        }
+        else if (control.State != StateOfAPC::RETIRED || !ReclaimRetiredSlotTemp_(slot))
+        {
+            return ReservedAPCResult::Unavaliavle;
+        }
+        return CreateAPCFromReserved_(slot, apc, schema, DEFAULT_MAX_TRIES, false) ?
+            ReservedAPCResult::Opened : ReservedAPCResult::Failed;
+    }
+
+    bool APCFinilizer::RetireReservedAPC(GMI::ModelId owner, AdaptivePackedCellContainer &apc) noexcept
+    {
+        if (!GMI::IsModelIdValid(owner) || apc.APCCache_.FabricOwnerPtr_ != this || 
+            !RetireAPC_(apc.APCCache_.APCSlotIdx_, apc.APCCache_.CurrentGeneration_, DEFAULT_MAX_TRIES, owner)
+        ) 
+        {
+            return false;
+        }
+        apc.ReleseFabricBindingOnly_();
+        return true;
+    }
+
+    bool APCFinilizer::CreateAPCFromReserved_(uint32_t slot, AdaptivePackedCellContainer &desired_apc, 
+        const SD::RegionSchemaTable &region_schemas, uint32_t internal_max_tries, bool override_table) noexcept
+    {
         using Domain = EdgeBuilder::EdgeDomain;
-        constexpr FabricSegments H =
-            FabricSegments::VALUE_PARENT_EDGE_TABLE_H;
-        constexpr FabricSegments V =
-            FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V;
-        const uint32_t slot = slot_new.value();
+        constexpr FabricSegments H = FabricSegments::VALUE_PARENT_EDGE_TABLE_H;
+        constexpr FabricSegments V = FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V;
 
         EdgeBuilder::EdgeData h_parent_before{};
         EdgeBuilder::EdgeData h_list_before{};
@@ -716,6 +762,9 @@ namespace BidirectionalInMemGraph
         bool v_list_reserved = false;
         bool descriptor_live = false;
         bool matrix_view_prepared = false;
+        GMI::ModelAPC* assignment = nullptr;
+        uint32_t previous_generation = 0;
+        uint32_t previous_role = 0;
 
         const auto ReleaseDomains___ = [&](EdgeBuilder::EdgeStatus list_status) noexcept
         {
@@ -768,6 +817,12 @@ namespace BidirectionalInMemGraph
             if (matrix_view_prepared)
             {
                 ClearMatrixViewRow_(slot);
+            }
+            if (assignment) 
+            {
+                std::atomic_ref<uint32_t>(assignment->Generation).store(previous_generation, 
+                std::memory_order_release);
+                std::atomic_ref<uint32_t>(assignment->Role).store(previous_role, std::memory_order_release);
             }
             SwitchDescriptionState(
                 slot,
@@ -833,9 +888,19 @@ namespace BidirectionalInMemGraph
                 slot,
                 generation_cell,
                 control_values.Generation
-            ) ||
-            !desired_apc.StampModelAPCGeneration_()
+            )
         )
+        {
+            AbortCreation___();
+            return false;
+        }
+
+        const GMI::ModelId owner = AssignedModel_(slot);
+        if (owner != GMI::NO_MODEL &&
+            std::ranges::any_of(MatrixViewRow(slot), [&](const SD::RegionSchemaRecord& record) {
+                return !SD::HasSchemaFlag(record.Flags, SD::SchemaFlags::REGION_DISABLED) &&
+                    record.ModelInstance != owner;
+            }))
         {
             AbortCreation___();
             return false;
@@ -909,7 +974,26 @@ namespace BidirectionalInMemGraph
             h_list_before.TailLocator != EdgeBuilder::RELATION_NULL ||
             v_list_before.TailLocator != EdgeBuilder::RELATION_NULL ||
             !ReservedRowIsEmpty___(H) ||
-            !ReservedRowIsEmpty___(V) ||
+            !ReservedRowIsEmpty___(V) 
+        )
+        {
+            AbortCreation___();
+            return false;
+        }
+        assignment = ModelAPC_(slot);
+        if (assignment) 
+        {
+            std::atomic_ref<uint32_t> generation(assignment->Generation);
+            std::atomic_ref<uint32_t> role(assignment->Role);
+            previous_generation = generation.load(std::memory_order_acquire);
+            if (previous_generation != 0 && previous_generation != control_values.Generation) 
+            {
+                role.store(0, std::memory_order_release);
+            }
+            generation.store(control_values.Generation, std::memory_order_release);
+        }
+
+        if (
             SwitchDescriptionState(
                 slot,
                 StateOfAPC::LIVE,
@@ -937,8 +1021,7 @@ namespace BidirectionalInMemGraph
     {
         if (
             !DisposableFCache___.FabricInitialized_.load(std::memory_order_acquire) ||
-            !DisposableFCache___.SlabBasePtr_ || 
-            !ADS::IsCapacityOfAPCValid(FabCache_->PerAPCRuntimeCellCount_)
+            !DisposableFCache___.SlabBasePtr_ 
         )
         {
             return std::nullopt;
@@ -954,18 +1037,12 @@ namespace BidirectionalInMemGraph
             {
 
                 if (
+                    SlotLayout_(description_idx).ReservedFor != GMI::NO_MODEL ||
                     ReadAPCStateAtomically_(description_idx, current) != SeqLockedOperation::FOUND ||
                     current.State != StateOfAPC::FREE
-                )
-                {
-                    continue;
-                }
-                if (
-                    SwitchDescriptionState(description_idx, StateOfAPC::RESERVED, StateOfAPC::FREE) != SeqLockedOperation::FOUND
-                )
-                {
-                    continue;
-                }
+                ) continue;
+                if (SwitchDescriptionState(description_idx, StateOfAPC::RESERVED, 
+                    StateOfAPC::FREE) != SeqLockedOperation::FOUND) continue;
                 uint32_t expected = maybe_First_free.value();
                 UpdateFirstFreeIdx_(expected, description_idx);
                 return description_idx;
@@ -981,13 +1058,11 @@ namespace BidirectionalInMemGraph
         for (uint32_t slot = 0; slot < FabCache_->CountOfAPC_; slot++)
         {
             if (
+                SlotLayout_(slot).ReservedFor == GMI::NO_MODEL &&
                 ReadAPCStateAtomically_(slot, current) == SeqLockedOperation::FOUND &&
                 current.State == StateOfAPC::RETIRED &&
                 ReclaimRetiredSlotTemp_(slot)
-            )
-            {
-                return slot;
-            }
+            ) return slot;
         }
         return std::nullopt;
     }
@@ -995,10 +1070,11 @@ namespace BidirectionalInMemGraph
     bool APCFinilizer::RetireAPC_(
         uint32_t slot,
         uint32_t generation,
-        uint32_t max_tries
+        uint32_t max_tries,
+        GMI::ModelId reserved_owner
     ) noexcept
     {
-        auto phase = ExecutionGate().TryTransientRead();
+        ReadLease phase = ExecutionGate().TryTransientRead();
         if (!phase || ModelCacheL_.ModelOwnsSlot(slot)) return false;
 
         if (

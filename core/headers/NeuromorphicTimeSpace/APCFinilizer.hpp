@@ -22,8 +22,8 @@ private:
         GMI::ModelId reserved_owner = GMI::NO_MODEL
     ) noexcept;
 
-    bool CreateAPCFromReserved_(uint32_t slot, AdaptivePackedCellContainer& desired_apc, const SD::RegionSchemaRecord& region_schemas,
-        uint32_t tries, bool ovverride_table) noexcept;
+    bool CreateAPCFromReserved_(uint32_t slot, AdaptivePackedCellContainer& desired_apc, const SD::RegionSchemaTable& region_schemas,
+        uint32_t tries, bool override_table) noexcept;
 
     bool CommitAPCRetirement_(uint32_t slot, uint32_t generation, uint32_t max_tries) noexcept;
 
@@ -128,7 +128,7 @@ public:
     ) noexcept;
 
     ReservedAPCResult OpenReservedAPC(GMI::ModelId owner, AdaptivePackedCellContainer& apc,
-        const SD::RegionSchemaRecord& schema) noexcept;
+        uint32_t slot, const SD::RegionSchemaTable& schema) noexcept;
 
     bool RetireReservedAPC(GMI::ModelId owner, AdaptivePackedCellContainer& apc) noexcept;
     
