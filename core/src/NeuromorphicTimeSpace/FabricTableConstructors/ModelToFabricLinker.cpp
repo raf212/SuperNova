@@ -2,11 +2,13 @@
 
 namespace BidirectionalInMemGraph 
 {
-    bool ModelToFabricLinker::ValidateLayer_(const GMI::ModelIR& ir, std::vector<uint8_t>& mapped) noexcept
+    bool ModelToFabricLinker::ValidateLayer_(const GMI::ModelIR& ir, std::vector<GMI::SlotAssignment>& assignments) noexcept
     {
         try 
         {
-            mapped.resize(FabCache_->CountOfAPC_, UNSIGNED_ZERO);
+            if (std::ranges::any_of(ir.Layers, [](const GMI::LayerDescription& layer){
+                return  layer.APCCount != UNSIGNED_ZERO;
+            })) assignments.resize(FabCache_->CountOfAPC_);
         } catch (...) 
         {
             return false;
@@ -19,8 +21,13 @@ namespace BidirectionalInMemGraph
                 const GMI::LayerDescription& layer = ir.Layers[dsc.FirstLayer + i];
                 for (uint32_t p = 0; p < layer.APCCount; p++) 
                 {
-                    const GMI::ModelAPC& model = *ir.APCAt(dsc.FirstLayer + i, p);
-                    mapped[model.Slot] = 1;
+                    const uint32_t record = layer.FirstAPCRecord + p;
+                    const GMI::ModelAPC& model = ir.LayerAPCs[record];
+                    GMI::SlotAssignment& assignment = assignments[model.Slot];
+                    const GMI::ModelId reserved = SlotLayout_(model.Slot).ReservedFor;
+                    if (assignment.Owner != GMI::NO_MODEL ||
+                        (reserved != GMI::NO_MODEL && reserved != dsc.Instance)) return false;
+                    assignment = {record, static_cast<GMI::ModelId>(dsc.Instance)};
                     const uint64_t* cell = GetAPCGenerationPtr_(model.Slot);
                     if (!cell) return false;
                     const HAS::ControlValues control = HAS::ReadControlCell(*cell);

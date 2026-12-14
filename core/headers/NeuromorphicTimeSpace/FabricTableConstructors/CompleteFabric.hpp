@@ -158,7 +158,7 @@ namespace BidirectionalInMemGraph
     class ModelToFabricLinker : public CompiledDAGTableConstructor
     {
     protected:
-        bool ValidateLayer_(const GMI::ModelIR& ir, std::vector<uint8_t>& mapped) noexcept;
+        bool ValidateLayer_(const GMI::ModelIR& ir, std::vector<GMI::SlotAssignment>& assignments) noexcept;
 
     };
 
