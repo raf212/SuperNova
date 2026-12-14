@@ -29,6 +29,9 @@ namespace BidirectionalInMemGraph
         FabricCache* FabCache_{nullptr};
         CFC::VolatileFabricCache DisposableFCache___{};
         GMI::Dense::ModelLeaseCache ModelCacheL_{};
+
+        bool HasModelStateOutsideSlab_() noexcept;
+        bool IsSlotClaimed_(uint32_t slot) noexcept;
         
         uint64_t* NumericalBase_() noexcept { return DisposableFCache___.StorageBasePtr_; }
 

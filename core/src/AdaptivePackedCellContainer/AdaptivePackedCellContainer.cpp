@@ -19,27 +19,23 @@ namespace BidirectionalInMemGraph
     ) noexcept
     {
         using SD = SchemaDefinition;
-
-        SD::ConstRSSpan region_row = APCCache_.FabricOwnerPtr_->MatrixViewRow(APCCache_.APCSlotIdx_);
         out = ResolveRegionBiteView{};
         if (
             !IsActiveAPC() ||
             (
                 !model_owner &&
-                APCCache_.FabricOwnerPtr_->ModelCacheL_.ModelOwnsSlot(APCCache_.APCSlotIdx_)
+                APCCache_.FabricOwnerPtr_->IsSlotClaimed_(APCCache_.APCSlotIdx_)
             ) ||
-            !APCCache_.RawAPCBasePtr_ ||
-            region_row.size() != APCCache_.FabricOwnerPtr_->FabCache_->ActiveRegionCount_
+            !APCCache_.RawAPCBasePtr_
         ) 
         {
             return false;
         }
 
-        const std::optional<uint8_t> compact_index = ADS::CompactRegionIndex(
-            APCCache_.FabricOwnerPtr_->FabCache_->ActiveRegionMask_, 
-            column
-        );
-        if (!compact_index.has_value()) 
+        const auto profile = APCCache_.FabricOwnerPtr_->SlotLayout_(APCCache_.APCSlotIdx_);
+        const SD::ConstRSSpan region_row = APCCache_.FabricOwnerPtr_->MatrixViewRow(APCCache_.APCSlotIdx_);
+        const std::optional<uint8_t> compact_index = ADS::CompactRegionIndex(profile.RegionMask, column);
+        if (!compact_index || *compact_index >= region_row.size())
         {
             return false;
         }
@@ -50,8 +46,8 @@ namespace BidirectionalInMemGraph
             stored.Region != column ||
             !SD::ValidateStortedRegionSchema(
                 stored,
-                APCCache_.FabricOwnerPtr_->FabCache_->PerAPCRuntimeCellCount_,
-                APCCache_.FabricOwnerPtr_->FabCache_->MatrixBatchCapacity_    
+                profile.CellCapacity,
+                profile.BatchCapacity
             )
         ) 
         {
@@ -74,8 +70,8 @@ namespace BidirectionalInMemGraph
         const uint64_t local_data_cell = static_cast<uint64_t>(stored.CellOffset) + (static_cast<uint64_t>(record_ordinal) * stride_cells);
 
         if (
-            local_data_cell >= APCCache_.FabricOwnerPtr_->FabCache_->PerAPCRuntimeCellCount_ ||
-            matrix_cells > APCCache_.FabricOwnerPtr_->FabCache_->PerAPCRuntimeCellCount_ - local_data_cell
+            local_data_cell >= profile.CellCapacity ||
+            matrix_cells > profile.CellCapacity - local_data_cell
         ) 
         {
             return false;
