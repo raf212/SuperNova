@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include "State.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense
@@ -55,30 +58,24 @@ namespace BidirectionalInMemGraph::GMI::Dense
                 (!finalize && (Cache_.ParameterEpoch != UNSIGNED_ZERO || Cache_.Failed || Cache_.Restored))
             ) : Cache_.ReOpening;
 
-        std::lock_guard lock(SharedPtrs_.Fabric->ModelCacheL_.ModelLeaseMutex);
+        APCFinilizer& fabric = *SharedPtrs_.Fabric;
+        std::lock_guard lock(fabric.DisposableFCache___.ModelClaims_.Mutex);
+        const ModelId model = static_cast<ModelId>(Cache_.Instance);
         if (required_image)
         {
-            SharedPtrs_.Fabric->ModelCacheL_.ResetInstance(Cache_.Instance);
+            fabric.DisposableFCache___.DenseRoots_.find(model)->second.reset();
         }
         else
         {
-            SharedPtrs_.Fabric->ModelCacheL_.LiveDenseModels.erase(Cache_.Instance);
+            fabric.DisposableFCache___.DenseRoots_.erase(model);
         }
 
         for (const uint32_t slot : Vectors_.Claimed)
         {
-            SharedPtrs_.Fabric->ModelCacheL_.LeaseModelSlots.erase(slot);
+            SharedPtrs_.Fabric->DisposableFCache___.ModelClaims_.Slots.erase(slot);
         }
 
-        const bool active = std::ranges::any_of(
-            SharedPtrs_.Fabric->ModelCacheL_.LiveDenseModels,
-            [] (const auto& entry)
-            {
-                return bool(entry.second);
-            }
-        );
-
-        SharedPtrs_.Fabric->ModelCacheL_.ModelLeasesActive.store(active, std::memory_order_release);
+        fabric.DisposableFCache___.ModelClaims_.ActiveCount.fetch_sub(1, std::memory_order_release);
         Cache_.Registered = false;
     }
 

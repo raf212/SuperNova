@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 ///GMI - Refers to (global model information)
@@ -27,7 +30,7 @@ namespace BidirectionalInMemGraph::GMI
 
     ViewModelIndividually ModelIR::ModelView(uint32_t instance) const noexcept
     {
-        if (instance == UNSIGNED_ZERO || instance > Description.size()) 
+        if (!IsModelIdValid(instance) || instance > Description.size())
         {
             return {};
         }
@@ -133,8 +136,10 @@ namespace BidirectionalInMemGraph::GMI
     bool ModelIR::Valid(uint32_t slot_count) const noexcept
     {
         if (
-            Description.size() >= ModelDependency::INVALID_MODEL_IDX ||
-            Dependencies.size() > ADS::APC_INDEX_BOUND_SENTINAL
+            !IsModelCountRepresentable(Description.size()) ||
+            Dependencies.size() > UINT32_MAX ||
+            Layers.size() > UINT32_MAX ||
+            LayerAPCs.size() > UINT32_MAX
         ) 
         {
             return false;
@@ -171,9 +176,8 @@ namespace BidirectionalInMemGraph::GMI
             {
                 const ModelDependency& dep = Dependencies[dependency_cursor + d];
                 if (
-                    !ADS::ValidateSlotIdx(dep.Producer) ||
-                    !ADS::ValidateSlotIdx(dep.Consumer) ||
-                    dep.Producer == UNSIGNED_ZERO ||
+                    !IsModelIdValid(dep.Producer) ||
+                    !IsModelIdValid(dep.Consumer) ||
                     dep.Producer > Description.size() ||
                     dep.Consumer != model.Instance ||
                     static_cast<uint8_t>(dep.ProducerRegion) >= ADS::CountOfMacroColumn() ||
@@ -263,7 +267,7 @@ namespace BidirectionalInMemGraph::GMI
         uint32_t slot_count
     ) noexcept
     {
-        if (models.size() >= ModelDependency::INVALID_MODEL_IDX) return false;
+        if (!IsModelCountRepresentable(models.size())) return false;
         try 
         {
             ModelIRBuildStorage candidate{};
@@ -282,8 +286,7 @@ namespace BidirectionalInMemGraph::GMI
                     !mo.StructureRevision ||
                     mo.Layers.size() > (ADS::APC_INDEX_BOUND_SENTINAL - total_layers) ||
                     mo.Dependencies.size() > (ADS::APC_INDEX_BOUND_SENTINAL - total_dependencies) ||
-                    mo.Configuration.size() > (FABRIC_CELL_SENTINAL - candidate.Dynamics.size()) ||
-                    mo.Configuration.size() > (FABRIC_CELL_SENTINAL - candidate.Dynamics.size())
+                    mo.Configuration.size() > (candidate.Dynamics.max_size() - candidate.Dynamics.size())
                 ) 
                 {
                     return false;

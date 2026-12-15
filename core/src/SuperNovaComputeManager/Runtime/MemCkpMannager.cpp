@@ -1,7 +1,11 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph::CheckpointFormat 
 {
+
     bool VerifyReader::PageLoaded_(size_t page) noexcept
     {
         if (CachedPage_.has_value() && CachedPage_ == page) return true;
@@ -187,6 +191,11 @@ namespace BidirectionalInMemGraph::CheckpointFormat
                 return false;
             }
 
+            if (!StorageAllocationDef::ValidateSlotLayouts(cache.SlabCache_, [&](uint32_t slot, CFC::SlotLayoutRecord& profile) {
+                const uint64_t offset = cache.SlabCache_.SlotLayoutTableBegin() + uint64_t{slot} * CFC::SLOT_LAYOUT_CELLS;
+                return reader.Read(offset * sizeof(uint64_t), std::as_writable_bytes(std::span{&profile, 1u}));
+            })) return false;
+
             CCache_ = std::move(candidate.CCache_);
             return true;
         } catch (...) {
@@ -304,14 +313,15 @@ namespace BidirectionalInMemGraph::CheckpointFormat
                 return false;
             }
 
-            const std::optional<uint8_t> index_r = ADS::CompactRegionIndex(
-                CCache_->SlabCache_.ActiveRegionMask_, ref.Column
-            );
+            CFC::SlotLayoutRecord profile{};
+            const uint64_t layout_offset = CCache_->SlabCache_.SlotLayoutTableBegin() + uint64_t{ref.Slot} * CFC::SLOT_LAYOUT_CELLS;
+            if (!reader.Read(layout_offset * sizeof(uint64_t), std::as_writable_bytes(std::span{&profile, 1u}))) return false;
+            const std::optional<uint8_t> index_r = ADS::CompactRegionIndex(profile.RegionMask, ref.Column);
             if (!index_r.has_value()) return false;
 
             SD::RegionSchemaRecord schema{};
             const uint64_t schema_byte = (CCache_->SlabCache_.MatrixViewTableBeginIndex_ +
-                uint64_t{ref.Slot} * CCache_->SlabCache_.MatrixViewRowCellCount_
+                profile.MatrixOffset
             ) * BYTES_PER_CELL + (uint64_t{*index_r} * sizeof(schema));
 
             if (
@@ -321,10 +331,7 @@ namespace BidirectionalInMemGraph::CheckpointFormat
                 schema.Dtype != ref.Type ||
                 schema.MatrixHeight != ref.Height ||
                 schema.MatrixWidth != ref.Width ||
-                !SD::ValidateStortedRegionSchema(
-                    schema, CCache_->SlabCache_.PerAPCRuntimeCellCount_, 
-                    CCache_->SlabCache_.MatrixBatchCapacity_
-                )
+                !SD::ValidateStortedRegionSchema(schema, profile.CellCapacity, profile.BatchCapacity)
             )
             {
                 return false;
@@ -344,7 +351,7 @@ namespace BidirectionalInMemGraph::CheckpointFormat
             }
 
             const uint64_t expected_offset = (CCache_->SlabCache_.SegmentPoolBegin_ + 
-                (uint64_t{ref.Slot} * CCache_->SlabCache_.PerAPCRuntimeCellCount_) +
+                profile.NumericalOffset +
                 schema.CellOffset + (uint64_t{ref.RecordOrdinal} * stride)
             ) * BYTES_PER_CELL;
 

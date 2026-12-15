@@ -6,6 +6,7 @@ namespace BidirectionalInMemGraph
 
     HAS::ParentRowControl* APCHandleAndRetirement::ParentRowControl_(FabricSegments edge_table, uint32_t slot) noexcept
     {
+        if (!FabCache_ || !FabCache_->HasRelationDomains()) return nullptr;
         HAS::StructuralHotRow* const row = GetStructuralHotRow_(slot);
         if (
             !row ||
@@ -21,6 +22,7 @@ namespace BidirectionalInMemGraph
 
     HAS::ChildListControl* APCHandleAndRetirement::ChildListControl_(FabricSegments edge_table, uint32_t slot) noexcept
     {
+        if (!FabCache_ || !FabCache_->HasRelationDomains()) return nullptr;
         HAS::StructuralHotRow* const row = GetStructuralHotRow_(slot);
         if (
             !row ||
@@ -36,6 +38,7 @@ namespace BidirectionalInMemGraph
 
     uint32_t* APCHandleAndRetirement::ChildTailPtr_(FabricSegments edge_table, uint32_t slot) noexcept
     {
+        if (!FabCache_ || !FabCache_->HasRelationDomains()) return nullptr;
         HAS::StructuralHotRow* const row = GetStructuralHotRow_(slot);
         if (
             !row ||

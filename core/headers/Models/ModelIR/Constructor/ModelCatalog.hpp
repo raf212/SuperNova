@@ -1,9 +1,17 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once 
+
 #include "../../../AdaptivePackedCellContainer/APCOrchestrators/SchemaOrchestratorForRegion.hpp"
 
 ///GMI - Refers to (global model information)
 namespace BidirectionalInMemGraph::GMI
 {
+    using ModelId = uint16_t;
+    inline constexpr ModelId NO_MODEL = 0;
+    inline constexpr uint32_t MAX_MODEL_COUNT = UINT16_MAX;
+
     enum class ModelRepresentation : uint8_t
     {
         NONE = 0,
@@ -21,10 +29,8 @@ namespace BidirectionalInMemGraph::GMI
     
     struct alignas(uint64_t) ModelDependency final
     {
-        static constexpr uint16_t INVALID_MODEL_IDX = UINT16_MAX;
-
-        uint16_t Producer{INVALID_MODEL_IDX};
-        uint16_t Consumer{INVALID_MODEL_IDX};
+        ModelId Producer{MAX_MODEL_COUNT};
+        ModelId Consumer{MAX_MODEL_COUNT};
         MacroColumnOfAPC ProducerRegion{};
         MacroColumnOfAPC ConsumerRegion{};
         uint32_t Flags{};
@@ -80,6 +86,7 @@ namespace BidirectionalInMemGraph::GMI
         uint64_t LocalDirectoryBeginIdx_{UNSIGNED_ZERO};
         uint64_t DirectoryCellCount_{UNSIGNED_ZERO};
         uint16_t ModelCount_{UNSIGNED_ZERO};
+        uint16_t ModelCapacity_{UNSIGNED_ZERO};
         uint32_t ModelDependencyCount_{UNSIGNED_ZERO};
         uint32_t LayerCount_{UNSIGNED_ZERO};
         uint32_t APCRecordCount_{UNSIGNED_ZERO};
@@ -118,5 +125,34 @@ namespace BidirectionalInMemGraph::GMI
         std::vector<ModelDependency> Dependencies{}; // Incoming dependencies, Consumer==Instance.
         std::vector<LayerBuildDescription> Layers{};
     };
+
+    struct SlotAssignment final
+    {
+        uint32_t RecordIndex{ADS::APC_INDEX_BOUND_SENTINAL};
+        ModelId Owner{NO_MODEL};
+    };
+
+    struct ModelSessionClaims final
+    {
+        std::mutex Mutex;
+        std::unordered_set<uint32_t> Slots;
+        std::atomic<uint32_t> ActiveCount{};
+    };
+
+    enum class ModelInstallResult : uint8_t
+    {
+        Installed = 0,
+        Busy = 1,
+        Invalid = 2,
+        NO_IDS = 3,
+        NO_Capacity = 4,
+        Failed
+    };
+
+    constexpr bool IsModelCountRepresentable(size_t count) noexcept {return count < MAX_MODEL_COUNT;}
+    constexpr bool IsModelIdValid(uint32_t id) noexcept
+    {
+        return id > NO_MODEL && id < MAX_MODEL_COUNT;
+    }
 
 }

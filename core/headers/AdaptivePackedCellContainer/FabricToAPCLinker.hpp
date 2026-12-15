@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
+
 #include "APCOrchestrators/SNTOComputerBridgeAndView.hpp"
 
 namespace BidirectionalInMemGraph
@@ -51,8 +55,6 @@ namespace BidirectionalInMemGraph
             uint64_t* generation_cell,
             uint32_t expected_generation
         ) noexcept;
-
-        bool StampModelAPCGeneration_() noexcept;
     };
         
     

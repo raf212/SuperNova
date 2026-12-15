@@ -91,12 +91,13 @@ namespace BidirectionalInMemGraph::GMI::Dense
 
     MdlSnapCPtr DenseMutationEngine::Published(APCFinilizer &fabric, uint32_t instance)
     {
-        ModelLeaseCache& leases = fabric.ModelCacheL_;
+        if (!IsModelIdValid(instance)) return {};
+        const ModelId model = static_cast<ModelId>(instance);
         std::shared_ptr<DMEState::RevisionRootAtomic> root;
         {
-            std::lock_guard lock(leases.ModelLeaseMutex);
-            const auto found = leases.LiveDenseModels.find(instance);
-            if (found == leases.LiveDenseModels.end()) return {};
+            std::lock_guard lock(fabric.DisposableFCache___.ModelClaims_.Mutex);
+            const auto found = fabric.DisposableFCache___.DenseRoots_.find(model);
+            if (found == fabric.DisposableFCache___.DenseRoots_.end()) return {};
             root = found->second;
         }
         if (!root) throw std::runtime_error("Dense model requires an authoritative image.");
@@ -366,13 +367,14 @@ namespace BidirectionalInMemGraph::GMI::Dense
 
     void DenseMutationEngine::StateDM::RegisterSession_(APCFinilizer& owner, bool restoring)
     {
-        ModelLeaseCache& leases = owner.ModelCacheL_;
-        std::lock_guard lock(leases.ModelLeaseMutex);
-        Require(owner.IsFabricActive(), "Dense mutation requirs active fabric");
-        const auto existing = leases.LiveDenseModels.find(Cache_.Instance);
-        if (existing == leases.LiveDenseModels.end())
+        std::lock_guard lock(owner.DisposableFCache___.ModelClaims_.Mutex);
+        Require(owner.IsFabricActive(), "Dense mutation requires active fabric");
+        Require(IsModelIdValid(Cache_.Instance), "Invalid Dense model instance");
+        const ModelId model = static_cast<ModelId>(Cache_.Instance);
+        const auto existing = owner.DisposableFCache___.DenseRoots_.find(model);
+        if (existing == owner.DisposableFCache___.DenseRoots_.end())
         {
-            leases.LiveDenseModels.emplace(Cache_.Instance, SharedPtrs_.Root);
+            owner.DisposableFCache___.DenseRoots_.emplace(model, SharedPtrs_.Root);
         }
         else 
         {
@@ -382,7 +384,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
             existing->second = SharedPtrs_.Root;
         }
         Cache_.Registered = true;
-        leases.ModelLeasesActive.store(true, std::memory_order_release);
+        owner.DisposableFCache___.ModelClaims_.ActiveCount.fetch_add(1, std::memory_order_release);
     }
 
     void DenseMutationEngine::StateDM::ResolveProvisionedRegions_(APCFinilizer& owner)
@@ -399,25 +401,11 @@ namespace BidirectionalInMemGraph::GMI::Dense
         }), "Dense model require independent model instance");
 
         Vectors_.Capacities.assign(view.Layers.begin(), view.Layers.end());
-        TwinU32Umap installed_owners;
-        for (const IndividualModelDescription& model : ir.Description) 
-        {
-            for (const LayerDescription& layer : ir.Layers.subspan(model.FirstLayer, model.LayerCount)) 
-            {
-                for (const ModelAPC& apc : ir.LayerAPCs.subspan(layer.FirstAPCRecord, layer.APCCount)) 
-                {
-                    installed_owners.emplace(apc.Slot, model.Instance);
-                }
-            }
-        }
-
         for (const DenseBlock& block : Cache_.Config.Blocks)
         {
             for (const ModelAPC& apc : block.APCs) 
             {
-                const auto assignment = installed_owners.find(apc.Slot);
-                const uint32_t model = assignment == installed_owners.end() ? UNSIGNED_ZERO : assignment->second;
-                ResolveAPCRegions_(owner, apc, model);
+                ResolveAPCRegions_(owner, apc, owner.AssignedModel_(apc.Slot));
             }
         }
         Require(!Vectors_.Regions.empty(), "Dense mutation requirs provisioned APCs");
@@ -467,13 +455,12 @@ namespace BidirectionalInMemGraph::GMI::Dense
             slot_count += block.APCs.size();
         }
         Vectors_.Claimed.reserve(slot_count);
-        ModelLeaseCache& leases = owner.ModelCacheL_;
-        std::lock_guard lock(leases.ModelLeaseMutex);
+        std::lock_guard lock(owner.DisposableFCache___.ModelClaims_.Mutex);
         for (const DenseBlock& block : Cache_.Config.Blocks) 
         {
             for (const ModelAPC& apc : block.APCs) 
             {
-                Require(leases.LeaseModelSlots.insert(apc.Slot).second, 
+                Require(owner.DisposableFCache___.ModelClaims_.Slots.insert(apc.Slot).second,
                     "Dense APC : {} is leased by another model.");
                 Vectors_.Claimed.push_back(apc.Slot);
             }

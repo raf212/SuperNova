@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph
@@ -70,6 +73,7 @@ namespace BidirectionalInMemGraph
         EdgeTableRange range{};
 
         if (
+            !FabCache_ || !FabCache_->HasRelationDomains() ||
             !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table) ||
             row_slot >= FabCache_->CountOfAPC_)
         {
