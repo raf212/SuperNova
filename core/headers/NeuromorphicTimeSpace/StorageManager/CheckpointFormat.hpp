@@ -133,12 +133,12 @@ namespace BidirectionalInMemGraph::CheckpointFormat
 
             if (
                 fields[ReferanceIndex(ReferanceField::VERSION)] != FILE_VERSION ||
-                ADS::ValidateSlotIdx(fields[ReferanceIndex(ReferanceField::SLOT)]) ||
+                !ADS::ValidateSlotIdx(fields[ReferanceIndex(ReferanceField::SLOT)]) ||
                 fields[ReferanceIndex(ReferanceField::GENERATION)] > ADS::APC_INDEX_BOUND_SENTINAL ||
                 fields[ReferanceIndex(ReferanceField::RECORD_ORDINAL)] > ADS::APC_INDEX_BOUND_SENTINAL ||
                 fields[ReferanceIndex(ReferanceField::COLIMN)] >= ADS::CountOfMacroColumn() ||
                 fields[ReferanceIndex(ReferanceField::TYPE)] > SD::HIGHEST_INDEX_IN_SUPPORTED_DTYPE ||
-                fields[ReferanceIndex(ReferanceField::WIDTH)] > ADS::APC_INDEX_BOUND_SENTINAL ||
+                fields[ReferanceIndex(ReferanceField::HEIGHT)] > ADS::APC_INDEX_BOUND_SENTINAL ||
                 fields[ReferanceIndex(ReferanceField::WIDTH)] > ADS::APC_INDEX_BOUND_SENTINAL
 
             ) 

@@ -21,7 +21,7 @@ namespace BidirectionalInMemGraph
         static constexpr size_t DEFAULT_FABRIC_CONTROLIO_LENGTH = 512u;
         ///--------------------------
         
-        static constexpr uint8_t FORMAT_VERSION = 3u;
+        static constexpr uint8_t FORMAT_VERSION = 4u;
 
         // Groups describe consecutive slots. IDs remain Fabric-wide.
         struct SlotLayoutGroup final
@@ -78,7 +78,7 @@ namespace BidirectionalInMemGraph
             uint32_t MaxModelCount{};
             uint64_t ModelDirectoryCapacityCells{};
             //optional
-            // std::span<const uint32_t> SlotDAGRanks{};
+            std::span<const uint32_t> SlotDAGRanks{};
         };
 
         struct alignas(64) FabricCache final
@@ -128,7 +128,6 @@ namespace BidirectionalInMemGraph
             {
                 return LocalModelDirectoryEnd_() - uint64_t{CountOfAPC_} * SLOT_LAYOUT_CELLS;
             }
-            SlotLayoutRecord UniformSlotLayout(uint32_t slot) const noexcept;
         private:
             FabricCache* Construct(uint64_t* data) noexcept
             {

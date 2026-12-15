@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph 
@@ -61,6 +64,44 @@ namespace BidirectionalInMemGraph
             }
         }
 
+        return true;
+    }
+
+
+    bool ModelToFabricLinker::ValidateModelRelations_(
+        const std::vector<GMI::SlotAssignment>& assignments
+    ) noexcept
+    {
+        if (!FabCache_->HasRelationDomains()) return true;
+        const auto owner = [&](uint32_t slot, const CFC::SlotLayoutRecord& layout) {
+            if (!assignments.empty() && assignments[slot].Owner != GMI::NO_MODEL)
+            {
+                return assignments[slot].Owner;
+            }
+            return layout.ReservedFor;
+        };
+
+        for (uint32_t child = 0; child < FabCache_->CountOfAPC_; ++child)
+        {
+            const CFC::SlotLayoutRecord child_layout = SlotLayout_(child);
+            const GMI::ModelId child_owner = owner(child, child_layout);
+            for (const FabricSegments domain : {
+                FabricSegments::VALUE_PARENT_EDGE_TABLE_H, FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V})
+            {
+                for (const EdgeBuilder::ParentRelation& relation : EdgeRelationsPerSlot_(domain, child))
+                {
+                    if (EdgeBuilder::IsEmpty(relation)) continue;
+                    const uint32_t parent = relation.Parent.Slot;
+                    if (parent >= FabCache_->CountOfAPC_ || !HAS::IsGenerationValid(relation.Parent.Generation)) return false;
+                    const CFC::SlotLayoutRecord parent_layout = SlotLayout_(parent);
+                    if (parent_layout.DAGRank >= child_layout.DAGRank ||
+                        owner(parent, parent_layout) != child_owner)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
         return true;
     }
 

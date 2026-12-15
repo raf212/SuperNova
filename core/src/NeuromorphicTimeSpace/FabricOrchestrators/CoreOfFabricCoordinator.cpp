@@ -27,16 +27,6 @@ namespace BidirectionalInMemGraph
         return entry;        
     }
 
-    CFC::SlotLayoutRecord CFC::FabricCache::UniformSlotLayout(uint32_t slot) const noexcept
-    {
-        return {
-            uint64_t{slot} * PerAPCRuntimeCellCount_,
-            uint64_t{slot} * MatrixViewRowCellCount_,
-            PerAPCRuntimeCellCount_, MatrixBatchCapacity_,
-            ActiveRegionMask_, GMI::NO_MODEL, slot
-        };
-    }
-
 namespace GMI {
     ModelIR GetModelIR(
         const CFC::FabricCache& cache,

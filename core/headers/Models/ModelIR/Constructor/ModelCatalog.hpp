@@ -152,7 +152,7 @@ namespace BidirectionalInMemGraph::GMI
     constexpr bool IsModelCountRepresentable(size_t count) noexcept {return count < MAX_MODEL_COUNT;}
     constexpr bool IsModelIdValid(uint32_t id) noexcept
     {
-        return id > NO_MODEL && id <= MAX_MODEL_COUNT;
+        return id > NO_MODEL && id < MAX_MODEL_COUNT;
     }
 
 }

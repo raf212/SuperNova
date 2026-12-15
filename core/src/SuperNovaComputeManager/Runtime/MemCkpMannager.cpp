@@ -192,7 +192,8 @@ namespace BidirectionalInMemGraph::CheckpointFormat
             }
 
             if (!StorageAllocationDef::ValidateSlotLayouts(cache.SlabCache_, [&](uint32_t slot, CFC::SlotLayoutRecord& profile) {
-                profile = CCache_->SlabCache_.UniformSlotLayout(slot);
+                const uint64_t offset = cache.SlabCache_.SlotLayoutTableBegin() + uint64_t{slot} * CFC::SLOT_LAYOUT_CELLS;
+                return reader.Read(offset * sizeof(uint64_t), std::as_writable_bytes(std::span{&profile, 1u}));
             })) return false;
 
             CCache_ = std::move(candidate.CCache_);
@@ -313,7 +314,8 @@ namespace BidirectionalInMemGraph::CheckpointFormat
             }
 
             CFC::SlotLayoutRecord profile{};
-            profile = CCache_->SlabCache_.UniformSlotLayout(ref.Slot);
+            const uint64_t layout_offset = CCache_->SlabCache_.SlotLayoutTableBegin() + uint64_t{ref.Slot} * CFC::SLOT_LAYOUT_CELLS;
+            if (!reader.Read(layout_offset * sizeof(uint64_t), std::as_writable_bytes(std::span{&profile, 1u}))) return false;
             const std::optional<uint8_t> index_r = ADS::CompactRegionIndex(profile.RegionMask, ref.Column);
             if (!index_r.has_value()) return false;
 

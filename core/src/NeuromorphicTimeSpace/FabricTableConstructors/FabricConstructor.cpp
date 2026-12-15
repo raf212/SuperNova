@@ -193,7 +193,7 @@ namespace BidirectionalInMemGraph
     {
         if (slot >= DisposableFCache___.SlotAssignments_.size() ||
             DisposableFCache___.SlotAssignments_[slot].Owner == GMI::NO_MODEL) return nullptr;
-        const GMI::ModelIR ir = GMI::GetModelIR(*FabCache_, DisposableFCache___.StorageBasePtr_);
+        const GMI::ModelIR ir = GMI::GetModelIR(*FabCache_, DisposableFCache___.SlabBasePtr_);
         return const_cast<GMI::ModelAPC*>(&ir.LayerAPCs[DisposableFCache___.SlotAssignments_[slot].RecordIndex]);
     }
 
@@ -209,20 +209,24 @@ namespace BidirectionalInMemGraph
     bool FabricConstructor::HasModelStateOutsideSlab_() noexcept
     {
         std::lock_guard lock(DisposableFCache___.ModelClaims_.Mutex);
-        return DisposableFCache___.ModelClaims_.ActiveCount.load(std::memory_order_relaxed) == 0 ||
+        return DisposableFCache___.ModelClaims_.ActiveCount.load(std::memory_order_relaxed) != 0 ||
             !DisposableFCache___.DenseRoots_.empty();
     }
 
     bool FabricConstructor::IsSlotClaimed_(uint32_t slot) noexcept
     {
-        if (DisposableFCache___.ModelClaims_.ActiveCount.load(std::memory_order_acquire) != 0) return false;
+        if (DisposableFCache___.ModelClaims_.ActiveCount.load(std::memory_order_acquire) == 0) return false;
         std::lock_guard lock(DisposableFCache___.ModelClaims_.Mutex);
         return DisposableFCache___.ModelClaims_.Slots.contains(slot);
     }
 
     GMI::ModelId FabricConstructor::AssignedModel_(uint32_t slot)const noexcept
     {
-        return slot < DisposableFCache___.SlotAssignments_.size() ? 
-            DisposableFCache___.SlotAssignments_[slot].Owner : GMI::NO_MODEL;
+        if (slot < DisposableFCache___.SlotAssignments_.size() &&
+            DisposableFCache___.SlotAssignments_[slot].Owner != GMI::NO_MODEL)
+        {
+            return DisposableFCache___.SlotAssignments_[slot].Owner;
+        }
+        return SlotLayout_(slot).ReservedFor;
     }
 }

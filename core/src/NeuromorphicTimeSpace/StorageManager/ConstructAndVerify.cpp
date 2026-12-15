@@ -17,18 +17,18 @@ namespace BidirectionalInMemGraph
 
     bool StorageAllocationDef::FabCacheValid(CFC::FabricCache& cache) noexcept
     {
-        if (!IsSupportedSlotCount(cache.CountOfAPC_) || 
+        if (cache.FormateVersion_ != CFC::FORMAT_VERSION || !IsSupportedSlotCount(cache.CountOfAPC_) ||
             (cache.HasRelationDomains() && !EB::IsBoundedRelationLocatorSize(
                 cache.MaxDirectParentsPerAxis_, cache.CountOfAPC_
             )) ||
-            !GMI::IsModelCountRepresentable(cache.ModelDiaphragm_.ModelCount_);
+            !GMI::IsModelCountRepresentable(cache.ModelDiaphragm_.ModelCount_) ||
             cache.ModelDiaphragm_.DynamicsRevision_ == UNSIGNED_ZERO
         ) return false;
 
         return cache.LayoutMatrixCellCount_ != UNSIGNED_ZERO &&
             cache.ModelDiaphragm_.ModelCapacity_ >= cache.ModelDiaphragm_.ModelCount_ &&
             GMI::IsModelCountRepresentable(cache.ModelDiaphragm_.ModelCapacity_) &&
-            !cache.HasDefaultRegionTable_ && cache.PerAPCRuntimeCellCount_ == UNSIGNED_ZERO &&
+            cache.PerAPCRuntimeCellCount_ == UNSIGNED_ZERO &&
             cache.ActiveRegionMask_ == UNSIGNED_ZERO && cache.MatrixBatchCapacity_== UNSIGNED_ZERO;
     }
 
@@ -231,7 +231,7 @@ namespace BidirectionalInMemGraph
         {
             if (!IsSupportedSlotCount(total_slots + group.SlotCount) || group.SlotCount == 0 ||
                 !ValidateSlotGeometry(group.CellCapacity, group.RegionMask, group.BatchCapacity) ||
-                (group.ReservedFor != GMI::NO_MODEL && !GMI::IsModelValid(group.ReservedFor))
+                (group.ReservedFor != GMI::NO_MODEL && !GMI::IsModelIdValid(group.ReservedFor))
             ) return false;
             const uint64_t row_cells = std::popcount(group.RegionMask) * SD::RegionSchemaCellCount();
             if (group.SlotCount > (MAX_LAYOUT_CELLS - cells) / group.CellCapacity ||

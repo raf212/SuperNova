@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include "Bindings.hpp"
 #include "AdaptivePackedCellContainer/APCHandle.hpp"
 #include "AdaptivePackedCellContainer/RegionCopies.tpp"
@@ -52,7 +55,8 @@ namespace SuperNovaBindings
         py::enum_<Result>(module, "MutationResult")
             .value("COMMITTED", Result::COMMITTED)
             .value("INVALID", Result::INVALID)
-            .value("RETRY", Result::RETRY);
+            .value("RETRY", Result::RETRY)
+            .value("UNSUPPORTED", Result::UNSUPPORTED);
 
         py::class_<Record>(module, "RegionSchema")
             .def(py::init([](Column column, DType dtype, uint32_t rows, uint32_t columns,

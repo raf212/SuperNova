@@ -896,8 +896,7 @@ namespace BidirectionalInMemGraph
         }
 
         const GMI::ModelId owner = AssignedModel_(slot);
-        if (owner != GMI::NO_MODEL &&
-            std::ranges::any_of(MatrixViewRow(slot), [&](const SD::RegionSchemaRecord& record) {
+        if (std::ranges::any_of(MatrixViewRow(slot), [&](const SD::RegionSchemaRecord& record) {
                 return !SD::HasSchemaFlag(record.Flags, SD::SchemaFlags::REGION_DISABLED) &&
                     record.ModelInstance != owner;
             }))
@@ -906,86 +905,91 @@ namespace BidirectionalInMemGraph
             return false;
         }
 
-        if (ReserveEdgeDomain_(
-            H, slot, Domain::PARENT_RELATIONS,
-            EdgeBuilder::EdgeStatus::LIVE,
-            h_parent_before, internal_max_tries
-        ) != SeqLockedOperation::FOUND)
+        if (FabCache_->HasRelationDomains())
         {
-            AbortCreation___();
-            return false;
-        }
-        h_parent_reserved = true;
-        if (ReserveEdgeDomain_(
-            H, slot, Domain::CHILD_LIST,
-            EdgeBuilder::EdgeStatus::FREE,
-            h_list_before, internal_max_tries
-        ) != SeqLockedOperation::FOUND)
-        {
-            AbortCreation___();
-            return false;
-        }
-        h_list_reserved = true;
-        if (ReserveEdgeDomain_(
-            V, slot, Domain::PARENT_RELATIONS,
-            EdgeBuilder::EdgeStatus::LIVE,
-            v_parent_before, internal_max_tries
-        ) != SeqLockedOperation::FOUND)
-        {
-            AbortCreation___();
-            return false;
-        }
-        v_parent_reserved = true;
-        if (ReserveEdgeDomain_(
-            V, slot, Domain::CHILD_LIST,
-            EdgeBuilder::EdgeStatus::FREE,
-            v_list_before, internal_max_tries
-        ) != SeqLockedOperation::FOUND)
-        {
-            AbortCreation___();
-            return false;
-        }
-        v_list_reserved = true;
-
-        const auto ReservedRowIsEmpty___ = [&](FabricSegments table) noexcept
-        {
-            const std::span<EdgeBuilder::ParentRelation> relations =
-                EdgeRelationsPerSlot_(table, slot);
-            if (relations.size() != FabCache_->MaxDirectParentsPerAxis_)
+            if (ReserveEdgeDomain_(
+                H, slot, Domain::PARENT_RELATIONS,
+                EdgeBuilder::EdgeStatus::LIVE,
+                h_parent_before, internal_max_tries
+            ) != SeqLockedOperation::FOUND)
             {
+                AbortCreation___();
                 return false;
             }
-            for (uint8_t ordinal = 0u;
-                ordinal < FabCache_->MaxDirectParentsPerAxis_;
-                ++ordinal)
+            h_parent_reserved = true;
+            if (ReserveEdgeDomain_(
+                H, slot, Domain::CHILD_LIST,
+                EdgeBuilder::EdgeStatus::FREE,
+                h_list_before, internal_max_tries
+            ) != SeqLockedOperation::FOUND)
             {
-                if (
-                    std::atomic_ref<const EB::ParentIDGeneration>(relations[ordinal].Parent).load(std::memory_order_relaxed) != EB::ParentIDGeneration{EB::RELATION_NULL, EB::RELATION_NULL} ||
-                    std::atomic_ref<const EB::SiblingLinks>(relations[ordinal].Siblings).load(std::memory_order_relaxed) != EB::SiblingLinks{EB::RELATION_NULL, EB::RELATION_NULL}
-                )
+                AbortCreation___();
+                return false;
+            }
+            h_list_reserved = true;
+            if (ReserveEdgeDomain_(
+                V, slot, Domain::PARENT_RELATIONS,
+                EdgeBuilder::EdgeStatus::LIVE,
+                v_parent_before, internal_max_tries
+            ) != SeqLockedOperation::FOUND)
+            {
+                AbortCreation___();
+                return false;
+            }
+            v_parent_reserved = true;
+            if (ReserveEdgeDomain_(
+                V, slot, Domain::CHILD_LIST,
+                EdgeBuilder::EdgeStatus::FREE,
+                v_list_before, internal_max_tries
+            ) != SeqLockedOperation::FOUND)
+            {
+                AbortCreation___();
+                return false;
+            }
+            v_list_reserved = true;
+
+            const auto ReservedRowIsEmpty___ = [&](FabricSegments table) noexcept
+            {
+                const std::span<EdgeBuilder::ParentRelation> relations =
+                    EdgeRelationsPerSlot_(table, slot);
+                if (relations.size() != FabCache_->MaxDirectParentsPerAxis_)
                 {
                     return false;
                 }
-            }
-            return true;
-        };
+                for (uint8_t ordinal = 0u;
+                    ordinal < FabCache_->MaxDirectParentsPerAxis_;
+                    ++ordinal)
+                {
+                    if (
+                        std::atomic_ref<const EB::ParentIDGeneration>(relations[ordinal].Parent).load(std::memory_order_relaxed) != EB::ParentIDGeneration{EB::RELATION_NULL, EB::RELATION_NULL} ||
+                        std::atomic_ref<const EB::SiblingLinks>(relations[ordinal].Siblings).load(std::memory_order_relaxed) != EB::SiblingLinks{EB::RELATION_NULL, EB::RELATION_NULL}
+                    )
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            };
 
-        if (
-            h_list_before.TailLocator != EdgeBuilder::RELATION_NULL ||
-            v_list_before.TailLocator != EdgeBuilder::RELATION_NULL ||
-            !ReservedRowIsEmpty___(H) ||
-            !ReservedRowIsEmpty___(V) 
-        )
-        {
-            AbortCreation___();
-            return false;
+            if (
+                h_list_before.TailLocator != EdgeBuilder::RELATION_NULL ||
+                v_list_before.TailLocator != EdgeBuilder::RELATION_NULL ||
+                !ReservedRowIsEmpty___(H) ||
+                !ReservedRowIsEmpty___(V)
+            )
+            {
+                AbortCreation___();
+                return false;
+            }
         }
+
         assignment = ModelAPC_(slot);
         if (assignment) 
         {
             std::atomic_ref<uint32_t> generation(assignment->Generation);
             std::atomic_ref<uint32_t> role(assignment->Role);
             previous_generation = generation.load(std::memory_order_acquire);
+            previous_role = role.load(std::memory_order_acquire);
             if (previous_generation != 0 && previous_generation != control_values.Generation) 
             {
                 role.store(0, std::memory_order_release);
@@ -1323,71 +1327,75 @@ namespace BidirectionalInMemGraph
             );
         };
 
-        EdgeBuilder::EdgeData horizontal{};
-        EdgeBuilder::EdgeData vertical{};
-
-        if (
-            !ReadChildDomainControl_(
-                FabricSegments::VALUE_PARENT_EDGE_TABLE_H,
-                slot,
-                horizontal
-            ) ||
-            !ReadChildDomainControl_(
-                FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V,
-                slot,
-                vertical
-            ) ||
-            horizontal.Status != EdgeBuilder::EdgeStatus::FREE ||
-            vertical.Status != EdgeBuilder::EdgeStatus::FREE ||
-            horizontal.TailLocator != EdgeBuilder::RELATION_NULL ||
-            vertical.TailLocator != EdgeBuilder::RELATION_NULL
-        )
+        if (FabCache_->HasRelationDomains())
         {
-            RestoreRetired___();
-            return false;
-        }
+            EdgeBuilder::EdgeData horizontal{};
+            EdgeBuilder::EdgeData vertical{};
 
-        auto FreeRowIsEmpty___ = [&](FabricSegments table) noexcept
-        {
-            std::span<EdgeBuilder::ParentRelation> relations =
-                EdgeRelationsPerSlot_(table, slot);
-
-            if (relations.size() != FabCache_->MaxDirectParentsPerAxis_)
+            if (
+                !ReadChildDomainControl_(
+                    FabricSegments::VALUE_PARENT_EDGE_TABLE_H,
+                    slot,
+                    horizontal
+                ) ||
+                !ReadChildDomainControl_(
+                    FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V,
+                    slot,
+                    vertical
+                ) ||
+                horizontal.Status != EdgeBuilder::EdgeStatus::FREE ||
+                vertical.Status != EdgeBuilder::EdgeStatus::FREE ||
+                horizontal.TailLocator != EdgeBuilder::RELATION_NULL ||
+                vertical.TailLocator != EdgeBuilder::RELATION_NULL
+            )
             {
+                RestoreRetired___();
                 return false;
             }
 
-            for (uint32_t ordinal = 0u;
-                ordinal < FabCache_->MaxDirectParentsPerAxis_;
-                ++ordinal)
+            auto FreeRowIsEmpty___ = [&](FabricSegments table) noexcept
             {
-                EdgeBuilder::ParentRelation relation{};
-                relation.Parent = std::atomic_ref<EB::ParentIDGeneration>(
-                    relations[ordinal].Parent
-                ).load(std::memory_order_acquire);
-                relation.Siblings = std::atomic_ref<EB::SiblingLinks>(
-                    relations[ordinal].Siblings
-                ).load(std::memory_order_acquire);
+                std::span<EdgeBuilder::ParentRelation> relations =
+                    EdgeRelationsPerSlot_(table, slot);
 
-                if (!EdgeBuilder::IsEmpty(relation))
+                if (relations.size() != FabCache_->MaxDirectParentsPerAxis_)
                 {
                     return false;
                 }
-            }
-            return true;
-        };
 
-        if (
-            !FreeRowIsEmpty___(
-                FabricSegments::VALUE_PARENT_EDGE_TABLE_H
-            ) ||
-            !FreeRowIsEmpty___(
-                FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V
+                for (uint32_t ordinal = 0u;
+                    ordinal < FabCache_->MaxDirectParentsPerAxis_;
+                    ++ordinal)
+                {
+                    EdgeBuilder::ParentRelation relation{};
+                    relation.Parent = std::atomic_ref<EB::ParentIDGeneration>(
+                        relations[ordinal].Parent
+                    ).load(std::memory_order_acquire);
+                    relation.Siblings = std::atomic_ref<EB::SiblingLinks>(
+                        relations[ordinal].Siblings
+                    ).load(std::memory_order_acquire);
+
+                    if (!EdgeBuilder::IsEmpty(relation))
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            };
+
+            if (
+                !FreeRowIsEmpty___(
+                    FabricSegments::VALUE_PARENT_EDGE_TABLE_H
+                ) ||
+                !FreeRowIsEmpty___(
+                    FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V
+                )
             )
-        )
-        {
-            RestoreRetired___();
-            return false;
+            {
+                RestoreRetired___();
+                return false;
+            }
+
         }
 
         uint32_t new_generation = 0u;

@@ -1257,6 +1257,6 @@ namespace BidirectionalInMemGraph
 
     bool ConstructDAGOnEachAxis::CanAddRankedRelation_(uint32_t parent, uint32_t child) const noexcept
     {
-        return EB::CanInsertCombinedDAGRelation(parent, child);
+        return CanLinkModelSlots_(parent, child) && SlotLayout_(parent).DAGRank < SlotLayout_(child).DAGRank;
     }
 }
