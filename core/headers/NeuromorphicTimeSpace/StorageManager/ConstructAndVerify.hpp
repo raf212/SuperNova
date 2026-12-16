@@ -38,7 +38,7 @@ public :
     static bool ValidateFabricCache(const CFC::FabricCache& cache) noexcept;
     static constexpr bool IsSupportedSlotCount(uint64_t count) noexcept
     {
-        return count > UNSIGNED_ZERO && count < ADS::APC_INDEX_BOUND_SENTINAL;
+        return count > UNSIGNED_ZERO && count <= ADS::APC_INDEX_BOUND_SENTINAL;
     }
     static std::optional<uint64_t> AlignedLayoutEnd(uint64_t begin, uint64_t count, uint64_t cells_per_entry) noexcept;
     static bool ValidateSlotGeometry(uint32_t cells, uint16_t mask, uint32_t batch) noexcept;
