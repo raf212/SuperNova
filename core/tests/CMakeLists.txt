@@ -22,6 +22,9 @@ set(test_sources
     "${CMAKE_CURRENT_SOURCE_DIR}/AdaptivePackedCellContainer/FabricExecutionTests.cpp"
     #Manager-Tests
     "${CMAKE_CURRENT_SOURCE_DIR}/SuperNovaComputeManager/Runtime/reduction_execution.cpp"
+    #Fabric-Tests
+    "${CMAKE_CURRENT_SOURCE_DIR}/NeuromorphicTimeSpace/fabric_capacity.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/NeuromorphicTimeSpace/fabric_layout.cpp"
 
 )
 foreach(source IN LISTS test_sources)

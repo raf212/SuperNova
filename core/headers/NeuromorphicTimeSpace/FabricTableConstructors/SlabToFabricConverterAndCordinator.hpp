@@ -75,7 +75,7 @@ namespace BidirectionalInMemGraph
             const CFC::FabricInitConf&  storage = {}
         ) noexcept;
 
-        bool InitializeFabric(SCS groups, uint32_t max_direct_parent_per_axis, 
+        bool InitializeFabric(SCS groups, uint32_t max_direct_parent_per_axis = 0, 
             const CFC::FabricInitConf& storage = {}) noexcept;
     };
 
