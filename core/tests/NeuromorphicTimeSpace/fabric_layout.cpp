@@ -192,4 +192,56 @@ BOOST_AUTO_TEST_CASE(edge_free_fabric_skips_relation_and_retire_slots)
     BOOST_TEST(!plain.GetFabricCache()->HasRelationDomains());
 }
 
+BOOST_AUTO_TEST_CASE(ranked_axes_share_acyclic_order_and_respect_model_ownership)
+{
+    using MR = AdaptivePackedCellContainer::MutationResult;
+    constexpr FabricSegments H = FabricSegments::VALUE_PARENT_EDGE_TABLE_H;
+    constexpr FabricSegments V = FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V;
+    constexpr std::array ranks{1u, 2u, 3u};
+    constexpr std::array groups{CFC::SlotLayoutGroup{4, SMALL, 1, ADS::RegionBit(WEIGHT)}};
+
+    GMI::BuildModelDescriptionIndivisually another_model{};
+    another_model.Instance = 1;
+    another_model.Model = GMI::ModelRepresentation::GHGF_GRAPH;
+    another_model.Layers = {{0, 1, {{3, 0 , 1}}}};
+    GMI::ModelIRBuildStorage storage;
+    BOOST_REQUIRE(storage.Build(std::span{&another_model, 1}, 4));
+    CFC::FabricInitConf init{};
+    init.ModelDescription = storage.View();
+    init.SlotDAGRanks = ranks;
+
+    APCFinilizer fabric;
+    BOOST_REQUIRE(fabric.InitializeFabric(groups, 1, init));
+    std::array<AdaptivePackedCellContainer, 4> slots;
+    SchemaDefinition::RegionSchemaTable table{};
+    SchemaDefinition::MakeDisabledSchemaTable(table);
+    SetRegion(table, WEIGHT, 2);
+    for (uint32_t s = 0; s < slots.size(); s++) 
+    {
+        table[static_cast<size_t>(WEIGHT)].ModelInstance = s == 3 ? 1 : 0;
+        BOOST_REQUIRE(fabric.CreateAPC(slots[s], table));
+    }
+    BOOST_CHECK(slots[0].AddParent(slots[2], H) == MR::COMMITTED);
+    BOOST_CHECK(slots[1].AddParent(slots[0], V) == MR::COMMITTED);
+    BOOST_CHECK(slots[2].AddParent(slots[1], H) == MR::INVALID);
+    BOOST_CHECK(slots[3].AddParent(slots[2], H) == MR::INVALID);
+    BOOST_TEST(slots[0].FindParent(H, 0).GetThisSlotIdx() == 2u);
+    BOOST_TEST(slots[1].FindParent(V, 0).GetThisSlotIdx() == 0u);
+
+    const uint64_t layout_begin = fabric.GetFabricCache()->SlotLayoutTableBegin();
+    const CFC::DetachFabric raw = fabric.DetachFabric();
+    BOOST_REQUIRE(static_cast<bool>(raw));
+    PackedCellStorage backing(raw.Slab_, raw.CellCount_, RawPackedCellAllocator{}, true);
+    auto* rank_word = reinterpret_cast<std::byte*>(raw.Slab_ + layout_begin + CFC::SLOT_LAYOUT_CELLS) +
+        offsetof(CFC::SlotLayoutRecord, DAGRank);
+    const uint32_t wrong_rank = 0;
+    std::memcpy(rank_word, &wrong_rank, sizeof(wrong_rank));
+    BOOST_TEST(!fabric.AttachFabric(raw.Slab_, raw.CellCount_));
+    std::memcpy(rank_word, &ranks[1], sizeof(ranks[1]));
+    BOOST_REQUIRE(fabric.AttachFabric(raw.Slab_, raw.CellCount_, raw.Ownership_));
+    (void)backing.Relese();
+    BOOST_TEST(slots[1].FindParent(V, 0).GetThisSlotIdx() == 0u);
+}
+
+
 BOOST_AUTO_TEST_SUITE_END()
