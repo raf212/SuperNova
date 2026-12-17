@@ -13,8 +13,9 @@ namespace
     constexpr MacroColumnOfAPC STATE = MacroColumnOfAPC::STATE_SLOT;
     constexpr uint32_t SMALL = MINIMUM_APC_CELL_COUNT;
     constexpr uint32_t LARGE = SMALL * 2;
+    constexpr uint64_t NUMERICAL_CELLS = uint64_t{2} * SMALL + LARGE;
     constexpr std::array GROUPS{CFC::SlotLayoutGroup{2, SMALL, 1, ADS::RegionBit(WEIGHT)},
-        CFC::SlotLayoutGroup{1, LARGE, 4, (uint16_t(ADS::RegionBit(WEIGHT) | uint16_t(ADS::RegionBit(STATE))))}};
+        CFC::SlotLayoutGroup{1, LARGE, 4, static_cast<uint16_t>(ADS::RegionBit(WEIGHT) | ADS::RegionBit(STATE))}};
     
     void SetRegion(SchemaDefinition::RegionSchemaTable& table, MacroColumnOfAPC column, uint32_t width)
     {
@@ -49,8 +50,9 @@ BOOST_AUTO_TEST_CASE(layout_groups_resolve_distinct_regions_batches_and_numerica
 {
     APCFinilizer fabric;
     CFC::FabricInitConf init{};
+    init.MaxNumericalCells = NUMERICAL_CELLS;
     BOOST_REQUIRE(fabric.InitializeFabric(GROUPS, 1, init));
-    BOOST_TEST(fabric.NumericalStorage().size() == init.MaxNumericalCells);
+    BOOST_TEST(fabric.NumericalStorage().size() == NUMERICAL_CELLS);
 
     SchemaDefinition::RegionSchemaTable table{};
     SchemaDefinition::MakeDisabledSchemaTable(table);
@@ -58,12 +60,13 @@ BOOST_AUTO_TEST_CASE(layout_groups_resolve_distinct_regions_batches_and_numerica
     AdaptivePackedCellContainer first, second, third;
     BOOST_REQUIRE(fabric.CreateAPC(first, table));
     BOOST_REQUIRE(fabric.CreateAPC(second, table));
-    SetRegion(table, STATE, 2);
+    SetRegion(table, STATE, GROUPS[1].BatchCapacity);
     BOOST_REQUIRE(fabric.CreateAPC(third, table));
     BOOST_TEST(third.GetThisSlotIdx() == 2u);
     BOOST_TEST(fabric.MatrixViewRow(0).size() == 1u);
     BOOST_TEST(fabric.PrefetchNumerical(2, LARGE -1, 1));
-    BOOST_TEST(fabric.PrefetchNumerical(1, SMALL, 1));
+    BOOST_TEST(!fabric.PrefetchNumerical(1, SMALL, 1));
+    BOOST_TEST(fabric.PrefetchNumerical(1, SMALL - 1, 1));
 
     constexpr uint32_t first_generation = HandleOfAPCStatic::FIRST_GENERATION;
     {
@@ -81,7 +84,9 @@ BOOST_AUTO_TEST_CASE(layout_groups_resolve_distinct_regions_batches_and_numerica
             return reinterpret_cast<std::uintptr_t>(ptr) - reinterpret_cast<uintptr_t>(fabric.NumericalStorage().data());
         };
         BOOST_TEST(Index___(small_res.RawSpan()->data()) == uint64_t{SMALL} * sizeof(uint64_t));
-        BOOST_TEST(Index___(large.RawSpan()->data()) == uint64_t{2 * SMALL * SchemaDefinition::REGION_ALIGNMENT_CELLS});
+        BOOST_TEST(Index___(state.RawSpan()->data()) == uint64_t{2 * SMALL} * sizeof(uint64_t));
+        BOOST_TEST(Index___(large.RawSpan()->data()) ==
+            (uint64_t{2 * SMALL} + SchemaDefinition::REGION_ALIGNMENT_CELLS) * sizeof(uint64_t));
         (*small_res.RawSpan())[0] = 12.0f;
         (*large.RawSpan())[0] = 23.0f;
     }
@@ -111,10 +116,11 @@ BOOST_AUTO_TEST_CASE(layout_groups_resolve_distinct_regions_batches_and_numerica
     referance.ByteOffset -= SMALL * sizeof(uint64_t);
     BOOST_TEST(!image.Validate(referance));
 
+    const uint64_t layout_begin = original->SlotLayoutTableBegin();
     const CFC::DetachFabric raw = fabric.DetachFabric();
     BOOST_REQUIRE(static_cast<bool>(raw));
     PackedCellStorage backing(raw.Slab_, raw.CellCount_, RawPackedCellAllocator{}, true);
-    uint64_t& numerical_offset = raw .Slab_[original->SlotLayoutTableBegin() + (2 * CFC::SLOT_LAYOUT_CELLS)];
+    uint64_t& numerical_offset = raw.Slab_[layout_begin + (2 * CFC::SLOT_LAYOUT_CELLS)];
     numerical_offset -= SMALL;
     BOOST_TEST(!fabric.AttachFabric(raw.Slab_, raw.CellCount_));
     numerical_offset += SMALL;
@@ -130,7 +136,16 @@ BOOST_AUTO_TEST_CASE(layout_planning_rejects_impossible_totals_without_backing)
     CFC::FabricCache cache{};
     uint64_t cells{};
     std::array invalid = GROUPS;
-    invalid[0].SlotCount = UINT32_MAX - 1;
+    // The maximum representable slot count is valid; the sentinel is an index,
+    // not a count. No backing storage is allocated by this planner.
+    invalid[0].SlotCount = UINT32_MAX - 1u;
+    BOOST_REQUIRE(StorageAllocationDef::PlanSlotLayouts(invalid, cache, cells));
+    BOOST_TEST(cache.CountOfAPC_ == UINT32_MAX);
+    BOOST_TEST(cells == uint64_t{UINT32_MAX - 1u} * SMALL + LARGE);
+    invalid[0].SlotCount = UINT32_MAX;
+    BOOST_TEST(!StorageAllocationDef::PlanSlotLayouts(invalid, cache, cells));
+    invalid[0].SlotCount = UINT32_MAX - 1u;
+    invalid[0].CellCapacity = UINT32_MAX - (UINT32_MAX % SchemaDefinition::REGION_ALIGNMENT_CELLS);
     BOOST_TEST(!StorageAllocationDef::PlanSlotLayouts(invalid, cache, cells));
     invalid = GROUPS;
     invalid[1].RegionMask = 0;
@@ -197,7 +212,7 @@ BOOST_AUTO_TEST_CASE(ranked_axes_share_acyclic_order_and_respect_model_ownership
     using MR = AdaptivePackedCellContainer::MutationResult;
     constexpr FabricSegments H = FabricSegments::VALUE_PARENT_EDGE_TABLE_H;
     constexpr FabricSegments V = FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V;
-    constexpr std::array ranks{1u, 2u, 3u};
+    constexpr std::array ranks{1u, 2u, 0u, 3u};
     constexpr std::array groups{CFC::SlotLayoutGroup{4, SMALL, 1, ADS::RegionBit(WEIGHT)}};
 
     GMI::BuildModelDescriptionIndivisually another_model{};
@@ -232,6 +247,15 @@ BOOST_AUTO_TEST_CASE(ranked_axes_share_acyclic_order_and_respect_model_ownership
     const CFC::DetachFabric raw = fabric.DetachFabric();
     BOOST_REQUIRE(static_cast<bool>(raw));
     PackedCellStorage backing(raw.Slab_, raw.CellCount_, RawPackedCellAllocator{}, true);
+    // APC handles retain their binding metadata while the Fabric is detached.
+    // All DAG traversal entry points must reject access until it is attached.
+    const uint32_t locator = EdgeBuilder::PackRelationLocator(0, 0, 1);
+    BOOST_TEST(!slots[0].FindParent(H, 0).IsActiveAPC());
+    BOOST_TEST(!slots[2].FindFirstChild(H).IsActiveAPC());
+    BOOST_TEST(!slots[2].FindLastChild(H).IsActiveAPC());
+    BOOST_TEST(!slots[2].FindNextChild(H, locator).IsActiveAPC());
+    BOOST_TEST(!slots[2].FindPreviousChild(H, locator).IsActiveAPC());
+
     auto* rank_word = reinterpret_cast<std::byte*>(raw.Slab_ + layout_begin + CFC::SLOT_LAYOUT_CELLS) +
         offsetof(CFC::SlotLayoutRecord, DAGRank);
     const uint32_t wrong_rank = 0;
@@ -241,6 +265,10 @@ BOOST_AUTO_TEST_CASE(ranked_axes_share_acyclic_order_and_respect_model_ownership
     BOOST_REQUIRE(fabric.AttachFabric(raw.Slab_, raw.CellCount_, raw.Ownership_));
     (void)backing.Relese();
     BOOST_TEST(slots[1].FindParent(V, 0).GetThisSlotIdx() == 0u);
+    BOOST_TEST(slots[2].FindFirstChild(H).GetThisSlotIdx() == 0u);
+    BOOST_TEST(slots[2].FindLastChild(H).GetThisSlotIdx() == 0u);
+    BOOST_TEST(!slots[2].FindNextChild(H, locator).IsActiveAPC());
+    BOOST_TEST(!slots[2].FindPreviousChild(H, locator).IsActiveAPC());
 }
 
 

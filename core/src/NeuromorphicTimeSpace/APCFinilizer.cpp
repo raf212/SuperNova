@@ -29,7 +29,7 @@ namespace BidirectionalInMemGraph
         std::optional<uint32_t> expected_generation 
     ) noexcept
     {
-        auto admission = ExecutionGate().TryTransientRead(true);
+        ReadLease admission = ExecutionGate().TryTransientRead(true);
         if (!admission) return false;
 
         if (
@@ -81,7 +81,7 @@ namespace BidirectionalInMemGraph
         std::optional<uint32_t> expected_generation
     ) noexcept
     {
-        auto admission = ExecutionGate().TryTransientRead(true);
+        ReadLease admission = ExecutionGate().TryTransientRead(true);
         if (!admission) return false;
 
         if (!IsFabricActive() || apc_use)
@@ -148,6 +148,9 @@ namespace BidirectionalInMemGraph
         uint32_t max_tries
     ) noexcept
     {
+        ReadLease admission = ExecutionGate().TryTransientRead(true);
+        if (!admission || !IsFabricActive()) return {};
+
         FabricToAPCLinker::RelationOparation result{};
         AdaptivePackedCellContainer parent{};
         if (
@@ -229,6 +232,9 @@ namespace BidirectionalInMemGraph
         uint32_t max_tries
     ) noexcept
     {
+        ReadLease admission = ExecutionGate().TryTransientRead(true);
+        if (!admission || !IsFabricActive()) return {};
+
         FabricToAPCLinker::RelationOparation result{};
         const EB::ParentIDGeneration expected_parent {parent_generation, parent_slot};
 
@@ -335,6 +341,9 @@ namespace BidirectionalInMemGraph
         uint32_t max_tries
     ) noexcept
     {
+        ReadLease admission = ExecutionGate().TryTransientRead(true);
+        if (!admission || !IsFabricActive()) return {};
+
         FabricToAPCLinker::RelationOparation result{};
         const EB::ParentIDGeneration expected_parent {parent_generation, parent_slot};
 
@@ -428,6 +437,9 @@ namespace BidirectionalInMemGraph
         uint32_t max_tries
     ) noexcept
     {
+        ReadLease admission = ExecutionGate().TryTransientRead(true);
+        if (!admission || !IsFabricActive()) return {};
+
         FabricToAPCLinker::RelationOparation result{};
         if (!EdgeBuilder::IsValidRelationLocator(
             current_relation_locator,
@@ -559,6 +571,9 @@ namespace BidirectionalInMemGraph
         uint32_t max_tries
     ) noexcept
     {
+        ReadLease admission = ExecutionGate().TryTransientRead(true);
+        if (!admission || !IsFabricActive()) return {};
+
         FabricToAPCLinker::RelationOparation result{};
         if (!EdgeBuilder::IsValidRelationLocator(
             current_relation_locator,
@@ -688,7 +703,7 @@ namespace BidirectionalInMemGraph
         bool override_table
     ) noexcept
     {
-        auto phase = ExecutionGate().TryTransientRead();
+        ReadLease phase = ExecutionGate().TryTransientRead();
         if (!phase) return false;
 
         if (!IsFabricActive() || desired_apc.IsFabricBound_())
@@ -1078,7 +1093,7 @@ namespace BidirectionalInMemGraph
         GMI::ModelId reserve_owner
     ) noexcept
     {
-        auto phase = ExecutionGate().TryTransientRead();
+        ReadLease phase = ExecutionGate().TryTransientRead();
         if (!phase || !IsFabricActive() || IsSlotClaimed_(slot)) return false;
 
         if (
