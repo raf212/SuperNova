@@ -30,11 +30,11 @@ namespace BidirectionalInMemGraph
 
         return OverLaps___(
             DisposableFCache___.SlabBasePtr_, 
-            __NumericalBacking__.DataPtr() ? FabCache_->SegmentPoolBegin_ : FabCache_->SlabCellCount_
+            NumericalBacking__.DataPtr() ? FabCache_->SegmentPoolBegin_ : FabCache_->SlabCellCount_
         ) ||
         (
-            __NumericalBacking__.DataPtr() &&
-            OverLaps___(__NumericalBacking__.DataPtr(), FabCache_->SlabCellCount_ - FabCache_->SegmentPoolBegin_)
+            NumericalBacking__.DataPtr() &&
+            OverLaps___(NumericalBacking__.DataPtr(), FabCache_->SlabCellCount_ - FabCache_->SegmentPoolBegin_)
         );
     }
 }

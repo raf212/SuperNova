@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once 
+
 #include "CompleteFabric.hpp"
 
 namespace BidirectionalInMemGraph
@@ -9,23 +13,27 @@ namespace BidirectionalInMemGraph
         friend class AdaptivePackedCellContainer;
         friend class RelocatableSlabStorage;
         friend class Numerics::Replacement;
+
+        struct InitFlagReset;
+        
+
     protected:
         using CFC = CoreOfFabricCoordinator;
     private:
         uint64_t* AllocatePackedCellRaw_(size_t count_of_cells) noexcept;
-        bool ValidateAttachedFabricLayout_() noexcept;
+        bool ValidateAttachedFabricLayout_(std::vector<GMI::SlotAssignment>& assignments, bool init_ir_validated = false) noexcept;
         bool QuiesceFabric_() noexcept;
         bool ReopenLiveAPCGenerations_() noexcept;
-
-        bool __InitSlabAndCache__(const CFC::FabricInitConf& storage, CFC::FabricCache& cache) noexcept;
-        void __InitModelStorage__(
+        bool InitSlabAndCache__(const CFC::FabricInitConf& storage, CFC::FabricCache& cache) noexcept;
+        void InitModelStorage__(
             const GMI::ModelIR& ir,
             std::byte* directory
         ) noexcept;
+        bool InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept;
+        void InitSlotLayouts_(SCS groups, std::span<const uint32_t> ranks) noexcept;
+        bool InitializeFabric_(FabricCache cache, uint64_t numerical_cells,
+            SCS groups, const CFC::FabricInitConf& storage) noexcept;
 
-        bool __InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept;
-
-        struct InitFlagReset;
     protected :
         void FreeRawPackedCells_(uint64_t*packed_cell_memory_ptr, size_t packed_cell_count) noexcept;
         void ResetScalarsofTheFabric_() noexcept;
@@ -44,7 +52,7 @@ namespace BidirectionalInMemGraph
 
         bool IsDiskPaged() const noexcept
         {
-            return __NumericalBacking__.DataPtr() != nullptr;
+            return NumericalBacking__.DataPtr() != nullptr;
         }
 
 
@@ -55,12 +63,8 @@ namespace BidirectionalInMemGraph
 
         bool IsFabricActive() noexcept
         {
-            return
-                DisposableFCache___.FabricInitialized_.load(std::memory_order_acquire) &&
-                DisposableFCache___.SlabBasePtr_ &&
-                FabCache_ &&
-                ADS::ValidateSlotIdx(FabCache_->PerAPCRuntimeCellCount_) &&
-                ADS::ValidateSlotIdx(FabCache_->CountOfAPC_);
+            return DisposableFCache___.FabricInitialized_.load(std::memory_order_acquire) &&
+                DisposableFCache___.SlabBasePtr_ && FabCache_;
         }
 
         bool InitializeFabric(
@@ -71,6 +75,8 @@ namespace BidirectionalInMemGraph
             const CFC::FabricInitConf&  storage = {}
         ) noexcept;
 
+        bool InitializeFabric(SCS groups, uint32_t max_direct_parent_per_axis = 0, 
+            const CFC::FabricInitConf& storage = {}) noexcept;
     };
 
     class RelocatableSlabStorage : public SlabToFabricConverterAndCordinator
@@ -79,7 +85,9 @@ namespace BidirectionalInMemGraph
         template<typename T>
         T* RegionT_(uint32_t slot, uint32_t cell_offset) noexcept
         {
-            return reinterpret_cast<T*>(ResolveCell_(SlotBegin_(slot) + cell_offset));
+            const ADS::RangeOfAPC range = GetSegmentPoolRange(slot);
+            if (!range.IsValid || cell_offset >= (range.EndIndex - range.BeginIndex)) return nullptr;
+            return reinterpret_cast<T*>(ResolveCell_(range.BeginIndex + cell_offset));
         }
 
     public:

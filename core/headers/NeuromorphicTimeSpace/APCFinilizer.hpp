@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once 
+
 #include "FabricTableConstructors/NeuromorphicBiDAG.hpp"
 
 namespace BidirectionalInMemGraph
@@ -14,8 +18,14 @@ private:
     bool RetireAPC_(
         uint32_t slot,
         uint32_t generation,
-        uint32_t max_tries = DEFAULT_MAX_TRIES
+        uint32_t max_tries = DEFAULT_MAX_TRIES,
+        GMI::ModelId reserved_owner = GMI::NO_MODEL
     ) noexcept;
+
+    bool CreateAPCFromReserved_(uint32_t slot, AdaptivePackedCellContainer& desired_apc, const SD::RegionSchemaTable& region_schemas,
+        uint32_t tries, bool override_table) noexcept;
+
+    bool CommitAPCRetirement_(uint32_t slot, uint32_t generation, uint32_t max_tries) noexcept;
 
     bool ReclaimRetiredSlotTemp_(uint32_t slot) noexcept;
 
@@ -89,6 +99,15 @@ protected:
     ) noexcept;
 
 public:
+    enum class ReservedAPCResult : uint8_t
+    {
+        Opened = 0,
+        Busy = 1,
+        Invalid = 2,
+        Unavaliavle = 3,
+        Failed = 4
+    };
+
     bool OpenAPC(uint32_t slot, uint32_t generation, AdaptivePackedCellContainer& apc) noexcept;
 
     void NotifyExternalStructuralCommits(uint64_t count) noexcept;
@@ -107,6 +126,11 @@ public:
         uint32_t ordinal,
         std::optional<uint32_t> generation
     ) noexcept;
+
+    ReservedAPCResult OpenReservedAPC(GMI::ModelId owner, AdaptivePackedCellContainer& apc,
+        uint32_t slot, const SD::RegionSchemaTable& schema) noexcept;
+
+    bool RetireReservedAPC(GMI::ModelId owner, AdaptivePackedCellContainer& apc) noexcept;
     
 };
 

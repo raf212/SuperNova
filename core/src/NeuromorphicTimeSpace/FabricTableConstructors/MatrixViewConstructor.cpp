@@ -1,28 +1,19 @@
-#include <SuperNova>
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
 
+#include <SuperNova>
 
 namespace BidirectionalInMemGraph
 {
 
     SchemaDefinition::RSSpan MatrixViewConstructor::MutableMatrixViewRow_(uint32_t apc_slot) noexcept
     {
-        if (
-            !DisposableFCache___.SlabBasePtr_ ||
-            apc_slot >= FabCache_->CountOfAPC_ ||
-            FabCache_->ActiveRegionCount_ == UNSIGNED_ZERO ||
-            FabCache_->MatrixViewRowCellCount_ != FabCache_->ActiveRegionCount_ * SD::RegionSchemaCellCount()
-        )
-        {
-            return {};
-        }
-
-        std::byte* table_bytes = reinterpret_cast<std::byte*>(DisposableFCache___.SlabBasePtr_ + FabCache_->MatrixViewTableBeginIndex_);
-
-        const size_t row_byte_offset = static_cast<size_t>(apc_slot) * FabCache_->MatrixViewRowCellCount_ * sizeof(uint64_t);
-
-        SD::RegionSchemaRecord* row = std::launder(reinterpret_cast<SD::RegionSchemaRecord*>(table_bytes + row_byte_offset));
-
-        return SD::RSSpan(row, FabCache_->ActiveRegionCount_);
+        const CFC::SlotLayoutRecord profile = SlotLayout_(apc_slot);
+        if (profile.RegionMask == 0) return {};
+        uint64_t* row_cells = DisposableFCache___.SlabBasePtr_ +
+            FabCache_->MatrixViewTableBeginIndex_ + profile.MatrixOffset;
+        SD::RegionSchemaRecord* row = std::launder(reinterpret_cast<SD::RegionSchemaRecord*>(row_cells));
+        return SD::RSSpan(row, profile.RegionCount());
     }
 
     SchemaDefinition::ConstRSSpan MatrixViewConstructor::MatrixViewRow(uint32_t apc_slot) noexcept
@@ -33,8 +24,8 @@ namespace BidirectionalInMemGraph
 
     bool MatrixViewConstructor::ConstructMatrixViewRecords_(size_t table_begin, size_t table_end) noexcept
     {
-        const size_t total_records = static_cast<size_t>(FabCache_->CountOfAPC_) * FabCache_->ActiveRegionCount_;
-        const size_t required_cells = total_records * SD::RegionSchemaCellCount();
+        const uint64_t required_cells = FabCache_->LayoutMatrixCellCount_;
+        const size_t total_records = required_cells / SD::RegionSchemaCellCount();
 
         if (
             !DisposableFCache___.SlabBasePtr_ ||
@@ -60,8 +51,9 @@ namespace BidirectionalInMemGraph
         const SD::RegionSchemaTable& requested
     ) noexcept
     {
+        const CFC::SlotLayoutRecord profile = SlotLayout_(apc_slot);
         SD::RSSpan destination = MutableMatrixViewRow_(apc_slot);
-        if (destination.size() != FabCache_->ActiveRegionCount_)
+        if (destination.empty())
         {
             return false;
         }
@@ -93,7 +85,7 @@ namespace BidirectionalInMemGraph
 
             if (
                 SD::HasSchemaFlag(record.Flags, SD::SchemaFlags::BATCHED_LAST_DIM) &&
-                record.MatrixWidth != FabCache_->MatrixBatchCapacity_
+                record.MatrixWidth != profile.BatchCapacity
             )
             {
                 return false;
@@ -106,8 +98,8 @@ namespace BidirectionalInMemGraph
 
             if (!SD::ValidateStortedRegionSchema(
                 record,
-                FabCache_->PerAPCRuntimeCellCount_,
-                FabCache_->MatrixBatchCapacity_
+                profile.CellCapacity,
+                profile.BatchCapacity
             ))
             {
                 return false;
@@ -128,8 +120,8 @@ namespace BidirectionalInMemGraph
         }
         
         if (
-            observed_mask != FabCache_->ActiveRegionMask_ ||
-            prepared_count != FabCache_->ActiveRegionCount_
+            observed_mask != profile.RegionMask ||
+            prepared_count != profile.RegionCount()
         )
         {
             return false;
@@ -152,17 +144,10 @@ namespace BidirectionalInMemGraph
 
     bool MatrixViewConstructor::InitializeRegionProtocolStorage_(uint32_t apc_slot) noexcept
     {
-        if (apc_slot >= FabCache_->CountOfAPC_)
-        {
-            return false;
-        }
-
-        const size_t apc_begin = FabCache_->SegmentPoolBegin_ +  static_cast<size_t>(apc_slot) * FabCache_->PerAPCRuntimeCellCount_;
+        const ADS::RangeOfAPC range = GetSegmentPoolRange(apc_slot);
+        if (!range.IsValid) return false;
         SD::RSSpan row = MutableMatrixViewRow_(apc_slot);
-        if (row.size() != FabCache_->ActiveRegionCount_)
-        {
-            return false;
-        }
+        if (row.empty()) return false;
 
         for (SD::RegionSchemaRecord& schema : row)
         {
@@ -189,9 +174,9 @@ namespace BidirectionalInMemGraph
 
             for (uint32_t i = 0; i < record_count.value(); i++)
             {
-                const std::size_t sequense_cell = apc_begin + schema.CellOffset + 
+                const std::size_t sequense_cell = range.BeginIndex + schema.CellOffset +
                     (static_cast<size_t>(i) * stride_cells.value()) + matrix_cells.value();
-                if (sequense_cell >= FabCache_->SlabCellCount_)
+                if (sequense_cell >= range.EndIndex)
                 {
                     return false;
                 }

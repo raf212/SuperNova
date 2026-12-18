@@ -13,14 +13,37 @@ namespace BidirectionalInMemGraph
 
     struct CoreOfFabricCoordinator
     {
+        using RevisionRootAtomic = GMI::Dense::DMEState::RevisionRootAtomic;
+        using ModelId = GMI::ModelId;
         /// UNCHECKED
         static constexpr size_t MODEL_DESCRIPTION_LEN = 0u;
         static constexpr size_t WORK_RECORD_WIDTH_OF_FABRIC = 0u;
         static constexpr size_t DEFAULT_FABRIC_CONTROLIO_LENGTH = 512u;
         ///--------------------------
         
-        static constexpr uint8_t FORMAT_VERSION = 3u;
+        static constexpr uint8_t FORMAT_VERSION = 4u;
 
+        // Groups describe consecutive slots. IDs remain Fabric-wide.
+        struct SlotLayoutGroup final
+        {
+            uint32_t SlotCount{};
+            uint32_t CellCapacity{};
+            uint32_t BatchCapacity{};
+            uint16_t RegionMask{};
+            ModelId ReservedFor{GMI::NO_MODEL};
+        };
+
+        struct alignas(uint64_t) SlotLayoutRecord
+        {
+            uint64_t NumericalOffset{}, MatrixOffset{};
+            uint32_t CellCapacity{}, BatchCapacity{};
+            uint16_t RegionMask{};
+            ModelId ReservedFor{GMI::NO_MODEL};
+            uint32_t DAGRank{};
+            constexpr unsigned RegionCount() const noexcept {return std::popcount(RegionMask);}
+        };
+        static constexpr uint64_t SLOT_LAYOUT_CELLS = sizeof(SlotLayoutRecord) / sizeof(uint64_t);
+ 
         enum class FabricBackigOwnership : uint8_t
         {
             NONE = 0,
@@ -48,6 +71,14 @@ namespace BidirectionalInMemGraph
             uint64_t MaxCheckPointCells{uint64_t{1} << 27}; // it should be free ram * .8;-> MAX for that system based on runtime
             GMI::ModelIR ModelDescription{};
             uint64_t DynamicRevision{1};
+            uint64_t MaxNumericalCells{LIMIT_OF_CELL_COUNT};
+            uint64_t MaxMetadataCells{LIMIT_OF_CELL_COUNT};
+            // Online installation is opt-in on a v4 Fabric. 
+            // Zero means the initial IR fixes the corresponding directory capacity.
+            uint32_t MaxModelCount{};
+            uint64_t ModelDirectoryCapacityCells{};
+            //optional
+            std::span<const uint32_t> SlotDAGRanks{};
         };
 
         struct alignas(64) FabricCache final
@@ -88,14 +119,23 @@ namespace BidirectionalInMemGraph
             ///Model Info
             GMI::ModelStorageDiaphragm ModelDiaphragm_ = GMI::ModelStorageDiaphragm{};
 
-            //DISK
-            uint64_t SegmentPoolDiskByteOffset_{UNSIGNED_ZERO};
+            //Model directory capacity
+            uint64_t SegmentPoolDiskByteOffset_{};
+            uint64_t LayoutMatrixCellCount_{};
 
+            constexpr bool HasRelationDomains() const noexcept{return MaxDirectParentsPerAxis_ != UNSIGNED_ZERO;}
+            constexpr uint64_t SlotLayoutTableBegin() const noexcept
+            {
+                return LocalModelDirectoryEnd_() - uint64_t{CountOfAPC_} * SLOT_LAYOUT_CELLS;
+            }
         private:
-            uint64_t Reserved_[1]{};
             FabricCache* Construct(uint64_t* data) noexcept
             {
                 return std::construct_at(reinterpret_cast<FabricCache*>(data), *this);
+            }
+            constexpr uint64_t LocalModelDirectoryEnd_() const noexcept
+            {
+                return ModelDiaphragm_.LocalDirectoryBeginIdx_ + ModelDiaphragm_.DirectoryCellCount_;
             }
         };
 
@@ -111,6 +151,9 @@ namespace BidirectionalInMemGraph
             uint64_t HotCellCount_{UNSIGNED_ZERO};
             uint64_t* StorageBasePtr_{nullptr};
             uint64_t* SlabBasePtr_{nullptr};
+            std::vector<GMI::SlotAssignment> SlotAssignments_{};
+            GMI::ModelSessionClaims ModelClaims_{};
+            std::unordered_map<ModelId, std::shared_ptr<RevisionRootAtomic>> DenseRoots_{};
         };
 
         struct DetachFabric final

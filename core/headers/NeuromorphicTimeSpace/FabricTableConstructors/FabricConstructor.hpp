@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once 
+
 #include "../FabricOrchestrators/HandleAndRetirement.hpp"
 #include "../StorageManager/FabricAllocators.hpp"
 
@@ -19,12 +23,14 @@ namespace BidirectionalInMemGraph
         using CFC = CoreOfFabricCoordinator;
         using FabricCache = CFC::FabricCache;
 
-        NumericalBacking __NumericalBacking__{}; // __NumericalBacking__
+        NumericalBacking NumericalBacking__{}; // NumericalBacking__
         RawPackedCellAllocator AllocatorOfFabric_{};
 
         FabricCache* FabCache_{nullptr};
         CFC::VolatileFabricCache DisposableFCache___{};
-        GMI::Dense::ModelLeaseCache ModelCacheL_{};
+
+        bool HasModelStateOutsideSlab_() noexcept;
+        bool IsSlotClaimed_(uint32_t slot) noexcept;
         
         uint64_t* NumericalBase_() noexcept { return DisposableFCache___.StorageBasePtr_; }
 
@@ -32,11 +38,13 @@ namespace BidirectionalInMemGraph
 
         uint64_t* ResolveCell_(uint64_t index) noexcept;
 
+        GMI::ModelId AssignedModel_(uint32_t slot) const noexcept;
+
         GMI::ModelAPC* ModelAPC_(uint32_t slot) noexcept;
 
         constexpr bool IsCellStorageHot_(uint64_t index) noexcept;
 
-        ADS::RangeOfAPC GetSegmentPoolRange(uint64_t single_description_index) noexcept;
+        ADS::RangeOfAPC GetSegmentPoolRange(uint32_t slot) noexcept;
 
         bool ReadAFabricU64Directly(
             size_t slab_index,
@@ -79,10 +87,7 @@ namespace BidirectionalInMemGraph
 
         constexpr bool IsDesiredIndexValidInSLab(size_t desired_idx) noexcept;
 
-        constexpr size_t SlotBegin_(uint32_t slot) noexcept
-        {
-            return FabCache_->SegmentPoolBegin_ + static_cast<size_t>(slot) * FabCache_->PerAPCRuntimeCellCount_;
-        }
+        CFC::SlotLayoutRecord SlotLayout_(uint32_t slot) const noexcept;
 
         template<typename T>
         bool IsInternalBuffer(const T* data, size_t count) noexcept;

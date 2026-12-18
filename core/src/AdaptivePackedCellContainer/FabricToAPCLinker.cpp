@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph
@@ -15,27 +18,21 @@ namespace BidirectionalInMemGraph
         if (
             !raw_cells_ptr ||
             !fabric_owner ||
-            !ADS::IsCapacityOfAPCValid(fabric_owner->FabCache_->PerAPCRuntimeCellCount_) ||
             !ADS::ValidateSlotIdx(fabric_slot_idx) ||
             IsFabricBound_()
         )
         {
             return false;
         }
-        const ADS::RangeOfAPC range_of_this_apc = fabric_owner->GetSegmentPoolRange(fabric_slot_idx);
-        if (
-            !range_of_this_apc.IsValid ||
-            range_of_this_apc.EndIndex - range_of_this_apc.BeginIndex != fabric_owner->FabCache_->PerAPCRuntimeCellCount_
-        )
-        {
-            return false;
-        }
+        const ADS::RangeOfAPC range_of_this_apc = fabric_owner->GetSegmentPoolRange(static_cast<uint32_t>(fabric_slot_idx));
+        if (!range_of_this_apc.IsValid ||
+            raw_cells_ptr != fabric_owner->ResolveCell_(range_of_this_apc.BeginIndex)) return false;
 
         SchemaOrchestrator::ConstRSSpan region_row = fabric_owner->MatrixViewRow(
             static_cast<uint32_t>(fabric_slot_idx)
         );
 
-        if (region_row.size() != fabric_owner->FabCache_->ActiveRegionCount_)
+        if (region_row.empty())
         {
             return false;
         }
@@ -112,76 +109,6 @@ namespace BidirectionalInMemGraph
         return HandleOfAPCStatic::IsOpenGeneration(raw, APCCache_.CurrentGeneration_);
     }
 
-    bool FabricToAPCLinker::StampModelAPCGeneration_() noexcept
-    {
-        using SD = SchemaDefinition;
-        if (!IsFabricBound_()) return false;
-        HAS::LifeCycleControl current_state{};
-        if (
-            APCCache_.FabricOwnerPtr_->ReadAPCStateAtomically_(
-                APCCache_.APCSlotIdx_, current_state
-            ) != SeqLockedOperation::FOUND ||
-            current_state.State != StateOfAPC::RESERVED
-        ) 
-        {
-            return false;
-        }
-
-        if (GMI::ModelAPC* assignmen = APCCache_.FabricOwnerPtr_->ModelAPC_(APCCache_.APCSlotIdx_)) 
-        {
-            APCFinilizer* fabric = APCCache_.FabricOwnerPtr_;
-            const GMI::ModelIR ir = GMI::GetModelIR(
-                *fabric->FabCache_, 
-                fabric->DisposableFCache___.SlabBasePtr_
-            );
-            const GMI::IndividualModelDescription* owner = ir.ModelForSLot(APCCache_.APCSlotIdx_);
-            if (!owner) return false;
-            for (const SD::RegionSchemaRecord& schema : fabric->MatrixViewRow(APCCache_.APCSlotIdx_)) 
-            {
-                if (
-                    !SD::HasSchemaFlag(schema.Flags, SD::SchemaFlags::REGION_DISABLED) &&
-                    schema.ModelInstance != owner->Instance
-                ) 
-                {
-                    return false;
-                }
-            }
-            // Preserve roles supplied by imported Model IR on first creation.
-            // Only a reused slot with a different generation loses its stale role.
-            std::atomic_ref<uint32_t> generation(assignmen->Generation);
-            const uint32_t previous = generation.load(std::memory_order_acquire);
-            if (
-                previous != UNSIGNED_ZERO &&
-                previous != APCCache_.CurrentGeneration_
-            ) 
-            {
-                std::atomic_ref<uint32_t>(assignmen->Role).store(
-                    UNSIGNED_ZERO, std::memory_order_release
-                );
-            }
-            generation.store(
-                APCCache_.CurrentGeneration_,
-                std::memory_order_release
-            );
-        }
-        else 
-        {
-            for (const SD::RegionSchemaRecord& schema : APCCache_.FabricOwnerPtr_->MatrixViewRow(
-                APCCache_.APCSlotIdx_
-            )) 
-            {
-                if (
-                    !SD::HasSchemaFlag(schema.Flags, SD::SchemaFlags::REGION_DISABLED) &&
-                    schema.ModelInstance != UNSIGNED_ZERO
-                ) 
-                {
-                    return false;
-                }
-            }
-        }
-        return true;
-    }
-
     bool FabricToAPCLinker::IsFabricBound_() const noexcept
     {
         return APCCache_.FabricOwnerPtr_ != nullptr &&
@@ -190,7 +117,4 @@ namespace BidirectionalInMemGraph
             ADS::ValidateSlotIdx(APCCache_.APCSlotIdx_) &&
             HandleOfAPCStatic::IsGenerationValid(APCCache_.CurrentGeneration_);
     }
-
-
-
 }

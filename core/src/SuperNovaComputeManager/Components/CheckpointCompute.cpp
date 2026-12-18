@@ -1,8 +1,11 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    bool  CheckpointCompute::SaveCehckpoint(
+    bool CheckpointCompute::SaveCehckpoint(
         const std::filesystem::path& path, 
         uint64_t revision,
         std::span<const std::byte> metadata
@@ -41,7 +44,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 return false;
             }
 
-            std::vector<uint64_t> snapshot(hot.size());
+            std::vector<uint64_t> snapshot(owner.GetFabricCache()->SlabCellCount_);
             if (!owner.SaveFabric(snapshot)) 
             {
                 return false;
@@ -49,7 +52,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
             return CMF::WriteCheckpointToDisk(
                 path, Runtime_.Binding_.Id, revision, 
-                snapshot, metadata, numerical
+                snapshot, metadata
             );
         }
         catch (...)

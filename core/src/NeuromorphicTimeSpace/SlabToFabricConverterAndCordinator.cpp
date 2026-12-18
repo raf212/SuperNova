@@ -1,4 +1,8 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
+
 namespace BidirectionalInMemGraph
 {
 
@@ -18,7 +22,7 @@ namespace BidirectionalInMemGraph
         DisposableFCache___.FabricInitialized_.store(false, std::memory_order_release);
         DisposableFCache___.InitializationInProgress_.store(false, std::memory_order_release);
 
-        __NumericalBacking__.Close();
+        NumericalBacking__.Close();
         DisposableFCache___.BackingOwnership_ = CoreOfFabricCoordinator::FabricBackigOwnership::NONE;
         DisposableFCache___.SlabBasePtr_ = nullptr;
         FabCache_ = nullptr;
@@ -128,7 +132,7 @@ namespace BidirectionalInMemGraph
         }
     };
 
-    bool SlabToFabricConverterAndCordinator::__InitSlabAndCache__(const CFC::FabricInitConf& storage, CFC::FabricCache& cache) noexcept
+    bool SlabToFabricConverterAndCordinator::InitSlabAndCache__(const CFC::FabricInitConf& storage, CFC::FabricCache& cache) noexcept
     {
         const size_t  physical_cells = storage.SegmentPoolPath.empty() ?
             cache.SlabCellCount_ : cache.SegmentPoolBegin_;
@@ -143,7 +147,7 @@ namespace BidirectionalInMemGraph
         DisposableFCache___.BackingOwnership_ = CFC::FabricBackigOwnership::OWNED;
         if (
             !storage.SegmentPoolPath.empty() &&
-            !__NumericalBacking__.Create(
+            !NumericalBacking__.Create(
                 storage.SegmentPoolPath,
                 (cache.SlabCellCount_ - cache.SegmentPoolBegin_)
             )
@@ -156,7 +160,7 @@ namespace BidirectionalInMemGraph
         return true;
     }
 
-    void SlabToFabricConverterAndCordinator::__InitModelStorage__(
+    void SlabToFabricConverterAndCordinator::InitModelStorage__(
         const GMI::ModelIR& ir,
         std::byte* directory
     ) noexcept
@@ -180,9 +184,9 @@ namespace BidirectionalInMemGraph
         }
     }
 
-    bool SlabToFabricConverterAndCordinator::__InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept
+    bool SlabToFabricConverterAndCordinator::InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept
     {
-        for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments__) 
+        for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments)
         {
             WriteARecordBookOfTSCEntry_(
                 range.OwnerTableOfTheBounds, 
@@ -191,7 +195,7 @@ namespace BidirectionalInMemGraph
             );
         }
 
-        const CFC::FabricSegmentBounds& matrix_table_bounds = layout.DefaultSegments__[
+        const CFC::FabricSegmentBounds& matrix_table_bounds = layout.DefaultSegments[
             static_cast<uint8_t>(FabricSegments::MATRIX_VIEW_TABLE)
         ];
 
@@ -227,10 +231,66 @@ namespace BidirectionalInMemGraph
         const CFC::FabricInitConf& storage
     ) noexcept
     {
-        using SAD = StorageAllocationDef;
+        const CFC::SlotLayoutGroup group{
+            slot_count, slot_cell_count, region_conf.BatchCapacity, region_conf.ActiveRegionMask
+        };
+        CFC::FabricCache cache{};
+        cache.FormateVersion_ = CFC::FORMAT_VERSION;
+        cache.MaxDirectParentsPerAxis_ = max_direct_parent_per_axis;
+        cache.HasDefaultRegionTable_ = region_conf.IsDefault;
+        uint64_t numerical_cells{};
+        const std::span groups{&group, 1};
+        if (!StorageAllocationDef::PlanSlotLayouts(groups, cache, numerical_cells)) return false;
+        return InitializeFabric_(cache, numerical_cells, groups, storage);
+    }
 
+    bool SlabToFabricConverterAndCordinator::InitializeFabric(
+        std::span<const CFC::SlotLayoutGroup> groups,
+        uint32_t max_direct_parent_per_axis,
+        const CFC::FabricInitConf& storage
+    ) noexcept
+    {
+        CFC::FabricCache cache{};
+        cache.FormateVersion_ = CFC::FORMAT_VERSION;
+        cache.MaxDirectParentsPerAxis_ = max_direct_parent_per_axis;
+        uint64_t numerical_cells{};
+        if (!StorageAllocationDef::PlanSlotLayouts(groups, cache, numerical_cells)) return false;
+        return InitializeFabric_(cache, numerical_cells, groups, storage);
+    }
+
+    void SlabToFabricConverterAndCordinator::InitSlotLayouts_(
+        std::span<const CFC::SlotLayoutGroup> groups, std::span<const uint32_t> ranks
+    ) noexcept
+    {
+        uint32_t slot = 0;
+        uint64_t matrix = 0;
+        uint64_t numerical = 0;
+        uint64_t* destination = DisposableFCache___.SlabBasePtr_ + FabCache_->SlotLayoutTableBegin();
+        for (const CFC::SlotLayoutGroup& group : groups)
+        {
+            const uint64_t row_cells = std::popcount(group.RegionMask) * SD::RegionSchemaCellCount();
+            for (uint32_t i = 0; i < group.SlotCount; ++i)
+            {
+                const CFC::SlotLayoutRecord record{
+                    numerical, matrix, group.CellCapacity, group.BatchCapacity, group.RegionMask, group.ReservedFor,
+                    ranks.empty() ? slot : ranks[slot]
+                };
+                ++slot;
+                std::memcpy(destination, &record, sizeof(record));
+                destination += CFC::SLOT_LAYOUT_CELLS;
+                numerical += group.CellCapacity;
+                matrix += row_cells;
+            }
+        }
+    }
+
+    bool SlabToFabricConverterAndCordinator::InitializeFabric_(
+        CFC::FabricCache cache, uint64_t numerical_cells,
+        std::span<const CFC::SlotLayoutGroup> groups, const CFC::FabricInitConf& storage
+    ) noexcept
+    {
         ExclusiveLease exc_phase = DisposableFCache___.ExecutionGate_.TryMaintenance();
-        if (!exc_phase || ModelCacheL_.HasModelStateOutsideSlab()) return false;
+        if (!exc_phase || HasModelStateOutsideSlab_()) return false;
         bool expected = false;
         if (
             !DisposableFCache___.InitializationInProgress_.compare_exchange_strong(expected, true, std::memory_order_acq_rel)
@@ -243,11 +303,16 @@ namespace BidirectionalInMemGraph
         const RawPackedCellAllocator allocator =  storage.HostAlloc ? *storage.HostAlloc : RawPackedCellAllocator{};
         const GMI::ModelIR& ir = storage.ModelDescription;
 
+        const uint64_t model_capacity = storage.MaxModelCount == 0 ? ir.Description.size() : storage.MaxModelCount;
         if (
-            !allocator.IsValid() ||
-            !storage.DynamicRevision  ||
-            ir.LayerAPCs.size() > ADS::APC_INDEX_BOUND_SENTINAL ||
-            ir.Layers.size() > ADS::APC_INDEX_BOUND_SENTINAL
+            !allocator.IsValid() || !storage.DynamicRevision ||
+            !GMI::IsModelCountRepresentable(model_capacity) || ir.Description.size() > model_capacity ||
+            (!storage.SlotDAGRanks.empty() && storage.SlotDAGRanks.size() != cache.CountOfAPC_) ||
+            std::ranges::any_of(storage.SlotDAGRanks, [&](uint32_t rank) { return rank >= cache.CountOfAPC_; }) ||
+            !ir.Valid(cache.CountOfAPC_) ||
+            std::ranges::any_of(groups, [&](const CFC::SlotLayoutGroup& group) {
+                return group.ReservedFor > model_capacity;
+            })
         ) 
         {
             return false;
@@ -258,44 +323,43 @@ namespace BidirectionalInMemGraph
             if (assignment.Generation != UNSIGNED_ZERO) return false;
         }
 
-        //CODE:: INITCACHE_FIX_PRIO_01
-        CFC::FabricCache cache{};
-        {
-            cache.FormateVersion_ = CFC::FORMAT_VERSION;
-            cache.CountOfAPC_ = slot_count;
-            cache.PerAPCRuntimeCellCount_ = slot_cell_count;
-            cache.MaxDirectParentsPerAxis_ = max_direct_parent_per_axis;
-            cache.ActiveRegionMask_ = region_conf.ActiveRegionMask;
-            cache.MatrixBatchCapacity_ = region_conf.BatchCapacity;
-            cache.HasDefaultRegionTable_ = region_conf.IsDefault;
-            cache.ModelDiaphragm_.ModelCount_ = static_cast<uint16_t>(ir.Description.size());
-            cache.ModelDiaphragm_.ModelDependencyCount_ = static_cast<uint32_t>(ir.Dependencies.size());
-            cache.ModelDiaphragm_.ModelDynamicsByteCount_ = ir.Dynamics.size();
-            cache.ModelDiaphragm_.LayerCount_ = static_cast<uint32_t>(ir.Layers.size());
-            cache.ModelDiaphragm_.APCRecordCount_ = static_cast<uint32_t>(ir.LayerAPCs.size());
-        }
+        cache.ModelDiaphragm_.ModelCapacity_ = static_cast<uint16_t>(model_capacity);
+        cache.SegmentPoolDiskByteOffset_ = storage.ModelDirectoryCapacityCells;
+        cache.ModelDiaphragm_.ModelCount_ = static_cast<uint16_t>(ir.Description.size());
+        cache.ModelDiaphragm_.ModelDependencyCount_ = static_cast<uint32_t>(ir.Dependencies.size());
+        cache.ModelDiaphragm_.ModelDynamicsByteCount_ = ir.Dynamics.size();
+        cache.ModelDiaphragm_.LayerCount_ = static_cast<uint32_t>(ir.Layers.size());
+        cache.ModelDiaphragm_.APCRecordCount_ = static_cast<uint32_t>(ir.LayerAPCs.size());
 
-        SAD layout;
-        if (!layout.BuildStorage(cache)) return false;
+        StorageAllocationDef layout;
+        if (!layout.BuildStorage(cache, numerical_cells) ||
+            cache.SegmentPoolBegin_ > storage.MaxMetadataCells ||
+            cache.SlabCellCount_ - cache.SegmentPoolBegin_ > storage.MaxNumericalCells)
+        {
+            return false;
+        }
         Numerics::Replacement replacement{*this};
         AllocatorOfFabric_ = allocator;
 
-        if (!__InitSlabAndCache__(storage, cache)) return false;
+        if (!InitSlabAndCache__(storage, cache)) return false;
 
-        __InitModelStorage__(
+        InitModelStorage__(
             ir,
             reinterpret_cast<std::byte*>(DisposableFCache___.SlabBasePtr_ + cache.ModelDiaphragm_.LocalDirectoryBeginIdx_)
         );
 
-        if (!__InitMatrixRegionTable__(layout)) return false;
+        InitSlotLayouts_(groups, storage.SlotDAGRanks);
+
+        if (!InitMatrixRegionTable__(layout)) return false;
         
         //IDELS
         IdleAFabricTableClassRangesMemory_(FabricSegments::WORK_QUEUE);
 
         if (
             !InitializeStructHotRowApcHandleTable_() ||
-            !InitializeEdgeTable_(FabricSegments::VALUE_PARENT_EDGE_TABLE_H) ||
-            !InitializeEdgeTable_(FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V)
+            (cache.HasRelationDomains() &&
+                (!InitializeEdgeTable_(FabricSegments::VALUE_PARENT_EDGE_TABLE_H) ||
+                 !InitializeEdgeTable_(FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V)))
         ) 
         {
             return false;
@@ -306,17 +370,18 @@ namespace BidirectionalInMemGraph
             storage.Cache == CFC::NumericalCachePolicy::PRE_TOUCHED
         ) 
         {
-            __NumericalBacking__.WarmAll();
+            NumericalBacking__.WarmAll();
         }
 
-        if (!ValidateAttachedFabricLayout_()) return false;
+        std::vector<GMI::SlotAssignment> assignments;
+        if (!ValidateAttachedFabricLayout_(assignments, true)) return false;
 
-        __NumericalBacking__.CommitCreation();
+        NumericalBacking__.CommitCreation();
+        DisposableFCache___.SlotAssignments_.swap(assignments);
         DisposableFCache___.SealedDAGRevision_.store(replacement.Revision() + 1, std::memory_order_release);
         DisposableFCache___.FabricInitialized_.store(true, std::memory_order_release);
         (void) ExecutionGate().ConfirmedRestored();
         replacement.Commit();
-        ModelCacheL_.ResetLiveModels();
         return true;
     }
 
@@ -327,11 +392,11 @@ namespace BidirectionalInMemGraph
         if (ExecutionGate().EpochOwnedByCaller()) return;
         bool was_initialized;
         {
-            std::lock_guard lock(ModelCacheL_.ModelLeaseMutex);
-            if (ModelCacheL_.HasModelLease()) return;
+            std::lock_guard lock(DisposableFCache___.ModelClaims_.Mutex);
+            if (DisposableFCache___.ModelClaims_.ActiveCount.load(std::memory_order_relaxed) != 0) return;
             was_initialized = DisposableFCache___.FabricInitialized_.exchange(false, std::memory_order_acq_rel);
         }
-        auto phase = ExecutionGate().TryMaintenance();
+        ExclusiveLease phase = ExecutionGate().TryMaintenance();
         while (!phase)
         {
             std::this_thread::yield();
@@ -362,10 +427,14 @@ namespace BidirectionalInMemGraph
 
         DisposableFCache___.SealedDAGRevision_.fetch_add(1u, std::memory_order_release);
         ResetScalarsofTheFabric_();
-        ModelCacheL_.ResetLiveModels();
+        std::vector<GMI::SlotAssignment>{}.swap(DisposableFCache___.SlotAssignments_);
+        std::lock_guard lock(DisposableFCache___.ModelClaims_.Mutex);
+        DisposableFCache___.DenseRoots_.clear();
     }
 
-    bool SlabToFabricConverterAndCordinator::ValidateAttachedFabricLayout_() noexcept
+    bool SlabToFabricConverterAndCordinator::ValidateAttachedFabricLayout_(
+        std::vector<GMI::SlotAssignment>& assignments, bool initial_ir_validated
+    ) noexcept
     {
         if (
             !FabCache_ || !DisposableFCache___.SlabBasePtr_ ||
@@ -375,19 +444,27 @@ namespace BidirectionalInMemGraph
             return false;
         }
 
-        std::vector<uint8_t> mapped;
-        const GMI::ModelIR ir = GMI::GetModelIR(*FabCache_, DisposableFCache___.SlabBasePtr_);
+        const GMI::ModelIR ir =
+            GMI::GetModelIR(*FabCache_, DisposableFCache___.SlabBasePtr_);
 
-        if (
-            !ir.Valid(FabCache_->CountOfAPC_) ||
-            !ValidateLayer_(ir, mapped)
-        ) return false;
+        if (!StorageAllocationDef::ValidateSlotLayouts(*FabCache_, [&](uint32_t slot, CFC::SlotLayoutRecord& row) {
+            row = SlotLayout_(slot);
+            return true;
+        }))
+        {
+            return false;
+        }
+        if ((!initial_ir_validated && !ir.Valid(FabCache_->CountOfAPC_)) ||
+            !ValidateLayer_(ir, assignments))
+        {
+            return false;
+        }
 
 
         StorageAllocationDef layout{};
         CFC::FabricCache expected = *FabCache_;
-        if (!layout.BuildStorage(expected)) return false;
-        for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments__) 
+        if (!layout.BuildStorage(expected, FabCache_->SlabCellCount_ - FabCache_->SegmentPoolBegin_)) return false;
+        for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments) 
         {
             if (
                 range.BeginIndex != range.EndIndex &&
@@ -400,8 +477,18 @@ namespace BidirectionalInMemGraph
 
         for (uint32_t s = 0; s < FabCache_->CountOfAPC_; s++) 
         {
+            const CFC::SlotLayoutRecord profile = SlotLayout_(s);
+            if (profile.ReservedFor > FabCache_->ModelDiaphragm_.ModelCount_)
+            {
+                HAS::LifeCycleControl state{};
+                if (ReadAPCStateAtomically_(s, state) != SeqLockedOperation::FOUND ||
+                    state.State != StateOfAPC::FREE)
+                {
+                    return false;
+                }
+            }
             const SD::ConstRSSpan row = MatrixViewRow(s);
-            if (row.size() != FabCache_->ActiveRegionCount_) 
+            if (row.size() != profile.RegionCount())
             {
                 return false;
             }
@@ -413,19 +500,9 @@ namespace BidirectionalInMemGraph
                 {
                     continue;
                 }
-
-                if (schema.ModelInstance != UNSIGNED_ZERO && !mapped[s]) 
-                {
-                    HAS::LifeCycleControl state{};
-                    if (
-                        ReadAPCStateAtomically_(s, state) != SeqLockedOperation::FOUND ||
-                        state.State == StateOfAPC::LIVE
-                    ) 
-                    {
-                        return false;
-                    }
-                }
-
+                const GMI::ModelId assigned = assignments.empty() ? GMI::NO_MODEL : assignments[s].Owner;
+                const GMI::ModelId owner = assigned == GMI::NO_MODEL ? profile.ReservedFor : assigned;
+                if (schema.ModelInstance != owner) return false;
                 if (
                     static_cast<uint8_t>(schema.Region) >= ADS::CountOfMacroColumn() ||
                     (mask & ADS::RegionBit(schema.Region)) ||
@@ -433,8 +510,8 @@ namespace BidirectionalInMemGraph
                     !SD::HasSchemaFlag(schema.Flags, SD::SchemaFlags::SEALED) ||
                     !SD::ValidateStortedRegionSchema(
                         schema, 
-                        FabCache_->PerAPCRuntimeCellCount_, 
-                        FabCache_->MatrixBatchCapacity_
+                        profile.CellCapacity,
+                        profile.BatchCapacity
                     ) ||
                     !ir.Accept(schema)
                 ) 
@@ -446,12 +523,12 @@ namespace BidirectionalInMemGraph
                 previous_end = uint64_t{schema.CellOffset} + schema.CellCount;
             }
 
-            if ((mask != UNSIGNED_ZERO && mask != FabCache_->ActiveRegionMask_))
+            if ((mask != UNSIGNED_ZERO && mask != profile.RegionMask))
             {
                 return false;
             }
         }
-        return true;
+        return ValidateModelRelations_(assignments);
     }
 
 }

@@ -539,14 +539,15 @@ namespace BidirectionalInMemGraph
     {
         auto phase = ExecutionGate().TryTransientRead();
         if (!phase) return MutationResult::RETRY;
+        if (!FabCache_ || !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table)) return MutationResult::INVALID;
+        if (!FabCache_->HasRelationDomains()) return MutationResult::UNSUPPORTED;
 
         if (
-            !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table) ||
             parent_slot >= FabCache_->CountOfAPC_ ||
             child_slot >= FabCache_->CountOfAPC_ ||
             !HandleOfAPCStatic::IsGenerationValid(parent_generation) ||
             !HandleOfAPCStatic::IsGenerationValid(child_generation) ||
-            !EdgeBuilder::CanInsertCombinedDAGRelation(parent_slot, child_slot)
+            !CanAddRankedRelation_(parent_slot, child_slot)
         )
         {
             return MutationResult::INVALID;
@@ -751,12 +752,14 @@ namespace BidirectionalInMemGraph
     {
         auto phase = ExecutionGate().TryTransientRead();
         if (!phase) return MutationResult::RETRY;
+        if (!FabCache_ || !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table)) return MutationResult::INVALID;
+        if (!FabCache_->HasRelationDomains()) return MutationResult::UNSUPPORTED;
 
         if (
-            !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table) ||
             parent_slot >= FabCache_->CountOfAPC_ ||
             child_slot >= FabCache_->CountOfAPC_ ||
             parent_slot == child_slot ||
+            !CanLinkModelSlots_(parent_slot, child_slot) ||
             !HandleOfAPCStatic::IsGenerationValid(parent_generation) ||
             !HandleOfAPCStatic::IsGenerationValid(child_generation)
         )
@@ -960,9 +963,10 @@ namespace BidirectionalInMemGraph
     {
         auto phase = ExecutionGate().TryTransientRead();
         if (!phase) return MutationResult::RETRY;
+        if (!FabCache_ || !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table)) return MutationResult::INVALID;
+        if (!FabCache_->HasRelationDomains()) return MutationResult::UNSUPPORTED;
 
         if (
-            !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table) ||
             old_parent_slot >= FabCache_->CountOfAPC_ ||
             new_parent_slot >= FabCache_->CountOfAPC_ ||
             child_slot >= FabCache_->CountOfAPC_ ||
@@ -970,10 +974,8 @@ namespace BidirectionalInMemGraph
             !HandleOfAPCStatic::IsGenerationValid(old_parent_generation) ||
             !HandleOfAPCStatic::IsGenerationValid(new_parent_generation) ||
             !HandleOfAPCStatic::IsGenerationValid(child_generation) ||
-            !EdgeBuilder::CanInsertCombinedDAGRelation(
-                new_parent_slot,
-                child_slot
-            )
+            !CanLinkModelSlots_(old_parent_slot, child_slot) ||
+            !CanAddRankedRelation_(new_parent_slot, child_slot)
         )
         {
             return MutationResult::INVALID;
@@ -1248,5 +1250,13 @@ namespace BidirectionalInMemGraph
         return MutationResult::RETRY;
     }
 
+    bool ConstructDAGOnEachAxis::CanLinkModelSlots_(uint32_t parent, uint32_t child) const noexcept
+    {
+        return AssignedModel_(parent) == AssignedModel_(child);
+    }
 
+    bool ConstructDAGOnEachAxis::CanAddRankedRelation_(uint32_t parent, uint32_t child) const noexcept
+    {
+        return CanLinkModelSlots_(parent, child) && SlotLayout_(parent).DAGRank < SlotLayout_(child).DAGRank;
+    }
 }

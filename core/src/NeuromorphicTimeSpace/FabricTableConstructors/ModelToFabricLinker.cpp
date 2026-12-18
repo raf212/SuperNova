@@ -1,12 +1,17 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #include <SuperNova>
 
 namespace BidirectionalInMemGraph 
 {
-    bool ModelToFabricLinker::ValidateLayer_(const GMI::ModelIR& ir, std::vector<uint8_t>& mapped) noexcept
+    bool ModelToFabricLinker::ValidateLayer_(const GMI::ModelIR& ir, std::vector<GMI::SlotAssignment>& assignments) noexcept
     {
         try 
         {
-            mapped.resize(FabCache_->CountOfAPC_, UNSIGNED_ZERO);
+            if (std::ranges::any_of(ir.Layers, [](const GMI::LayerDescription& layer){
+                return  layer.APCCount != UNSIGNED_ZERO;
+            })) assignments.resize(FabCache_->CountOfAPC_);
         } catch (...) 
         {
             return false;
@@ -19,8 +24,13 @@ namespace BidirectionalInMemGraph
                 const GMI::LayerDescription& layer = ir.Layers[dsc.FirstLayer + i];
                 for (uint32_t p = 0; p < layer.APCCount; p++) 
                 {
-                    const GMI::ModelAPC& model = *ir.APCAt(dsc.FirstLayer + i, p);
-                    mapped[model.Slot] = 1;
+                    const uint32_t record = layer.FirstAPCRecord + p;
+                    const GMI::ModelAPC& model = ir.LayerAPCs[record];
+                    GMI::SlotAssignment& assignment = assignments[model.Slot];
+                    const GMI::ModelId reserved = SlotLayout_(model.Slot).ReservedFor;
+                    if (assignment.Owner != GMI::NO_MODEL ||
+                        (reserved != GMI::NO_MODEL && reserved != dsc.Instance)) return false;
+                    assignment = {record, static_cast<GMI::ModelId>(dsc.Instance)};
                     const uint64_t* cell = GetAPCGenerationPtr_(model.Slot);
                     if (!cell) return false;
                     const HAS::ControlValues control = HAS::ReadControlCell(*cell);
@@ -54,6 +64,44 @@ namespace BidirectionalInMemGraph
             }
         }
 
+        return true;
+    }
+
+
+    bool ModelToFabricLinker::ValidateModelRelations_(
+        const std::vector<GMI::SlotAssignment>& assignments
+    ) noexcept
+    {
+        if (!FabCache_->HasRelationDomains()) return true;
+        const auto owner = [&](uint32_t slot, const CFC::SlotLayoutRecord& layout) {
+            if (!assignments.empty() && assignments[slot].Owner != GMI::NO_MODEL)
+            {
+                return assignments[slot].Owner;
+            }
+            return layout.ReservedFor;
+        };
+
+        for (uint32_t child = 0; child < FabCache_->CountOfAPC_; ++child)
+        {
+            const CFC::SlotLayoutRecord child_layout = SlotLayout_(child);
+            const GMI::ModelId child_owner = owner(child, child_layout);
+            for (const FabricSegments domain : {
+                FabricSegments::VALUE_PARENT_EDGE_TABLE_H, FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V})
+            {
+                for (const EdgeBuilder::ParentRelation& relation : EdgeRelationsPerSlot_(domain, child))
+                {
+                    if (EdgeBuilder::IsEmpty(relation)) continue;
+                    const uint32_t parent = relation.Parent.Slot;
+                    if (parent >= FabCache_->CountOfAPC_ || !HAS::IsGenerationValid(relation.Parent.Generation)) return false;
+                    const CFC::SlotLayoutRecord parent_layout = SlotLayout_(parent);
+                    if (parent_layout.DAGRank >= child_layout.DAGRank ||
+                        owner(parent, parent_layout) != child_owner)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
         return true;
     }
 
