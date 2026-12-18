@@ -168,7 +168,7 @@ namespace BidirectionalInMemGraph
         bool ValidateLayer_(const GMI::ModelIR& ir, std::vector<GMI::SlotAssignment>& assignments) noexcept;
 
         bool ValidateModelRelations_(const std::vector<GMI::SlotAssignment>& assignments) noexcept;
-
+    public:
         ModelInstallResult InstallModel(const GMI::BuildModelDescriptionIndivisually& description) noexcept;
     };
 
