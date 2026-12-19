@@ -161,7 +161,6 @@ namespace BidirectionalInMemGraph
 
     class ModelToFabricLinker : public CompiledDAGTableConstructor
     {
-        friend class GMI::ModelViewGraph;
     protected:
         using ModelInstallResult = GMI::ModelInstallResult;
         using SCS = std::span<const CFC::SlotLayoutGroup>;

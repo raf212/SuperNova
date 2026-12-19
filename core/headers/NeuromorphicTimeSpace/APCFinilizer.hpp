@@ -14,6 +14,7 @@ class APCFinilizer : public ConstructDAGOnEachAxis
     friend class FabricToAPCLinker;
     friend class ModelRuntime;
     friend class GMI::Dense::DenseMutationEngine;
+    friend class GMI::ModelViewGraph;
 private:
     bool RetireAPC_(
         uint32_t slot,

@@ -1,5 +1,9 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
-#include "../../NeuromorphicTimeSpace/APCFinilizer.hpp"
+
+#include "GraphView.hpp"
 
 namespace BidirectionalInMemGraph
 {
