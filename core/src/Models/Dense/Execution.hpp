@@ -50,6 +50,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
     class Execution final 
     {
     public:
+        using ExecutionSchedules = ComputerDetail::ExecutionSchedules;
         struct Value 
         {
             Tensor View;
@@ -69,7 +70,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         };
 
         ProgramDense Program_;
-        std::array<Schedule, 5> Schedules_; // Why 5???
+        std::array<Schedule, static_cast<size_t>(ExecutionSchedules::Count)> Schedules_;
 
         Schedule Compile_(size_t outputs, bool loss = true) const;
 

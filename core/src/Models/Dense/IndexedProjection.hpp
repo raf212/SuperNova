@@ -26,7 +26,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         bool IsContiguous() const noexcept { return RowStride_ && (
             Count_ == RowColumns_ || RowStride_  == RowColumns_
         );}
-        bool IsRectangular() const noexcept {return Count_;}
+        bool IsRectangular() const noexcept {return RowStride_ != 0;}
         size_t Cordinate(size_t index){return IsContiguous() ? 
             (Start_ + ((index / RowColumns_) * RowStride_) + (index % RowColumns_)) : Offset_[index];}
         void Gather(Memory& memory, const Tensor& physical, const Tensor& compact) const;

@@ -3,7 +3,7 @@
 
 #pragma once 
 
-#include "FabricTableConstructors/NeuromorphicBiDAG.hpp"
+#include "FabricTableConstructors/SlotClaim.hpp"
 
 namespace BidirectionalInMemGraph
 {
