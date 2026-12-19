@@ -1,11 +1,11 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-#pragma once 
+#pragma once
 
 #include "DenseTraining.hpp"
 
-namespace BidirectionalInMemGraph::GMI::Dense 
+namespace BidirectionalInMemGraph::GMI::Dense
 {
     using ComputerDetail::DenseActivation;
 
@@ -32,18 +32,15 @@ namespace BidirectionalInMemGraph::GMI::Dense
     {
         DenseActivation Activation{DenseActivation::Tanh};
         bool CrossEntropy{};
-        bool FirstStepLoss{};
-        bool operator == (const RecurrentOptions&) const
-        {
-            return RecurrentActivation(Activation).has_value();
-        }
+        bool FinalStepLoss{};
+        bool operator==(const RecurrentOptions&) const = default;
     };
 
-    struct RecurrentShape final 
+    struct RecurrentShape final
     {
-        size_t InputWidth, HiddenCapacity{}, OutputWidth{};
+        size_t InputWidth{}, HiddenCapacity{}, OutputWidth{};
         RecurrentOptions Options{};
-        size_t Layers{};
+        size_t Layers{1};
         size_t ParameterCount() const;
         bool operator == (const RecurrentShape&) const = default;
     };
@@ -57,10 +54,11 @@ namespace BidirectionalInMemGraph::GMI::Dense
             uint64_t Target{}, Deadline{};
         };
 
-        static constexpr uint32_t FORMAT_VERSION = 1;
+        static constexpr uint32_t FORMAT_VERSION = 4;
         uint32_t Version{FORMAT_VERSION};
         RecurrentShape Shape;
-        uint64_t Revision{}, Update{};
+        OptimizerDense Optimizer;
+        uint64_t Revision{1}, Update{};
         std::vector<size_t> Active;
         RecurrentValues<T> Parameters;
         std::vector<MomentImageDense<T>> Moments;
@@ -102,32 +100,47 @@ namespace BidirectionalInMemGraph::GMI::Dense
         std::vector<std::optional<std::pair<uint32_t, uint32_t>>> Regions;
     };
 
-    class RecurrentTrainer final 
+    struct RecurrentFabricPlan final
+    {
+        struct APC final
+        {
+            uint32_t Slot;
+            uint32_t CellCapacity;
+            size_t ParameterIndex;
+            SchemaDefinition::RegionSchemaTable Schema;
+        };
+        GMI::BuildModelDescriptionIndivisually Model;
+        std::vector<APC> APCs;
+    };
+
+    class RecurrentTrainer final
     {
         struct StateRnn;
         std::unique_ptr<StateRnn> State_;
 
     public:
-        template<class T>
-        RecurrentTrainer(RecurrentShape shape, size_t hidden_width, const RecurrentValues<T>& parameters, 
+        RecurrentTrainer(RecurrentShape shape, size_t hidden_width, const RecurrentValues<float>& parameters,
             OptimizerDense optimizer, uint64_t reserved_seed = 0);
-        
-        template<class T>
-        RecurrentTrainer(RecurrentShape shape, size_t hidden_width, const RecurrentValues<T>& parameters, 
+
+        RecurrentTrainer(RecurrentShape shape, size_t hidden_width, const RecurrentValues<float>& parameters,
             OptimizerDense optimizer, uint64_t reserved_seed, DenseMathBackend backend);
 
-        template<class T>
-        explicit RecurrentTrainer(const RecurrentCheckpoint_t<T>& checkpoint);
-        template<class T>
-        RecurrentTrainer(const RecurrentCheckpoint_t<T>& checkpoint, DenseMathBackend backend);
-        ~RecurrentTrainer();
-        
-        template<class T>
-        RecurrentResult_t<T> Run(const RecurrentBatch_t<T>& batch, DenseRunMode mode, bool retuen_outputs = true,
-            bool last_prediction_only = false, bool return_loss = true);
+        explicit RecurrentTrainer(const RecurrentCheckpoint_t<float>& checkpoint);
+        RecurrentTrainer(const RecurrentCheckpoint_t<float>& checkpoint, DenseMathBackend backend);
+        // Slots are supplied in checkpoint parameter order, omitting absent biases.
+        static RecurrentFabricPlan PlanFabric(const RecurrentCheckpoint_t<float>& checkpoint,
+            GMI::ModelId model, std::span<const uint32_t> slots);
 
-        template<class T>
-        RecurrentCheckpoint_t<T> Capture() const;
+        // Install the plan, open its APCs and load the physical parameter image before binding.
+        // The checkpoint supplies the active order and optimizer state.
+        RecurrentTrainer(std::shared_ptr<APCFinilizer> fabric, GMI::ModelId model,
+            const RecurrentCheckpoint_t<float>& checkpoint, DenseMathBackend backend);
+        ~RecurrentTrainer();
+
+        RecurrentResult_t<float> Run(const RecurrentBatch_t<float>& batch, DenseRunMode mode, bool return_outputs = true,
+            bool last_prediction_only = false, bool return_loss = true, bool return_hidden = true);
+
+        RecurrentCheckpoint_t<float> Capture() const;
 
         size_t ActiveWidth() const;
         RecurrentActiveState ActiveState() const;
