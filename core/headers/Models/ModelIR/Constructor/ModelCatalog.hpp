@@ -155,4 +155,5 @@ namespace BidirectionalInMemGraph::GMI
         return id > NO_MODEL && id < MAX_MODEL_COUNT;
     }
 
+    class ModelViewGraph;
 }

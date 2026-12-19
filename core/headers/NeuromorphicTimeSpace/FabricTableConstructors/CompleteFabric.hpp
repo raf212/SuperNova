@@ -161,6 +161,7 @@ namespace BidirectionalInMemGraph
 
     class ModelToFabricLinker : public CompiledDAGTableConstructor
     {
+        friend class GMI::ModelViewGraph;
     protected:
         using ModelInstallResult = GMI::ModelInstallResult;
         using SCS = std::span<const CFC::SlotLayoutGroup>;
@@ -168,8 +169,11 @@ namespace BidirectionalInMemGraph
         bool ValidateLayer_(const GMI::ModelIR& ir, std::vector<GMI::SlotAssignment>& assignments) noexcept;
 
         bool ValidateModelRelations_(const std::vector<GMI::SlotAssignment>& assignments) noexcept;
+
+        GMI::ModelId AssignedModel_(uint32_t slot) const noexcept;
     public:
         ModelInstallResult InstallModel(const GMI::BuildModelDescriptionIndivisually& description) noexcept;
+
     };
 
 

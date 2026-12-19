@@ -105,4 +105,13 @@ namespace BidirectionalInMemGraph
         return true;
     }
 
+    GMI::ModelId ModelToFabricLinker::AssignedModel_(uint32_t slot)const noexcept
+    {
+        if (slot < DisposableFCache___.SlotAssignments_.size() &&
+            DisposableFCache___.SlotAssignments_[slot].Owner != GMI::NO_MODEL)
+        {
+            return DisposableFCache___.SlotAssignments_[slot].Owner;
+        }
+        return SlotLayout_(slot).ReservedFor;
+    }
 }

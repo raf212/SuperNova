@@ -220,13 +220,4 @@ namespace BidirectionalInMemGraph
         return DisposableFCache___.ModelClaims_.Slots.contains(slot);
     }
 
-    GMI::ModelId FabricConstructor::AssignedModel_(uint32_t slot)const noexcept
-    {
-        if (slot < DisposableFCache___.SlotAssignments_.size() &&
-            DisposableFCache___.SlotAssignments_[slot].Owner != GMI::NO_MODEL)
-        {
-            return DisposableFCache___.SlotAssignments_[slot].Owner;
-        }
-        return SlotLayout_(slot).ReservedFor;
-    }
 }

@@ -38,8 +38,6 @@ namespace BidirectionalInMemGraph
 
         uint64_t* ResolveCell_(uint64_t index) noexcept;
 
-        GMI::ModelId AssignedModel_(uint32_t slot) const noexcept;
-
         GMI::ModelAPC* ModelAPC_(uint32_t slot) noexcept;
 
         constexpr bool IsCellStorageHot_(uint64_t index) noexcept;
