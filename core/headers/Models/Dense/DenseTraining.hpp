@@ -85,18 +85,16 @@ namespace BidirectionalInMemGraph::GMI::Dense
         struct StateFnn;
         std::unique_ptr<StateFnn> State_;
     public:
-        template<class T>
-        DenseTrainer(std::unique_ptr<APCFinilizer> fabric, uint32_t instance, DenseMutationConfig config,
-            ProgramDense program, OptimizerDense optimizer, DenseMathBackend backend, const TrainingCheckpointDense_t<T> restore = nullptr);
+        DenseTrainer(std::shared_ptr<APCFinilizer> fabric, uint32_t instance, DenseMutationConfig config,
+            ProgramDense program, OptimizerDense optimizer, DenseMathBackend backend,
+            const TrainingCheckpointDense_t<float>* restore = nullptr);
         ~DenseTrainer();
 
-        template<class T>
-        RunResultDense_t<T> Run(const DenseBatch& batch, DenseRunMode mode, bool prediction = true, bool loss = true);
+        RunResultDense_t<float> Run(const DenseBatch& batch, DenseRunMode mode, bool prediction = true, bool loss = true);
         std::vector<TensorValueF32> ReadParameters();
         void WarmUp(const DenseBatch& batch);
 
-        template<class T>
-        TrainingCheckpointDense_t<T> Capture();
+        TrainingCheckpointDense_t<float> Capture();
 
         void ResetStats(bool enabled);
         DenseExecutionStats Stats() const;
