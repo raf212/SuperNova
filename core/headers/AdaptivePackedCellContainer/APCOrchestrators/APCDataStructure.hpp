@@ -14,6 +14,7 @@ namespace BidirectionalInMemGraph
     namespace GMI::Dense
     {
         class DenseMutationEngine;
+        class ModelGraphView;
     }
     
     //Static struct - Everything can be called statically

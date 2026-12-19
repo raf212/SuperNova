@@ -14,7 +14,7 @@ class APCFinilizer : public ConstructDAGOnEachAxis
     friend class FabricToAPCLinker;
     friend class ModelRuntime;
     friend class GMI::Dense::DenseMutationEngine;
-    friend class GMI::ModelViewGraph;
+    friend class GMI::ModelGraphView;
 private:
     bool RetireAPC_(
         uint32_t slot,
@@ -28,9 +28,10 @@ private:
 
     bool CommitAPCRetirement_(uint32_t slot, uint32_t generation, uint32_t max_tries) noexcept;
 
+    bool EmptyParentRelations_(FabricSegments domain, uint32_t slot) noexcept; // can be transfered to DAGMutationConf
+
     bool ReclaimRetiredSlotTemp_(uint32_t slot) noexcept;
 
-    constexpr bool IsNodePolicyReConfigurable_(const SD::RegionSchemaTable& table) noexcept;
 protected:
 
     bool GetExistingAPC_(
@@ -100,6 +101,9 @@ protected:
     ) noexcept;
 
 public:
+    using SchemaChangeResult = HiddenFinalizer::SchemaChangeResult;
+    using SlotClaim = HiddenFinalizer::SlotClaim;
+    using ModelGraphView = GMI::ModelGraphView;
     enum class ReservedAPCResult : uint8_t
     {
         Opened = 0,
@@ -132,6 +136,15 @@ public:
         uint32_t slot, const SD::RegionSchemaTable& schema) noexcept;
 
     bool RetireReservedAPC(GMI::ModelId owner, AdaptivePackedCellContainer& apc) noexcept;
+
+    // Acquire after resolving regions under maintenance. 
+    // Existing raw region pins force Busy admission before a new claim can be created.
+    SlotClaim ClaimModelSlots(GMI::ModelId owner, std::span<const uint32_t> slots);
+
+    // An unassigned owned private region can be reinterpreted within the same physical extent.
+    // Model-bound regions change shape through ModelIR.
+    SchemaChangeResult ReshapeReservedRegion(GMI::ModelId owner, uint32_t slot, uint32_t generation,
+        MacroColumnOfAPC column, uint32_t rows, uint32_t columns);
     
 };
 

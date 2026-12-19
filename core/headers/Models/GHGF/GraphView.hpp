@@ -7,7 +7,7 @@
 
 namespace BidirectionalInMemGraph::GMI 
 {
-    class ModelViewGraph final 
+    class ModelGraphView final 
     {
         APCFinilizer& Fabric_;
         GMI::ModelId Model_;
@@ -15,7 +15,7 @@ namespace BidirectionalInMemGraph::GMI
     public:
         using MutationResult = AdaptivePackedCellContainer::MutationResult;
 
-        ModelViewGraph(APCFinilizer& fabric, ModelId model) noexcept :
+        ModelGraphView(APCFinilizer& fabric, ModelId model) noexcept :
             Fabric_(fabric), Model_(model)
         {}
 
