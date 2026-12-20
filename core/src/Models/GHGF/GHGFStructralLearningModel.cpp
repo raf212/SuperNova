@@ -219,7 +219,7 @@ namespace BidirectionalInMemGraph
             return result;
         }
 
-        if (committed == MutationResult::INVALID)
+        if (committed != MutationResult::COMMITTED)
         {
             result.Result = Concurrent::REJECTED;
             return result;
