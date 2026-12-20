@@ -264,17 +264,23 @@ namespace BidirectionalInMemGraph::GMI
 
     bool ModelIRBuildStorage::Build(
         std::span<const BuildModelDescriptionIndivisually> models,
-        uint32_t slot_count
+        uint32_t slot_count, const ModelIR& prefix
     ) noexcept
     {
-        if (!IsModelCountRepresentable(models.size())) return false;
+        if (!IsModelCountRepresentable(models.size()) ||
+            models.size() >= (MAX_MODEL_COUNT - prefix.Description.size())) return false;
         try 
         {
             ModelIRBuildStorage candidate{};
-            candidate.Description.reserve(models.size());
-            uint64_t total_layers = UNSIGNED_ZERO;
-            uint64_t total_records = UNSIGNED_ZERO;
-            uint64_t total_dependencies = UNSIGNED_ZERO;
+            candidate.Description.reserve(prefix.Description.size() + models.size());
+            candidate.Description.assign(prefix.Description.begin(), prefix.Description.end());
+            candidate.Layers.assign(prefix.Layers.begin(), prefix.Layers.end());
+            candidate.APCRecords.assign(prefix.LayerAPCs.begin(), prefix.LayerAPCs.end());
+            candidate.Dependencies.assign(prefix.Dependencies.begin(), prefix.Dependencies.end());
+            candidate.Dynamics.assign(prefix.Dynamics.begin(), prefix.Dynamics.end());
+            uint64_t total_layers = candidate.Layers.size();
+            uint64_t total_records = candidate.APCRecords.size();
+            uint64_t total_dependencies = candidate.Dependencies.size();
             for (const BuildModelDescriptionIndivisually& mo : models) 
             {
                 if (
