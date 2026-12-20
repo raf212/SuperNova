@@ -51,6 +51,16 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             (full.ExtentOfTensor() - start), full.Device());
     }
 
-    
+    void IndexedProjection::Gather(Memory &memory, const Tensor &physical, const Tensor &compact) const 
+    {
+        Transfer<false>(memory, physical, compact);
+        memory.CountProjection(Count_ * sizeof(float));
+    }
+
+    void IndexedProjection::Scatter(Memory &memory, const Tensor &physical, const Tensor &compact) const
+    {
+        Transfer<true>(memory, physical, compact);
+        memory.CountProjection(Count_ * sizeof(float));
+    }
 
 }
