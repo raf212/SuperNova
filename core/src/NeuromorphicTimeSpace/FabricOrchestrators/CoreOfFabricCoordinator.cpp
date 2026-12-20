@@ -27,6 +27,19 @@ namespace BidirectionalInMemGraph
         return entry;        
     }
 
+    bool CFC::RelationDomains::Available(FabricSegments domain) noexcept
+    {
+        switch (domain) 
+        {
+            case FabricSegments::VALUE_PARENT_EDGE_TABLE_H:
+                return Horizontal;
+            case FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V:
+                return Vertical;
+            default:
+                return false;
+        }
+    }
+
 namespace GMI {
     ModelIR GetModelIR(
         const CFC::FabricCache& cache,

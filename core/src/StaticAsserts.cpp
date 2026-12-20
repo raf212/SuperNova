@@ -31,7 +31,7 @@ namespace BidirectionalInMemGraph
     static_assert((HandleOfAPCStatic::ACTIVE_COUNT_MASK & HandleOfAPCStatic::GENERATION_MASK) == 0u);
     static_assert((HandleOfAPCStatic::CLOSED_MASK & HandleOfAPCStatic::GENERATION_MASK) == 0u);
     static_assert(sizeof(CFC::FabricCache) == 24 * sizeof(uint64_t));
-    static_assert(sizeof(CFC::SlotLayoutRecord) == 4 * sizeof(uint64_t));
+    static_assert(sizeof(CFC::SlotLayoutRecord) == 5 * sizeof(uint64_t));
 
     ///
     static_assert(sizeof(APCStorageGeometry::CacheOfSNCB<uint64_t>) == 8 * sizeof(uint64_t));
