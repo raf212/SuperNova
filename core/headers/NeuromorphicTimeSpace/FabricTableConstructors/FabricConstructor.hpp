@@ -94,6 +94,9 @@ namespace BidirectionalInMemGraph
         const FabricCache* GetFabricCache() const noexcept {return FabCache_;}
 
         const CFC::VolatileFabricCache* GetDisposableCache() const noexcept {return &DisposableFCache___;}
+
+        // The caller retains Fabric admission while inspecting backing geometry.
+        bool ParticipatesInRelationDomain(FabricSegments domain, uint32_t slot) const noexcept;
     };
 
     class MatrixViewConstructor : public FabricConstructor

@@ -14,8 +14,15 @@ namespace BidirectionalInMemGraph
 
         CFC::SlotLayoutRecord profile{};
         const uint64_t offset = FabCache_->SlotLayoutTableBegin() + (uint64_t{slot} * CFC::SLOT_LAYOUT_CELLS);
-        std::memcpy(&profile, (DisposableFCache___.SlabBasePtr_ + offset), sizeof(profile));
+        std::memcpy(&profile, DisposableFCache___.SlabBasePtr_ + offset, CFC::SLOT_LAYOUT_CELLS * sizeof(uint64_t));
+        if (FabCache_->HasRelationDomains()) profile.RelationRows = {slot, slot};
         return profile;
+    }
+
+    bool FabricConstructor::ParticipatesInRelationDomain(FabricSegments domain, uint32_t slot) const noexcept
+    {
+        return CFC::IsValidEdgeTable(domain) && 
+            SlotLayout_(slot).RelationRows.Valid(domain);
     }
 
     ADS::RangeOfAPC FabricConstructor::GetSegmentPoolRange(uint32_t slot) noexcept
@@ -210,7 +217,7 @@ namespace BidirectionalInMemGraph
     {
         std::lock_guard lock(DisposableFCache___.ModelClaims_.Mutex);
         return DisposableFCache___.ModelClaims_.ActiveCount.load(std::memory_order_relaxed) != 0 ||
-            !DisposableFCache___.DenseRoots_.empty();
+            !DisposableFCache___.ModelClaims_.Publications.empty();
     }
 
     bool FabricConstructor::IsSlotClaimed_(uint32_t slot) noexcept

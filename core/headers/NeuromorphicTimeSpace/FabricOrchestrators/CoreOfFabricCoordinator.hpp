@@ -34,6 +34,7 @@ namespace BidirectionalInMemGraph
         {
             uint32_t Horizontal {ADS::APC_INDEX_BOUND_SENTINAL};
             uint32_t Vertical {ADS::APC_INDEX_BOUND_SENTINAL};
+            bool Valid(FabricSegments domain) noexcept;
         };
 
         // Groups describe consecutive slots. IDs remain Fabric-wide.

@@ -760,6 +760,47 @@ namespace BidirectionalInMemGraph
         return true;
     }
 
+    APCFinilizer::SchemaChangeResult APCFinilizer::ReshapeReservedRegion(GMI::ModelId owner,
+        uint32_t slot, uint32_t generation, MacroColumnOfAPC column, uint32_t rows, uint32_t columns) noexcept
+    {
+        ExclusiveLease admission = ExecutionGate().TryMaintenance();
+        if (!admission) return SchemaChangeResult::Busy;
+        if (!IsFabricActive() || ExecutionGate().IsPoisoned() || !GMI::IsModelIdValid(owner) ||
+            slot >= FabCache_->CountOfAPC_ || SlotLayout_(slot).ReservedFor != owner)
+        {
+            return SchemaChangeResult::Invalid;
+        }
+        if (IsSlotClaimed_(slot)) return SchemaChangeResult::Busy;
+        if (ModelAPC_(slot)) return SchemaChangeResult::Incompatible;
+        AdaptivePackedCellContainer apc;
+        APCUseScope scope;
+        if (!GetExistingAPC_(slot, apc, scope, generation)) return SchemaChangeResult::Invalid;
+
+        SD::RegionSchemaTable requested;
+        SD::MakeDisabledSchemaTable(requested);
+        bool found = false;
+        for (const SD::RegionSchemaRecord& current : MatrixViewRow(slot))
+        {
+            SD::RegionSchemaRecord replacement = current;
+            replacement.Flags = SD::SealedFlags(current.Flags);
+            if (current.Region == column)
+            {
+                if (current.Protocol != SD::SchemaProtocols::PRIVATE_REGION ||
+                    !SD::HasSchemaFlag(current.Flags, SD::SchemaFlags::ALLOW_QUICENT_SCHEMA_MUTATION) ||
+                    uint64_t{rows} * columns != uint64_t{current.MatrixHeight} * current.MatrixWidth)
+                {
+                    return SchemaChangeResult::Incompatible;
+                }
+                replacement.MatrixHeight = rows;
+                replacement.MatrixWidth = columns;
+                found = true;
+            }
+            requested[static_cast<size_t>(replacement.Region)] = replacement;
+        }
+        if (!found) return SchemaChangeResult::Invalid;
+        return PrepareMatrixViewRow_(slot, requested) ? SchemaChangeResult::Changed : SchemaChangeResult::Incompatible;
+    }
+
     bool APCFinilizer::CreateAPCFromReserved_(uint32_t slot, AdaptivePackedCellContainer &desired_apc, 
         const SD::RegionSchemaTable &region_schemas, uint32_t internal_max_tries, bool override_table) noexcept
     {

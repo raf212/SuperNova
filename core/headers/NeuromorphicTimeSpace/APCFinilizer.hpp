@@ -145,7 +145,7 @@ public:
     // An unassigned owned private region can be reinterpreted within the same physical extent.
     // Model-bound regions change shape through ModelIR.
     SchemaChangeResult ReshapeReservedRegion(GMI::ModelId owner, uint32_t slot, uint32_t generation,
-        MacroColumnOfAPC column, uint32_t rows, uint32_t columns);
+        MacroColumnOfAPC column, uint32_t rows, uint32_t columns) noexcept;
     
 };
 
