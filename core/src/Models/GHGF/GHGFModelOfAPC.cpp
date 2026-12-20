@@ -1,5 +1,7 @@
-#include "Models/GHGF/GHGFModelOfAPC.hpp"
-#include <span>
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include <SuperNova>
 
 namespace BidirectionalInMemGraph
 { 
@@ -14,12 +16,11 @@ namespace BidirectionalInMemGraph
             return false;
         }
 
-        const uint64_t revision = DisposableFCache___.SealedDAGRevision_.load(std::memory_order_acquire);
         GHGFCache_.ModelPrepared_ = false;
         GHGFCache_.NodeCount_ = GHGFCache_.ObservationCount_ = UNSIGNED_ZERO;
-        const uint64_t allowed_mask = MaskLowBitsForU64(FabCache_->MaxDirectParentsPerAxis_);
+        const uint64_t allowed_mask = MaskLowBitsForU64(Profile_.MaxDirectParentPerAxis);
 
-        for (uint32_t i = 0; i < FabCache_->CountOfAPC_; i++)
+        for (const uint32_t i : Schedule_)
         {
 
             GHGFNode node;
@@ -44,7 +45,7 @@ namespace BidirectionalInMemGraph
             }
 
 
-            const SD::ConstRSSpan schemas = MatrixViewRow(i);
+            const SD::ConstRSSpan schemas = Fabric_->MatrixViewRow(i);
             if (schemas.size() != std::popcount(Profile_.ActiveRegionMask))
             {
                 return false;
@@ -124,7 +125,7 @@ namespace BidirectionalInMemGraph
                 EdgeBuilder::EdgeData header{};
 
                 if (
-                    !ReadChildDomainControl_(edge_table, i, header) ||
+                    !Graph_().ReadChildControl(edge_table, i, header) ||
                     header.Status != EdgeBuilder::EdgeStatus::LIVE
                 )
                 {
@@ -133,17 +134,17 @@ namespace BidirectionalInMemGraph
 
                 has_child = has_child || header.TailLocator != EdgeBuilder::RELATION_NULL;
                 const uint64_t mask = GHGFParentMask_(i, edge_table);
-                const std::span<EdgeBuilder::ParentRelation> relations = EdgeRelationsPerSlot_(edge_table, i);
+                const std::span<EdgeBuilder::ParentRelation> relations = Graph_().Relations(edge_table, i);
                 auto ValidMask___ = [&]() noexcept -> bool {return (mask & ~allowed_mask) == UNSIGNED_ZERO;};
                 if (
                     !ValidMask___() ||
-                    relations.size() != FabCache_->MaxDirectParentsPerAxis_
+                    relations.size() != Profile_.MaxDirectParentPerAxis
                 )
                 {
                     return false;
                 }
 
-                for (uint8_t ordinal = 0; ordinal < FabCache_->MaxDirectParentsPerAxis_; ordinal++)
+                for (uint8_t ordinal = 0; ordinal < Profile_.MaxDirectParentPerAxis; ordinal++)
                 {
                     const EdgeBuilder::ParentRelation& relation = relations[ordinal];
                     const bool occupied = EB::MaskContains(mask, ordinal) != UNSIGNED_ZERO;
@@ -162,7 +163,7 @@ namespace BidirectionalInMemGraph
                     const uint32_t parent = relation.Parent.Slot;
                     GHGFNode parent_node;
                     APCUseScope parent_use;
-                    auto ValidParent___ = [&]() noexcept -> bool {return parent < i;};
+                    auto ValidParent___ = [&]() noexcept -> bool {return Graph_().Before(parent, i);};
                     if (
                         !ValidParent___() ||
                         !GetGHGFNode_(parent, parent_node, parent_use) ||
@@ -198,8 +199,7 @@ namespace BidirectionalInMemGraph
         }
         
         if (
-            GHGFCache_.NodeCount_ == UNSIGNED_ZERO || GHGFCache_.ObservationCount_ == UNSIGNED_ZERO ||
-            revision != DisposableFCache___.SealedDAGRevision_.load(std::memory_order_acquire)
+            GHGFCache_.NodeCount_ == UNSIGNED_ZERO || GHGFCache_.ObservationCount_ == UNSIGNED_ZERO
         )
         {
             return false;
@@ -220,7 +220,7 @@ namespace BidirectionalInMemGraph
 
         uint32_t observation = UNSIGNED_ZERO;
 
-        for (uint32_t slot = 0; slot < FabCache_->CountOfAPC_; ++slot)
+        for (const uint32_t slot : ModelSlots_)
         {
             GHGFNode node;
             APCUseScope use;
@@ -262,9 +262,8 @@ namespace BidirectionalInMemGraph
             ++observation;
         }
 
-        for (uint32_t reverse = static_cast<uint32_t>(FabCache_->CountOfAPC_); reverse > 0; --reverse)
+        for (const uint32_t slot : Schedule_ | std::views::reverse)
         {
-            const uint32_t slot = reverse - 1u;
 
             GHGFNode node;
             APCUseScope use;
@@ -290,7 +289,7 @@ namespace BidirectionalInMemGraph
     bool GHGFModelConstructor::CopyGHGFPredictionNONVectorized_(std::span<float> predictions, uint32_t batch) noexcept
     {
         uint32_t observation = UNSIGNED_ZERO;
-        for (uint32_t slot = 0; slot < FabCache_->CountOfAPC_; ++slot)
+        for (const uint32_t slot : ModelSlots_)
         {
             GHGFNode node;
             APCUseScope use;
@@ -311,10 +310,12 @@ namespace BidirectionalInMemGraph
 
     bool GHGFModelConstructor::PredictModelNONVectorized(uint32_t batch, std::span<float> predictions) noexcept
     {
+        auto admission = Admit_();
+        if (!admission) return false;
         if (!IsGHGFModelReady_() ||
             batch == UNSIGNED_ZERO || batch > Profile_.BatchCapacity ||
             predictions.size() != static_cast<size_t>(GHGFCache_.ObservationCount_) * batch ||
-            IsInternalBuffer(predictions.data(), predictions.size()))
+            Graph_().IsInternalBuffer(predictions.data(), predictions.size()))
         {
             return false;
         }
@@ -331,9 +332,11 @@ namespace BidirectionalInMemGraph
 
     bool GHGFModelConstructor::UpdateModelNONVectorized(uint32_t batch, FCSpan observations) noexcept
     {
+        auto admission = Admit_();
+        if (!admission) return false;
         if (!IsGHGFModelReady_() ||
             observations.size() != static_cast<size_t>(GHGFCache_.ObservationCount_) * batch ||
-            IsInternalBuffer(observations.data(), observations.size()))
+            Graph_().IsInternalBuffer(observations.data(), observations.size()))
         {
             return false;
         }
@@ -353,7 +356,7 @@ namespace BidirectionalInMemGraph
 
     bool GHGFModelConstructor::PredictGHGFBatchNONVectorized_(uint32_t batch) noexcept
     {
-        for (uint32_t slot = 0; slot < FabCache_->CountOfAPC_; ++slot)
+        for (const uint32_t slot : Schedule_)
         {
             GHGFNode node;
             APCUseScope use;
@@ -374,6 +377,8 @@ namespace BidirectionalInMemGraph
         bool reset_state
     ) noexcept
     {
+        auto admission = Admit_();
+        if (!admission) return std::nullopt;
         if (!IsGHGFModelReady_() || time_count == UNSIGNED_ZERO ||
             batch_count == UNSIGNED_ZERO || batch_count > Profile_.BatchCapacity)
         {
@@ -386,8 +391,8 @@ namespace BidirectionalInMemGraph
         }
         const size_t count = step_size * time_count;
         if (observations.size() != count || (!predictions.empty() && predictions.size() != count) ||
-            IsInternalBuffer(observations.data(), observations.size()) ||
-            IsInternalBuffer(predictions.data(), predictions.size()))
+            Graph_().IsInternalBuffer(observations.data(), observations.size()) ||
+            Graph_().IsInternalBuffer(predictions.data(), predictions.size()))
         {
             return std::nullopt;
         }
@@ -422,7 +427,7 @@ namespace BidirectionalInMemGraph
             }
             const size_t step_begin = static_cast<size_t>(time) * step_size;
             uint32_t observation = UNSIGNED_ZERO;
-            for (uint32_t slot = 0; slot < FabCache_->CountOfAPC_; ++slot)
+            for (const uint32_t slot : ModelSlots_)
             {
                 GHGFNode node;
                 APCUseScope use;
@@ -461,11 +466,13 @@ namespace BidirectionalInMemGraph
         uint32_t passes
     ) noexcept
     {
+        auto admission = Admit_();
+        if (!admission) return std::nullopt;
         using SC = GM::StorageConst;
 
         if (
             !IsGHGFModelReady_() || parameters.empty() || passes == UNSIGNED_ZERO ||
-            IsInternalBuffer(parameters.data(), parameters.size()) ||
+            Graph_().IsInternalBuffer(parameters.data(), parameters.size()) ||
             GHGFCache_.StructuralLearningActive_
         )
         {
@@ -594,7 +601,7 @@ namespace BidirectionalInMemGraph
 
         const float inverse_batch = SC::ONE / static_cast<float>(batch);
 
-        for (uint32_t child = 0; child < FabCache_->CountOfAPC_; ++child)
+        for (const uint32_t child : Schedule_)
         {
             GHGFNode node;
             APCUseScope use;
@@ -742,7 +749,7 @@ namespace BidirectionalInMemGraph
                     FabricSegments::VALUE_PARENT_EDGE_TABLE_H;
 
                 const auto h_relations =
-                    EdgeRelationsPerSlot_(h_axis, child);
+                    Graph_().Relations(h_axis, child);
 
                 for (
                     uint64_t mask = GHGFParentMask_(child, h_axis);
@@ -809,7 +816,7 @@ namespace BidirectionalInMemGraph
                     FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V;
 
                 const auto v_relations =
-                    EdgeRelationsPerSlot_(v_axis, child);
+                    Graph_().Relations(v_axis, child);
 
                 for (
                     uint64_t mask = GHGFParentMask_(child, v_axis);
@@ -909,13 +916,15 @@ namespace BidirectionalInMemGraph
         const GHGFLearningConfig& learning
     ) noexcept
     {
+        auto admission = Admit_();
+        if (!admission) return false;
         if (
             !IsGHGFModelReady_() ||
             observations.size() !=
                 static_cast<size_t>(
                     GHGFCache_.ObservationCount_
                 ) * batch ||
-            IsInternalBuffer(
+            Graph_().IsInternalBuffer(
                 observations.data(),
                 observations.size()
             )
@@ -981,42 +990,62 @@ namespace BidirectionalInMemGraph
             return false;
         }
 
-        GHGFCache_.StructuralLearningActive_ = model_values.StructuralLearningActive;
+        if (BuildGHGFNodes_(model_values)) return true;
+        ShutDownFabric();
+        return false;
+    }
 
-        const auto AbortConstruction___ = [&]() noexcept -> void
-        {
-            ShutDownFabric();
-            for (GHGFNode& node : model_values.APCNodes)
+    bool GHGFModelConstructor::ConstructSharedGHGFModel(std::shared_ptr<APCFinilizer> fabric,
+        GMI::ModelId instance, GHGFModelConstructionValues& values, const GM::GHGFStorageProfile& profile) noexcept
+    {
+        if (IsFabricActive() || !fabric || !GMI::IsModelIdValid(instance) ||
+            !GM::IsValidStoregeProfile(profile)) return false;
+        Fabric_ = std::move(fabric);
+        ModelId_ = instance;
+        Profile_ = profile;
+        auto admission = Fabric_->ExecutionGate().TryMaintenance();
+        const bool built = admission && LoadAssignments_() && BuildGHGFNodes_(values);
+        admission.Reset();
+        if (!built) ShutDownFabric();
+        return built;
+    }
+
+    bool GHGFModelConstructor::BuildGHGFNodes_(GHGFModelConstructionValues& values) noexcept
+    {
+        auto admission = Fabric_->ExecutionGate().TryMaintenance();
+        if (!admission || values.APCNodes.size() != ModelSlots_.size() ||
+            values.RoleSpan.size() != ModelSlots_.size() ||
+            std::ranges::any_of(values.APCNodes, [](auto& apc) { return apc.IsActiveAPC(); })) return false;
+        GHGFCache_.StructuralLearningActive_ = values.StructuralLearningActive;
+
+        size_t connected = 0;
+        const auto abort = [&] {
+            InvalidateGHGFModel_();
+            while (connected) RemoveParent(values.ConnectionSpan[--connected]);
+            for (auto& node : values.APCNodes.first(CreatedNodes_))
             {
+                Fabric_->RetireReservedAPC(ModelId_, node);
                 node.ReleseFabricBindingOnly_();
                 node.GHGFFabric_ = nullptr;
             }
             InvalidateGHGFModel_();
-        };
-        
-        for (uint32_t i = 0; i < FabCache_->CountOfAPC_; i++)
-        {
-            if (!CreateNodeOfGHGF(model_values.APCNodes[i], model_values.RoleSpan[i]))
-            {
-                AbortConstruction___();
-                return false;
-            }
-        }
-        
-        for (const GM::GHGFConnection& connection : model_values.ConnectionSpan)
-        {
-            if (!ConnectGHGFParent(connection))
-            {
-                AbortConstruction___();
-                return false;
-            }
-        }
-        
-        if (!SealGHGFModel_() ||!ResetGHGFState())
-        {
-            AbortConstruction___();
             return false;
+        };
+        for (size_t i = 0; i < ModelSlots_.size(); ++i)
+            if (!CreateNodeOfGHGF(values.APCNodes[i], values.RoleSpan[i])) return abort();
+        if (!CacheOffsets_()) return abort();
+        for (const auto& connection : values.ConnectionSpan)
+        {
+            if (!ConnectGHGFParent(connection)) return abort();
+            ++connected;
         }
+        if (!SealGHGFModel_() || !ResetGHGFState()) return abort();
+        try
+        {
+            Claim_.emplace(Fabric_->ClaimModelSlots(ModelId_, ModelSlots_));
+            if (!*Claim_) return abort();
+        }
+        catch (...) { return abort(); }
         return true;
     }
 }

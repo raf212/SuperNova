@@ -1,5 +1,7 @@
-#include "Models/GHGF/GHGFModelOfAPC.hpp"
-#include <span>
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include <SuperNova>
 
 namespace BidirectionalInMemGraph
 { 
@@ -95,7 +97,7 @@ namespace BidirectionalInMemGraph
         if (
             !GHGFFabric_ ||
             !GHGFFabric_->IsFabricActive() ||
-            APCCache_.FabricOwnerPtr_ != static_cast<APCFinilizer*>(GHGFFabric_) ||
+            APCCache_.FabricOwnerPtr_ != GHGFFabric_->Fabric_.get() ||
             !GM::IsValidStoregeProfile(GHGFFabric_->Profile_) || !IsActiveAPC()
         )
         {
@@ -193,7 +195,7 @@ namespace BidirectionalInMemGraph
             (weight.value())[volatile_index] = GMC::INITIAL_VOLATILITY_COUPLING;
         }
 
-        GMI::ModelAPC* model_desc = GHGFFabric_->ModelAPC_(APCCache_.APCSlotIdx_);
+        GMI::ModelAPC* model_desc = GHGFFabric_->Graph_().Assignment(APCCache_.APCSlotIdx_);
         if (
             !model_desc || 
             std::atomic_ref(model_desc->Generation).load(std::memory_order_acquire) != 
@@ -252,7 +254,7 @@ namespace BidirectionalInMemGraph
     std::optional<GHGFLayerModel::GHGFNodeRole> GHGFNode::GHGFRole_() noexcept
     {
         if (!IsActiveAPC()) return std::nullopt;
-        GMI::ModelAPC* model_desc = GHGFFabric_->ModelAPC_(APCCache_.APCSlotIdx_);
+        GMI::ModelAPC* model_desc = GHGFFabric_->Graph_().Assignment(APCCache_.APCSlotIdx_);
         if (
             !model_desc || 
             std::atomic_ref(model_desc->Generation).load(std::memory_order_acquire) != 
