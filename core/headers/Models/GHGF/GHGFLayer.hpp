@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "../../NeuromorphicTimeSpace/APCFinilizer.hpp"
+#include "GraphView.hpp"
 
 namespace BidirectionalInMemGraph
 {

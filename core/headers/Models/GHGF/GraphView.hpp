@@ -71,6 +71,11 @@ namespace BidirectionalInMemGraph::GMI
             return Fabric_.IsInternalBuffer(data, count);
         }
 
+        float* FloatCells(uint32_t slot, uint32_t offset) const noexcept
+        {
+            return Assignment(slot) ? Fabric_.RegionT_<float>(slot, offset) : nullptr;
+        }
+
         MutationResult Mutate(EdgeBuilder::StructureOperation operation, EdgeBuilder::ParentIDGeneration old_parent, 
             EdgeBuilder::ParentIDGeneration new_parent, EdgeBuilder::ParentIDGeneration child, FabricSegments domain,
             DAGMutationConf::ConditionalParentPublication& publication, uint32_t tries) noexcept

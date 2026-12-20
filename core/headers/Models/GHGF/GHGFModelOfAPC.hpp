@@ -1,11 +1,15 @@
-#pragma once 
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#pragma once
+
 #include "GHGFNode.hpp"
 
 
 namespace BidirectionalInMemGraph
 {
 
-    class GHGFModel : protected APCFinilizer
+    class GHGFModel
     {
         friend class GHGFNode;
     public:
@@ -20,8 +24,27 @@ namespace BidirectionalInMemGraph
             bool StructuralLearningActive = false;
         };
     protected:
+        using CFC = CoreOfFabricCoordinator;
+        using SD = SchemaDefinition;
+        using EB = EdgeBuilder;
+        using HAS = HandleOfAPCStatic;
+        using SeqLockedOperation = FabricToAPCLinker::SeqLockedOperation;
+        using MutationResult = AdaptivePackedCellContainer::MutationResult;
+
+        std::shared_ptr<APCFinilizer> Fabric_;
+        std::optional<APCFinilizer::SlotClaim> Claim_;
+        GMI::ModelId ModelId_{GMI::NO_MODEL};
+        bool PrivateFabric_{};
+        size_t CreatedNodes_{};
+        std::vector<uint32_t> ModelSlots_; // ModelIR order defines observation I/O.
+        std::vector<uint32_t> Schedule_;   // DAG rank defines prediction and posterior order.
         GM::GHGFCache GHGFCache_{};
         GM::GHGFStorageProfile Profile_{};
+
+        APCFinilizer::ModelGraphView Graph_() noexcept { return {*Fabric_, ModelId_}; }
+        ReadLease Admit_() noexcept { return Fabric_ ? Fabric_->ExecutionGate().TryTransientRead() : ReadLease{}; }
+        bool LoadAssignments_() noexcept;
+        bool CacheOffsets_() noexcept;
         bool IsGHGFModelReady_() noexcept;
         float* GHGFRegion_(uint32_t slot, uint32_t cell_offset) noexcept;
         float* GHGFStateRow_(uint32_t slot, GM::GHGFStateRow row) noexcept;
@@ -46,8 +69,9 @@ namespace BidirectionalInMemGraph
             uint32_t& generation
         ) noexcept;
     public:
-        using APCFinilizer::ShutDownFabric;
-        using APCFinilizer::IsFabricActive;
+        void ShutDownFabric() noexcept;
+        bool IsFabricActive() noexcept { return Fabric_ && Fabric_->IsFabricActive(); }
+        const APCFinilizer* Fabric() const noexcept { return Fabric_.get(); }
 
         bool ConnectGHGFParent(const GM::GHGFConnection& connection) noexcept;
         bool RemoveParent(const GM::GHGFConnection& connection) noexcept;
@@ -103,6 +127,7 @@ namespace BidirectionalInMemGraph
             const GHGFLearningConfig& learning_conf
         ) noexcept;
         bool SealGHGFModel_() noexcept;
+        bool BuildGHGFNodes_(GHGFModelConstructionValues& model_values) noexcept;
 
     public :
         bool PredictModelNONVectorized(uint32_t batch, std::span<float> prediction)noexcept;
@@ -116,6 +141,8 @@ namespace BidirectionalInMemGraph
             bool reset_state = true
         ) noexcept;
 
+        bool ConstructSharedGHGFModel(std::shared_ptr<APCFinilizer> fabric, GMI::ModelId instance,
+            GHGFModelConstructionValues& model_values, const GM::GHGFStorageProfile& profile) noexcept;
         bool ConstructGHGFModel(
             GHGFModelConstructionValues& model_values,
             const GHGFLayerModel::GHGFStorageProfile& profile
