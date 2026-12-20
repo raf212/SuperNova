@@ -29,8 +29,6 @@ private:
 
     bool CommitAPCRetirement_(uint32_t slot, uint32_t generation, uint32_t max_tries) noexcept;
 
-    bool EmptyParentRelations_(FabricSegments domain, uint32_t slot) noexcept; // can be transfered to DAGMutationConf
-
     bool ReclaimRetiredSlotTemp_(uint32_t slot) noexcept;
 
 protected:

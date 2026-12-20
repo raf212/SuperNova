@@ -136,6 +136,8 @@ namespace BidirectionalInMemGraph
             uint32_t desired_tail,
             EdgeBuilder::EdgeStatus desired_status
         ) noexcept;
+
+        bool EmptyParentRelations_(FabricSegments domain, uint32_t slot) noexcept; // can be transfered to DAGMutationConf
     };
 
     

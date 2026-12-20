@@ -488,5 +488,16 @@ namespace BidirectionalInMemGraph
             desired_status);
     }
 
+    bool EdgeTableConstructor::EmptyParentRelations_(FabricSegments domain, uint32_t slot) noexcept
+    {
+        const EB::PRSpan relations = EdgeRelationsPerSlot_(domain, slot);
+        if (relations.size() != FabCache_->MaxDirectParentsPerAxis_) return false;
+        return std::ranges::all_of(relations, [](const auto& relation) {
+            const auto parent = std::atomic_ref<const EB::ParentIDGeneration>(relation.Parent).load(std::memory_order_relaxed);
+            const auto links = std::atomic_ref<const EB::SiblingLinks>(relation.Siblings).load(std::memory_order_relaxed);
+            return parent == EB::ParentIDGeneration{EB::RELATION_NULL, EB::RELATION_NULL} &&
+                links == EB::SiblingLinks{EB::RELATION_NULL, EB::RELATION_NULL};
+        });
+    }
 
 }

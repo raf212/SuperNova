@@ -111,12 +111,10 @@ namespace BidirectionalInMemGraph
     };
 
 
-    class GHGFStructralLearningModel;
     class ConstructDAGOnEachAxis : public DAGMutationConf
     {
         friend class AdaptivePackedCellContainer;
         friend class FabricToAPCLinker;
-        friend class GHGFStructralLearningModel;
 
         bool CanLinkModelSlots_(uint32_t parent, uint32_t child) const noexcept;
         bool CanAddRankedRelation_(uint32_t parent, uint32_t child) const noexcept;
