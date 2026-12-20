@@ -21,7 +21,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 
     public:
         IndexedProjection(size_t start, size_t rows, size_t columns, size_t stride, size_t extent);
-        IndexedProjection(Memory& memory, std::vector<size_t> offset, size_t extent, ComputerDetail::DenseMathBackend backend);
+        IndexedProjection(Memory& memory, std::vector<size_t> offsets, size_t extent, ComputerDetail::DenseMathBackend backend);
 
         bool IsContiguous() const noexcept { return RowStride_ && (
             Count_ == RowColumns_ || RowStride_  == RowColumns_
