@@ -38,8 +38,6 @@ namespace BidirectionalInMemGraph
 
         uint64_t* ResolveCell_(uint64_t index) noexcept;
 
-        GMI::ModelId AssignedModel_(uint32_t slot) const noexcept;
-
         GMI::ModelAPC* ModelAPC_(uint32_t slot) noexcept;
 
         constexpr bool IsCellStorageHot_(uint64_t index) noexcept;
@@ -96,6 +94,9 @@ namespace BidirectionalInMemGraph
         const FabricCache* GetFabricCache() const noexcept {return FabCache_;}
 
         const CFC::VolatileFabricCache* GetDisposableCache() const noexcept {return &DisposableFCache___;}
+
+        // The caller retains Fabric admission while inspecting backing geometry.
+        bool ParticipatesInRelationDomain(FabricSegments domain, uint32_t slot) const noexcept;
     };
 
     class MatrixViewConstructor : public FabricConstructor

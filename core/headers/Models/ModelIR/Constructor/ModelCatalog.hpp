@@ -137,6 +137,9 @@ namespace BidirectionalInMemGraph::GMI
         std::mutex Mutex;
         std::unordered_set<uint32_t> Slots;
         std::atomic<uint32_t> ActiveCount{};
+        // Model runtimes own the payload type. A live or quarantined image
+        // prevents backing replacement until the owning runtime releases it.
+        std::unordered_map<ModelId, std::any> Publications;
     };
 
     enum class ModelInstallResult : uint8_t
@@ -155,4 +158,5 @@ namespace BidirectionalInMemGraph::GMI
         return id > NO_MODEL && id < MAX_MODEL_COUNT;
     }
 
+    class ModelGraphView;
 }

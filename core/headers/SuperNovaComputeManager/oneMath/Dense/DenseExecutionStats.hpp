@@ -134,4 +134,15 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Gradients = 2,
         Train = 3
     };
+
+    enum class ExecutionSchedules : uint8_t
+    {
+        Pred = 0,
+        PredAndLoss = 1,
+        TrainWithParamGrad = 2,
+        TrainWithParamAndInputGrad = 3,
+        TrainWithoutLossReporting = 4,
+        Count = 5
+    };
+    
 }

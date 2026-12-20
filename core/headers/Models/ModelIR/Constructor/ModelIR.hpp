@@ -1,3 +1,6 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
 
 #include "ModelCatalog.hpp"
@@ -108,7 +111,7 @@ namespace BidirectionalInMemGraph::GMI
 
         bool Build(
             std::span<const BuildModelDescriptionIndivisually> models,
-            uint32_t slot_count
+            uint32_t slot_count, const ModelIR& prefix = {}
         ) noexcept;
     };
 }

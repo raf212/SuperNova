@@ -1,5 +1,9 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
 #pragma once
-#include "../../NeuromorphicTimeSpace/APCFinilizer.hpp"
+
+#include "GraphView.hpp"
 
 namespace BidirectionalInMemGraph
 {
@@ -8,14 +12,10 @@ namespace BidirectionalInMemGraph
     {
         float HCouplingLearningRate = 1.0e-3f;
         float DriftLearningRate = 1.0e-3f;
-
         float VolatilityLearningRate = 1.0e-4f;
         float VCouplingLearningRate = 1.0e-4f;
-
         float AutoConnectionLearningRate = 1.0e-4f;
-
         float GradientClip = 10.0f;
-
         float MinTonicLogVolatility = -20.0f;
         float MaxTonicLogVolatility = 10.0f;
     };
@@ -60,12 +60,14 @@ namespace BidirectionalInMemGraph
             uint32_t PublishedOrdinal = EB::RELATION_NULL;
         };
 
+        static constexpr uint8_t MAX_DIRECTED_PARENTS = 64;
+
         struct GHGFParentExecutionSnapshot final
         {
             uint64_t ParentMask = UNSIGNED_ZERO;
             uint32_t RowSequence = UINT32_MAX;
-            std::array<EB::ParentIDGeneration, ADS::GHGF_MAX_DIRECTED_PARENT_PER_AXIS > ParentHandles{};
-            std::array<float, ADS::GHGF_MAX_DIRECTED_PARENT_PER_AXIS > Couplings{};
+            std::array<EB::ParentIDGeneration, MAX_DIRECTED_PARENTS > ParentHandles{};
+            std::array<float, MAX_DIRECTED_PARENTS > Couplings{};
         };
     };
 
@@ -200,7 +202,7 @@ namespace BidirectionalInMemGraph
             if (
                 batch_capacity == UNSIGNED_ZERO ||
                 max_direct_parent_per_axis == UNSIGNED_ZERO ||
-                max_direct_parent_per_axis > ADS::GHGF_MAX_DIRECTED_PARENT_PER_AXIS 
+                max_direct_parent_per_axis > MAX_DIRECTED_PARENTS
             )
             {
                 return false;
@@ -309,7 +311,7 @@ namespace BidirectionalInMemGraph
                 profile.IsValid &&
                 profile.BatchCapacity != UNSIGNED_ZERO &&
                 profile.MaxDirectParentPerAxis != UNSIGNED_ZERO &&
-                profile.MaxDirectParentPerAxis <= ADS::GHGF_MAX_DIRECTED_PARENT_PER_AXIS  &&
+                profile.MaxDirectParentPerAxis <= MAX_DIRECTED_PARENTS  &&
                 profile.ParameterCount == expected_paremeter_count &&
                 profile.ActiveRegionMask == expected_mask &&
                 profile.FabricConfig.ActiveRegionMask == expected_mask &&

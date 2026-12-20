@@ -1,5 +1,7 @@
-#include "Models/GHGF/GHGFModelOfAPC.hpp"
-#include <span>
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include <SuperNova>
 
 namespace BidirectionalInMemGraph
 { 
@@ -34,9 +36,10 @@ namespace BidirectionalInMemGraph
         uint32_t max_tries
     ) noexcept
     {
+        auto admission = Admit_();
         snapshot = {};
         if (
-            !IsGHGFModelReady_() ||
+            !admission || !IsGHGFModelReady_() ||
             !GHGFCache_.StructuralLearningActive_ ||
             max_tries == UNSIGNED_ZERO
         )
@@ -71,12 +74,13 @@ namespace BidirectionalInMemGraph
         using Concurrent = GM::GHGFConcurrentOperation;
         using Operation = EdgeBuilder::StructureOperation;
 
+        auto admission = Admit_();
         GM::GHGFStructureMutationResult result{};
         if (
-            !IsGHGFModelReady_() ||
+            !admission || !IsGHGFModelReady_() ||
             !GHGFCache_.StructuralLearningActive_ ||
             max_tries == UNSIGNED_ZERO ||
-            mutation.Child >= FabCache_->CountOfAPC_ ||
+            !Graph_().Assignment(mutation.Child) ||
             mutation.ExpectedRowSequence == UINT32_MAX ||
             !CoreOfFabricCoordinator::IsValidEdgeTable(mutation.Edge)
         )
@@ -129,7 +133,7 @@ namespace BidirectionalInMemGraph
             ((removes || replaces) && old_ordinal == UINT8_MAX) ||
             ((adds || replaces) && new_ordinal != UINT8_MAX) ||
             (adds && static_cast<uint32_t>(std::popcount(current.ParentMask)) >=
-                FabCache_->MaxDirectParentsPerAxis_)
+                Profile_.MaxDirectParentPerAxis)
         )
         {
             return result;
@@ -174,7 +178,7 @@ namespace BidirectionalInMemGraph
             (!ReadGHGFNodeIdentity_(
                 mutation.NewParent, new_role, new_generation) ||
             new_role == GM::GHGFNodeRole::OBSERVATION ||
-            !EdgeBuilder::CanInsertCombinedDAGRelation(
+            !Graph_().Before(
                 mutation.NewParent, mutation.Child)))
         {
             return result;
@@ -192,52 +196,16 @@ namespace BidirectionalInMemGraph
             removes ? cleared_coupling : mutation.Coupling
         };
 
-        ConditionalParentPublication publication{};
+        APCFinilizer::ConditionalParentPublication publication{};
         publication.ExpectedRowSequence = mutation.ExpectedRowSequence;
         publication.Context = &context;
         publication.Publish = &GHGFStructralLearningModel::PublishCoupling_;
 
-        MutationResult committed{};
-        switch (mutation.Operation)
-        {
-        case Operation::ADD_PARENT:
-            committed = AddParentRelation_(
-                mutation.NewParent,
-                new_generation,
-                mutation.Child,
-                child_generation,
-                mutation.Edge,
-                &publication,
-                max_tries
-            );
-            break;
-
-        case Operation::REMOVE_PARENT:
-            committed = RemoveParentRelation_(
-                mutation.OldParent,
-                old_generation,
-                mutation.Child,
-                child_generation,
-                mutation.Edge,
-                &publication,
-                max_tries
-            );
-            break;
-
-        case Operation::REPLACE_PARENT:
-            committed = ReplaceParentRelation_(
-                mutation.OldParent,
-                old_generation,
-                mutation.NewParent,
-                new_generation,
-                mutation.Child,
-                child_generation,
-                mutation.Edge,
-                &publication,
-                max_tries
-            );
-            break;
-        }
+        const auto committed = Graph_().Mutate(mutation.Operation,
+            {.Generation = old_generation, .Slot = mutation.OldParent},
+            {.Generation = new_generation, .Slot = mutation.NewParent},
+            {.Generation = child_generation, .Slot = mutation.Child},
+            mutation.Edge, publication, max_tries);
 
         if (publication.SequenceMismatch)
         {
@@ -251,7 +219,7 @@ namespace BidirectionalInMemGraph
             return result;
         }
 
-        if (committed == MutationResult::INVALID)
+        if (committed != MutationResult::COMMITTED)
         {
             result.Result = Concurrent::REJECTED;
             return result;

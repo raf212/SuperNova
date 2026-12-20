@@ -18,6 +18,7 @@ set(test_sources
     #Model-tests
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelIR/DenseModelIRTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelIR/DensePassTests.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Models/GHGF/graph_mutation.cpp"
     #APC-Tests
     "${CMAKE_CURRENT_SOURCE_DIR}/AdaptivePackedCellContainer/FabricExecutionTests.cpp"
     #Manager-Tests

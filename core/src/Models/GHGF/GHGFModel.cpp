@@ -1,5 +1,7 @@
-#include "Models/GHGF/GHGFModelOfAPC.hpp"
-#include <span>
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include <SuperNova>
 
 namespace BidirectionalInMemGraph
 { 
@@ -11,7 +13,7 @@ namespace BidirectionalInMemGraph
 
     float* GHGFModel::GHGFRegion_(uint32_t slot, uint32_t cell_offset) noexcept
     {
-        return RegionT_<float>(slot, cell_offset);
+        return Graph_().FloatCells(slot, cell_offset);
     }
 
     float* GHGFModel::GHGFStateRow_(uint32_t slot, GM::GHGFStateRow row) noexcept
@@ -53,7 +55,7 @@ namespace BidirectionalInMemGraph
     ) noexcept
     {
         uint64_t mask = UNSIGNED_ZERO;
-        return ReadCompiledDAGParentMask_(axis, slot, mask, max_tries) == SeqLockedOperation::FOUND ?
+        return Graph_().ReadParentMask(axis, slot, mask, max_tries) == SeqLockedOperation::FOUND ?
             mask : UNSIGNED_ZERO;
     }
 
@@ -61,7 +63,7 @@ namespace BidirectionalInMemGraph
     bool GHGFModel::GetGHGFNode_(
         uint32_t slot, GHGFNode& node, APCUseScope& use) noexcept
     {
-        if (!GetExistingAPC_(slot, node, use))
+        if (!Graph_().Open(slot, node, use))
         {
             return false;
         }
@@ -78,6 +80,8 @@ namespace BidirectionalInMemGraph
 
     bool GHGFModel::ConnectGHGFParent(const GM::GHGFConnection& connection) noexcept
     {
+        auto admission = Admit_();
+        if (!admission) return false;
         GHGFNode parent, child;
         APCUseScope parent_use, child_use;
         if (IsGHGFModelReady_() && GHGFCache_.StructuralLearningActive_)
@@ -108,15 +112,15 @@ namespace BidirectionalInMemGraph
         
         InvalidateGHGFModel_();
 
-        const std::span<EdgeBuilder::ParentRelation> retations = EdgeRelationsPerSlot_(connection.Edge, connection.Child);
-        for (uint32_t i = 0; i < FabCache_->MaxDirectParentsPerAxis_; i++)
+        const std::span<EdgeBuilder::ParentRelation> retations = Graph_().Relations(connection.Edge, connection.Child);
+        for (uint32_t i = 0; i < Profile_.MaxDirectParentPerAxis; i++)
         {
             if (
                 !EdgeBuilder::IsEmpty(retations[i]) &&
                 retations[i].Parent.Slot == connection.Parent
             )
             {
-                GHGFRegion_(connection.Child, GHGFCache_.WeightCellOffset_)[GM::CouplingIndex(connection.Edge, i, FabCache_->MaxDirectParentsPerAxis_)] = connection.Coupling;
+                GHGFRegion_(connection.Child, GHGFCache_.WeightCellOffset_)[GM::CouplingIndex(connection.Edge, i, Profile_.MaxDirectParentPerAxis)] = connection.Coupling;
                 return true;
             }
         }
@@ -127,6 +131,8 @@ namespace BidirectionalInMemGraph
 
     bool GHGFModel::RemoveParent(const GM::GHGFConnection& connection) noexcept
     {
+        auto admission = Admit_();
+        if (!admission) return false;
         GHGFNode parent, child;
         APCUseScope parent_use, child_use;
         if (IsGHGFModelReady_() && GHGFCache_.StructuralLearningActive_)
@@ -150,9 +156,10 @@ namespace BidirectionalInMemGraph
 
     std::optional<float> GHGFModel::GetGHGFParameter_(uint32_t slot, uint32_t index) noexcept
     {
+        auto admission = Admit_();
         GHGFNode node;
         APCUseScope use;
-        if (!GetGHGFNode_(slot, node, use) || index >= Profile_.ParameterCount)
+        if (!admission || !GetGHGFNode_(slot, node, use) || index >= Profile_.ParameterCount)
         {
             return std::nullopt;
         }
@@ -167,11 +174,12 @@ namespace BidirectionalInMemGraph
     {
         using EI = GM::GHGFErrorValueIndexing;
 
+        auto admission = Admit_();
         GHGFNode node;
         APCUseScope use;
 
         if (
-            !GetGHGFNode_(slot, node, use) ||
+            !admission || !GetGHGFNode_(slot, node, use) ||
             index >= Profile_.ParameterCount ||
             !std::isfinite(value)
         )
@@ -213,86 +221,84 @@ namespace BidirectionalInMemGraph
         return true;
     }
 
-    bool GHGFModel::InitializeGHGFFabric(
-        uint32_t slot_count,
-        const GHGFLayerModel::GHGFStorageProfile& profile
-    ) noexcept
+    void GHGFModel::ShutDownFabric() noexcept
     {
-        if (
-            IsFabricActive() || 
-            slot_count == UNSIGNED_ZERO || 
-            !GM::IsValidStoregeProfile(profile)
-        )
-        {
-            return false;
-        }
-        
-        InvalidateGHGFModel_();
-        GHGFCache_.NodeCount_ = UNSIGNED_ZERO;
-        GHGFCache_.ObservationCount_ = UNSIGNED_ZERO;
-        DisposableFCache___.DefaultRegionTable_ = profile.DefaultSchemaTable;
+        Claim_.reset();
+        if (PrivateFabric_ && Fabric_) Fabric_->ShutDownFabric();
+        Fabric_.reset();
+        ModelId_ = GMI::NO_MODEL;
+        PrivateFabric_ = false;
+        CreatedNodes_ = 0;
+        ModelSlots_.clear();
+        Schedule_.clear();
+        GHGFCache_ = {};
+    }
 
-        // ModelIR is a non-owning view. These buffers MUST outlive InitializeFabric().
-        // Model 1 owns a single ordered layer with positions [0, slot_count).
-        for (auto& schema : DisposableFCache___.DefaultRegionTable_)
-        {
-            if (!SD::HasSchemaFlag(schema.Flags, SD::SchemaFlags::REGION_DISABLED))
-                schema.ModelInstance = 1;
-        }
-
-        const std::array<GMI::IndividualModelDescription, 1> descriptions{{
-            GMI::IndividualModelDescription{
-                1, GMI::ModelRepresentation::GHGF_GRAPH, 1, 0,
-                0, 0,    // Model configuration
-                0, 1,    // One ordered layer
-                0, 0,    // No incoming model dependencies
-                1        // Structure revision
-            }
-        }};
-        const std::array<GMI::LayerDescription, 1> layers{{
-            GMI::LayerDescription{0, 0, slot_count, slot_count}
-        }};
-
-        std::vector<GMI::ModelAPC> assignments;
+    bool GHGFModel::InitializeGHGFFabric(uint32_t slot_count, const GM::GHGFStorageProfile& profile) noexcept
+    {
+        if (IsFabricActive() || !slot_count || !GM::IsValidStoregeProfile(profile)) return false;
         try
         {
+            GMI::BuildModelDescriptionIndivisually model{
+                .Instance = 1, .Model = GMI::ModelRepresentation::GHGF_GRAPH,
+                .StructuralADaptationAllowed = true, .Layers = {{}}
+            };
+            auto& assignments = model.Layers.front().APCs;
             assignments.resize(slot_count);
+            for (uint32_t slot = 0; slot < slot_count; ++slot) assignments[slot].Slot = slot;
+            GMI::ModelIRBuildStorage ir;
+            if (!ir.Build(std::span{&model, size_t{1}}, slot_count)) return false;
+            auto fabric = std::make_shared<APCFinilizer>();
+            const CFC::SlotLayoutGroup group{slot_count, profile.RequiredAPCCells, profile.BatchCapacity,
+                profile.ActiveRegionMask, 1};
+            if (!fabric->InitializeFabric(std::span{&group, size_t{1}}, profile.MaxDirectParentPerAxis,
+                {.ModelDescription = ir.View()})) return false;
+            Fabric_ = std::move(fabric);
+            ModelId_ = 1;
+            PrivateFabric_ = true;
+            Profile_ = profile;
+            if (LoadAssignments_()) return true;
+            ShutDownFabric();
         }
-        catch (...)
+        catch (...) { return false; }
+        return false;
+    }
+
+    bool GHGFModel::LoadAssignments_() noexcept
+    {
+        if (!IsFabricActive() || Fabric_->GetFabricCache()->MaxDirectParentsPerAxis_ !=
+            Profile_.MaxDirectParentPerAxis) return false;
+        const auto ir = GMI::GetModelIR(*Fabric_->GetFabricCache(), Fabric_->GetDisposableCache()->SlabBasePtr_);
+        const auto model = ir.ModelView(ModelId_);
+        if (!model || model.Description->Model != GMI::ModelRepresentation::GHGF_GRAPH ||
+            std::ranges::any_of(ir.Dependencies, [&](const auto& dep) {
+                return dep.Producer == ModelId_ || dep.Consumer == ModelId_;
+            })) return false;
+        try
         {
-            return false;
+            for (uint32_t layer = 0; layer < model.Layers.size(); ++layer)
+                for (const auto& apc : model.LayerAPCs(layer).Active) ModelSlots_.push_back(apc.Slot);
+            Schedule_ = ModelSlots_;
+            std::ranges::stable_sort(Schedule_, {}, [&](uint32_t slot) { return Graph_().Rank(slot); });
+            return !Schedule_.empty();
         }
-        for (uint32_t slot = 0; slot < slot_count; ++slot)
-            assignments[slot].Slot = slot;
+        catch (...) { return false; }
+    }
 
-        CFC::FabricInitConf model_storage{};
-        model_storage.ModelDescription = {descriptions, {}, layers, assignments, {}};
-        if (
-            !InitializeFabric(
-                slot_count,
-                profile.RequiredAPCCells,
-                profile.FabricConfig,
-                profile.MaxDirectParentPerAxis,
-                model_storage
-            )
-        )
+    bool GHGFModel::CacheOffsets_() noexcept
+    {
+        using Column = MacroColumnOfAPC;
+        if (ModelSlots_.empty()) return false;
+        for (const auto& record : Fabric_->MatrixViewRow(ModelSlots_.front()))
         {
-            return false;
-        }
-
-        Profile_ = profile;
-
-        for (const SD::RegionSchemaRecord& record : MatrixViewRow(0u))
-        {   
             switch (record.Region)
             {
-            case MacroColumnOfAPC::BOTTOM_UP_SLOT: GHGFCache_.FFCellOffset_ = record.CellOffset; break;
-            case MacroColumnOfAPC::TOP_DOWN_SLOT: GHGFCache_.FBCellOffset_ = record.CellOffset; break;
-            case MacroColumnOfAPC::STATE_SLOT: GHGFCache_.StateCellOffset_ = record.CellOffset; break;
-            case MacroColumnOfAPC::ERROR_SLOT: GHGFCache_.ErrorCellOffset_ = record.CellOffset; break;
-            case MacroColumnOfAPC::WEIGHT_SLOT: GHGFCache_.WeightCellOffset_ = record.CellOffset; break;
-            default: 
-                break;
+            case Column::BOTTOM_UP_SLOT: GHGFCache_.FFCellOffset_ = record.CellOffset; break;
+            case Column::TOP_DOWN_SLOT: GHGFCache_.FBCellOffset_ = record.CellOffset; break;
+            case Column::STATE_SLOT: GHGFCache_.StateCellOffset_ = record.CellOffset; break;
+            case Column::ERROR_SLOT: GHGFCache_.ErrorCellOffset_ = record.CellOffset; break;
+            case Column::WEIGHT_SLOT: GHGFCache_.WeightCellOffset_ = record.CellOffset; break;
+            default: return false;
             }
         }
         return true;
@@ -300,12 +306,14 @@ namespace BidirectionalInMemGraph
 
     bool GHGFModel::ResetGHGFState() noexcept
     {
+        auto admission = Admit_();
+        if (!admission) return false;
         if (!IsGHGFModelReady_())
         {
             return false;
         }
         
-        for (uint32_t slot = 0; slot < FabCache_->CountOfAPC_; ++slot)
+        for (const uint32_t slot : ModelSlots_)
         {
             GHGFNode node;
             APCUseScope use;
@@ -322,26 +330,23 @@ namespace BidirectionalInMemGraph
         GM::GHGFNodeRole role
     ) noexcept
     {
-        if (
-            !IsFabricActive() ||
-            !FabCache_->HasDefaultRegionTable_ ||
-            !CreateAPC(desired_apc, DisposableFCache___.DefaultRegionTable_)
-        )
-        {
-            return false;
-        }
-
+        auto admission = Admit_();
+        if (!admission || !IsFabricActive() || CreatedNodes_ >= ModelSlots_.size()) return false;
+        auto schema = Profile_.DefaultSchemaTable;
+        for (auto& record : schema)
+            if (!SD::HasSchemaFlag(record.Flags, SD::SchemaFlags::REGION_DISABLED))
+                record.ModelInstance = ModelId_;
+        const auto result = Fabric_->OpenReservedAPC(ModelId_, desired_apc, ModelSlots_[CreatedNodes_], schema);
+        if (result != APCFinilizer::ReservedAPCResult::Opened) return false;
         desired_apc.GHGFFabric_ = this;
         if (desired_apc.InitializeGHGFNode(role))
         {
+            ++CreatedNodes_;
             return true;
         }
-        
-        InvalidateGHGFModel_();
-        if (desired_apc.Retire())
-        {
-            desired_apc.GHGFFabric_ = nullptr;
-        }
+
+        Fabric_->RetireReservedAPC(ModelId_, desired_apc);
+        desired_apc.GHGFFabric_ = nullptr;
         return false;
     }
 
@@ -379,7 +384,7 @@ namespace BidirectionalInMemGraph
 
         if (
             !IsGHGFModelReady_() ||
-            child >= FabCache_->CountOfAPC_ ||
+            !Graph_().Assignment(child) ||
             !CoreOfFabricCoordinator::IsValidEdgeTable(edge) ||
             max_tries == 0u
         )
@@ -388,13 +393,13 @@ namespace BidirectionalInMemGraph
         }
 
         const auto relations =
-            EdgeRelationsPerSlot_(edge, child);
+            Graph_().Relations(edge, child);
 
         const auto masks =
-            ParentMask_(edge, child);
+            Graph_().ParentMask(edge, child);
 
         HAS::ParentRowControl* const control =
-            ParentRowControl_(edge, child);
+            Graph_().ParentControl(edge, child);
 
         float* const weights = GHGFWeight_(child);
 
@@ -403,7 +408,7 @@ namespace BidirectionalInMemGraph
             masks.empty() ||
             !weights ||
             relations.size() !=
-                FabCache_->MaxDirectParentsPerAxis_
+                Profile_.MaxDirectParentPerAxis
         )
         {
             return Operation::NONE;
@@ -443,7 +448,7 @@ namespace BidirectionalInMemGraph
             bool valid = true;
 
             for (uint32_t ordinal = 0u;
-                ordinal < FabCache_->MaxDirectParentsPerAxis_;
+                ordinal < Profile_.MaxDirectParentPerAxis;
                 ++ordinal)
             {
                 if (!EB::MaskContains(local.ParentMask, ordinal))
@@ -475,7 +480,7 @@ namespace BidirectionalInMemGraph
                 valid =
                     valid &&
                     !EB::IsParentEmpty(parent) &&
-                    parent.Slot < child &&
+                    Graph_().Before(parent.Slot, child) &&
                     std::isfinite(
                         local.Couplings[ordinal]
                     );

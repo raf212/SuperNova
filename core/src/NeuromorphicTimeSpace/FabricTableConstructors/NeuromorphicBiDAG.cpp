@@ -541,6 +541,8 @@ namespace BidirectionalInMemGraph
         if (!phase) return MutationResult::RETRY;
         if (!FabCache_ || !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table)) return MutationResult::INVALID;
         if (!FabCache_->HasRelationDomains()) return MutationResult::UNSUPPORTED;
+        if (!publication && (IsSlotClaimed_(parent_slot) || IsSlotClaimed_(child_slot)))
+            return MutationResult::INVALID;
 
         if (
             parent_slot >= FabCache_->CountOfAPC_ ||
@@ -754,6 +756,8 @@ namespace BidirectionalInMemGraph
         if (!phase) return MutationResult::RETRY;
         if (!FabCache_ || !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table)) return MutationResult::INVALID;
         if (!FabCache_->HasRelationDomains()) return MutationResult::UNSUPPORTED;
+        if (!publication && (IsSlotClaimed_(parent_slot) || IsSlotClaimed_(child_slot)))
+            return MutationResult::INVALID;
 
         if (
             parent_slot >= FabCache_->CountOfAPC_ ||
@@ -965,6 +969,9 @@ namespace BidirectionalInMemGraph
         if (!phase) return MutationResult::RETRY;
         if (!FabCache_ || !CoreOfFabricCoordinator::IsValidEdgeTable(edge_table)) return MutationResult::INVALID;
         if (!FabCache_->HasRelationDomains()) return MutationResult::UNSUPPORTED;
+        if (!publication && (IsSlotClaimed_(old_parent_slot) || IsSlotClaimed_(new_parent_slot) ||
+                             IsSlotClaimed_(child_slot)))
+            return MutationResult::INVALID;
 
         if (
             old_parent_slot >= FabCache_->CountOfAPC_ ||

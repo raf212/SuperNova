@@ -14,6 +14,7 @@ namespace BidirectionalInMemGraph
     namespace GMI::Dense
     {
         class DenseMutationEngine;
+        class ModelGraphView;
     }
     
     //Static struct - Everything can be called statically
@@ -23,8 +24,6 @@ namespace BidirectionalInMemGraph
         static constexpr uint64_t MAX_SLAB_CELLS = UINT64_MAX;
         static constexpr size_t CACELINE_SIZE_IN_BYTES = 64u;
         static constexpr uint8_t DEFAULT_DIRECTED_PARENT_PER_AXIS = 8u;
-        //Later transfer it to GHGF side.
-        static constexpr uint8_t GHGF_MAX_DIRECTED_PARENT_PER_AXIS  = 64u;        
 
         struct RangeOfAPC
         {

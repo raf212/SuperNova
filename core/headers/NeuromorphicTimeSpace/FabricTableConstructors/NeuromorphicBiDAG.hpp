@@ -9,10 +9,7 @@ namespace BidirectionalInMemGraph
 {
     class DAGMutationConf : public RelocatableSlabStorage
     {
-    protected:
-        static constexpr uint8_t DAG_MAX_ROW_PARTICIPANTS = 3u;
-        static constexpr uint8_t DAG_MAX_RELATION_DELTAS = 5u;
-
+    public:
         struct ConditionalParentPublication final
         {
             using PublishFunction = void(*) (void*, uint32_t) noexcept;
@@ -23,6 +20,9 @@ namespace BidirectionalInMemGraph
             void* Context = nullptr;
             PublishFunction Publish = nullptr;
         };
+    protected:
+        static constexpr uint8_t DAG_MAX_ROW_PARTICIPANTS = 3u;
+        static constexpr uint8_t DAG_MAX_RELATION_DELTAS = 5u;
 
         struct DAGRowParticipant
         {
@@ -111,12 +111,10 @@ namespace BidirectionalInMemGraph
     };
 
 
-    class GHGFStructralLearningModel;
     class ConstructDAGOnEachAxis : public DAGMutationConf
     {
         friend class AdaptivePackedCellContainer;
         friend class FabricToAPCLinker;
-        friend class GHGFStructralLearningModel;
 
         bool CanLinkModelSlots_(uint32_t parent, uint32_t child) const noexcept;
         bool CanAddRankedRelation_(uint32_t parent, uint32_t child) const noexcept;

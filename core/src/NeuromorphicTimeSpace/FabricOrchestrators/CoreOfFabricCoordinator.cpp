@@ -27,6 +27,32 @@ namespace BidirectionalInMemGraph
         return entry;        
     }
 
+    bool CFC::RelationDomains::Available(FabricSegments domain) noexcept
+    {
+        switch (domain) 
+        {
+            case FabricSegments::VALUE_PARENT_EDGE_TABLE_H:
+                return Horizontal;
+            case FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V:
+                return Vertical;
+            default:
+                return false;
+        }
+    }
+
+    bool CFC::RelationDomainCounts::Valid(FabricSegments domain) noexcept
+    {
+        switch (domain) 
+        {
+            case FabricSegments::VALUE_PARENT_EDGE_TABLE_H:
+                return Horizontal != ADS::APC_INDEX_BOUND_SENTINAL;
+            case FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V:
+                return Vertical != ADS::APC_INDEX_BOUND_SENTINAL;
+            default:
+                return false;
+        }
+    }
+
 namespace GMI {
     ModelIR GetModelIR(
         const CFC::FabricCache& cache,

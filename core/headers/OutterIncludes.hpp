@@ -49,7 +49,8 @@
 #include <unordered_set>
 #include <unordered_map>
 #include <numeric>
-
+#include <any>
+#include <ranges>
 // ============================================================
 // WINDOWS (only when compiling for Windows)
 // ============================================================

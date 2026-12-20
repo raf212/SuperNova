@@ -23,6 +23,20 @@ namespace BidirectionalInMemGraph
         
         static constexpr uint8_t FORMAT_VERSION = 4u;
 
+        struct RelationDomains final
+        { 
+            bool Horizontal {false};
+            bool Vertical {false};
+            bool Available(FabricSegments domain) noexcept;
+        };
+
+        struct RelationDomainCounts final 
+        {
+            uint32_t Horizontal {ADS::APC_INDEX_BOUND_SENTINAL};
+            uint32_t Vertical {ADS::APC_INDEX_BOUND_SENTINAL};
+            bool Valid(FabricSegments domain) noexcept;
+        };
+
         // Groups describe consecutive slots. IDs remain Fabric-wide.
         struct SlotLayoutGroup final
         {
@@ -31,6 +45,7 @@ namespace BidirectionalInMemGraph
             uint32_t BatchCapacity{};
             uint16_t RegionMask{};
             ModelId ReservedFor{GMI::NO_MODEL};
+            RelationDomains Domains{true, true};
         };
 
         struct alignas(uint64_t) SlotLayoutRecord
@@ -40,6 +55,7 @@ namespace BidirectionalInMemGraph
             uint16_t RegionMask{};
             ModelId ReservedFor{GMI::NO_MODEL};
             uint32_t DAGRank{};
+            RelationDomainCounts RelationRows{};
             constexpr unsigned RegionCount() const noexcept {return std::popcount(RegionMask);}
         };
         static constexpr uint64_t SLOT_LAYOUT_CELLS = sizeof(SlotLayoutRecord) / sizeof(uint64_t);
@@ -124,6 +140,10 @@ namespace BidirectionalInMemGraph
             uint64_t LayoutMatrixCellCount_{};
 
             constexpr bool HasRelationDomains() const noexcept{return MaxDirectParentsPerAxis_ != UNSIGNED_ZERO;}
+            constexpr uint64_t RelationRowCount(RelationDomains domain) const noexcept
+            {
+                return HasRelationDomains() ? (domain.Horizontal ? PerAPCRuntimeCellCount_ : MatrixBatchCapacity_) : 0;
+            }
             constexpr uint64_t SlotLayoutTableBegin() const noexcept
             {
                 return LocalModelDirectoryEnd_() - uint64_t{CountOfAPC_} * SLOT_LAYOUT_CELLS;
