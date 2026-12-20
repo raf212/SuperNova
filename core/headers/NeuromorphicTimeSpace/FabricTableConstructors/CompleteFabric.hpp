@@ -172,8 +172,13 @@ namespace BidirectionalInMemGraph
         bool ValidateModelRelations_(const std::vector<GMI::SlotAssignment>& assignments) noexcept;
 
         GMI::ModelId AssignedModel_(uint32_t slot) const noexcept;
+
+        static void WriteModelDirectory_(const GMI::ModelIR& ir, std::byte* directory) noexcept;
     public:
+        // Installation publishes a construction directory. Assigned APCs become
+        // executable only after their owner opens and initializes them.
         ModelInstallResult InstallModel(const GMI::BuildModelDescriptionIndivisually& description) noexcept;
+        ModelInstallResult InstallModels(std::span<const GMI::BuildModelDescriptionIndivisually> description) noexcept;
 
     };
 

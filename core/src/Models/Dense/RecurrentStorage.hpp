@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Execution.hpp"
+#include "Models/Dense/RecurrentTraining.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
@@ -13,6 +14,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
     {
         std::string Name;
         size_t Layer{}, Rows{}, Columns{};
+        std::span<const float> Initial;
     };
 
     class RecurrentStorage final
@@ -36,7 +38,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 
         static RecurrentFabricPlan Plan(std::span<const RecurrentParameterRegion> parameters, 
             GMI::ModelId instance, std::span<const uint32_t> slots);
-        const std::vector<Tensor>& views() const noexcept {return Views_;}
+        const std::vector<Tensor>& Views() const noexcept {return Views_;}
         const std::vector<OptPairU32>& Regions() const noexcept {return Regions_;}
         bool Healthy() const noexcept {return !Runtime_ || Runtime_->Healthy();}
     };

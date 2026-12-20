@@ -30,7 +30,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         {
             size_t Region, PhysicalOffset, LogicalOffset, Rows, Columns, PhysicalStride;
         };
-        struct TileCovarage 
+        struct TileCoverage
         {
             bool FullRows{}, FullColumns{};
         };
@@ -39,9 +39,10 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         std::vector<TileIndexes> Tiles;
         std::vector<size_t> Extents;
         std::vector<std::vector<Binding>> Bindings;
-        std::vector<TileCovarage> Covarage;
-        std::vector<bool> FIrstPackingBudget{};
-        bool GropuPacks{};
+        std::vector<std::vector<UpdateGroup>> Updates;
+        std::vector<TileCoverage> Coverage;
+        std::vector<bool> FitsPackingBudget;
+        bool GroupPacks{};
         Layout(const DensePass& pass, const Memory& memory);
     };
 
@@ -64,20 +65,20 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         {
             std::vector<uint32_t> LastUse;
             std::vector<bool> InPlace;
-            std::vector<ComputerDetail::DenseActivation> FudedBias;
+            std::vector<ComputerDetail::DenseActivation> FusedBias;
             uint32_t End{};
-            uint32_t FusedLossGradient{};
+            uint32_t FusedLossGradient{NO_TENSOR};
         };
 
         ProgramDense Program_;
         std::array<Schedule, static_cast<size_t>(ExecutionSchedules::Count)> Schedules_;
 
-        Schedule Compile_(size_t outputs, bool loss = true) const;
+        Schedule Compile(size_t outputs, bool loss = true) const;
 
     public:
         explicit Execution(ProgramDense program);
 
-        bool UseClassTargets() const noexcept;
+        bool UsesClassTargets() const noexcept;
         const ProgramDense& Program() const noexcept {return Program_;}
         void ValidateParameters(const ModelSnapshot& snapshot) const;
         std::vector<Tensor> Run(const DensePass& pass, const Layout& layout, const DenseBatch& batch, 
