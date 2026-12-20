@@ -7,11 +7,9 @@
 
 namespace BidirectionalInMemGraph::HiddenFinalizer
 {
-    class APCFinilizer;
-
     class SlotClaim final 
     {
-        friend class APCFinilizer;
+        friend class BidirectionalInMemGraph::APCFinilizer;
 
         APCFinilizer* Owner_{};
         std::vector<uint32_t> Slots_;
