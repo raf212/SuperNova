@@ -17,7 +17,7 @@ namespace BidirectionalInMemGraph
 
     bool StorageAllocationDef::FabCacheValid(CFC::FabricCache& cache) noexcept
     {
-        if (!IsSupportedSlotCount(cache.CountOfAPC_) ||
+        if (cache.FormateVersion_ != CFC::FORMAT_VERSION || !IsSupportedSlotCount(cache.CountOfAPC_) ||
             (cache.HasRelationDomains() && !EB::IsBoundedRelationLocatorSize(
                 cache.MaxDirectParentsPerAxis_, cache.CountOfAPC_
             )) ||
@@ -29,8 +29,7 @@ namespace BidirectionalInMemGraph
             cache.ModelDiaphragm_.ModelCapacity_ >= cache.ModelDiaphragm_.ModelCount_ &&
             GMI::IsModelCountRepresentable(cache.ModelDiaphragm_.ModelCapacity_) &&
             cache.ActiveRegionMask_ == 0 &&
-            (cache.HasRelationDomains() && cache.RelationRowCount(FabricSegments::VALUE_PARENT_EDGE_TABLE_H) <= cache.CountOfAPC_ &&
-                cache.RelationRowCount(FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V) <= cache.CountOfAPC_);
+            cache.PerAPCRuntimeCellCount_ == 0 && cache.MatrixBatchCapacity_ == 0;
     }
 
     std::optional<uint64_t> StorageAllocationDef::LocalRecords_(CFC::FabricCache& cache) noexcept
@@ -240,11 +239,8 @@ namespace BidirectionalInMemGraph
                 group.SlotCount > (MAX_LAYOUT_CELLS - matrix_cells) / row_cells
             ) return false;
             total_slots += group.SlotCount;
-            uint8_t domains = group.Domains.Available(FabricSegments::VALUE_PARENT_EDGE_TABLE_H) ? 1 : 0;
-            domains = group.Domains.Available(FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V) ? domains + 1 : domains;
-            if (domains > 2) return false;
-            for (unsigned domain = 0; domain < relation_counts.size(); ++domain)
-                if ((domains & (1u << domain)) != 0) relation_counts[domain] += group.SlotCount;
+            if (group.Domains.Horizontal) relation_counts[0] += group.SlotCount;
+            if (group.Domains.Vertical) relation_counts[1] += group.SlotCount;
             cells += uint64_t{group.SlotCount} * group.CellCapacity;
             matrix_cells += uint64_t{group.SlotCount} * row_cells;
         }
@@ -252,11 +248,7 @@ namespace BidirectionalInMemGraph
         cache.LayoutMatrixCellCount_ = matrix_cells;
         if (relation_counts[0] == 0 && relation_counts[1] == 0) cache.MaxDirectParentsPerAxis_ = 0;
         if (cache.HasRelationDomains() && (relation_counts[0] != total_slots || relation_counts[1] != total_slots))
-        {
-            cache.FormateVersion_ = CFC::FORMAT_VERSION;
-            cache.PerAPCRuntimeCellCount_ = relation_counts[0];
-            cache.MatrixBatchCapacity_ = relation_counts[1];
-        }
+            return false;
         return true;
     }
 

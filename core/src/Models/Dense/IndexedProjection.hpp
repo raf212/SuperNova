@@ -45,8 +45,8 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
     {
         const Tensor full = physical.Flat();
         const Tensor packed = compact.Flat();
-        Require(static_cast<size_t>(full.Columns()) == Extent_ && static_cast<size_t>(packed.Columns()) == Count_, 
-            "Dense projection width differs");
+        Require(static_cast<size_t>(full.Columns()) == Extent_ && static_cast<size_t>(packed.Columns()) == Count_ &&
+            full.Device() == packed.Device(), "Dense projection geometry or residency differs");
         ComputerDetail::RequireDisJoint(full, packed);
 
         if (IsRectangular()) 
@@ -85,7 +85,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             sycl::queue& queue = memory.ComputeQueue();
             Require(Queue_ && *Queue_ == queue && offset && 
                 sycl::get_pointer_type(source, queue.get_context()) == sycl::usm::alloc::device &&
-                sycl::get_pointer_type(source, queue.get_context()) == sycl::usm::alloc::device && 
+                sycl::get_pointer_type(dest, queue.get_context()) == sycl::usm::alloc::device &&
                 sycl::get_pointer_device(source, queue.get_context()) == queue.get_device() &&
                 sycl::get_pointer_device(dest, queue.get_context()) == queue.get_device(),
                 "Dense projection requires device buffers from its compute comtext.");

@@ -142,7 +142,11 @@ namespace BidirectionalInMemGraph
             constexpr bool HasRelationDomains() const noexcept{return MaxDirectParentsPerAxis_ != UNSIGNED_ZERO;}
             constexpr uint64_t RelationRowCount(FabricSegments domain) const noexcept
             {
-                return HasRelationDomains() ? (domain == FabricSegments::VALUE_PARENT_EDGE_TABLE_H ? PerAPCRuntimeCellCount_ : MatrixBatchCapacity_) : 0;
+                if (!HasRelationDomains()) return 0;
+                if (domain != FabricSegments::VALUE_PARENT_EDGE_TABLE_H &&
+                    domain != FabricSegments::VOLATILE_PARENT_EDGE_TABLE_V) return 0;
+                // Format 4 edge rows are indexed by Fabric-wide slot.
+                return CountOfAPC_;
             }
             constexpr uint64_t SlotLayoutTableBegin() const noexcept
             {
