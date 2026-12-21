@@ -87,6 +87,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
             CRRev Next;
             uint64_t Target;
             uint64_t Deadline;
+            MutationClock Clock;
         };
 
         struct Cache

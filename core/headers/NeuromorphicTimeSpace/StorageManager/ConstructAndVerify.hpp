@@ -47,7 +47,7 @@ public :
     template<class ReadLayout>
     static bool ValidateSlotLayouts(const CFC::FabricCache& cache, ReadLayout read) noexcept
     {
-        if (cache.SegmentPoolBegin_ >= cache.SegmentPoolBegin_ || !IsSupportedSlotCount(cache.CountOfAPC_)) return false;
+        if (cache.SegmentPoolBegin_ >= cache.SlabCellCount_ || !IsSupportedSlotCount(cache.CountOfAPC_)) return false;
         const uint64_t total_cells = cache.SlabCellCount_ - cache.SegmentPoolBegin_;
         const uint64_t matrix_cells = cache.LayoutMatrixCellCount_;
         uint64_t numerical = 0;
