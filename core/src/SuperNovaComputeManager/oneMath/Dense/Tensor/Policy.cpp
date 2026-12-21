@@ -70,9 +70,20 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return policy;
     }
 
-    bool DenseExecutionPolicy::Pack(size_t rows, size_t columns, size_t batch, InstantProfiller ip) const noexcept
+    bool DenseExecutionPolicy::Pack(size_t rows, size_t columns, size_t batch, InstantProfiller ip, size_t tiles) const noexcept
     {
         if (Gemm_ == GemmStrategyD::Packed) return true;
+        if (Gemm_ == GemmStrategyD::Auto && ip.CudaProfile() && tiles >= 2 &&
+            batch >= PolicyThresholdsD::PackMinBatch && batch <= PolicyThresholdsD::PackMaxBatch && 
+            columns && rows <= PolicyThresholdsD::PackedBytesLimit / sizeof(float) / columns) return true;
+        if (Gemm_ == GemmStrategyD::Auto && ip.Cpu && tiles >= 4) //?? why 4??
+        {
+            // Limit the CPU extension to fragmented matrices of at most 1 Mi elements.
+            // The layout also enforces its aggregate packing budget.
+            constexpr size_t MAX_CPU_PACK_ELEMENTS = 1024 * 1024;
+            if (batch >= 8 && batch <= PolicyThresholdsD::PackMaxBatch && columns && // Why batch >= 8
+                rows <= MAX_CPU_PACK_ELEMENTS / columns) return true;
+        }
         return Gemm_ == GemmStrategyD::Auto &&
             (ip.Cpu || ip.CudaProfile()) &&
             batch >= PolicyThresholdsD::PackMinBatch &&

@@ -81,7 +81,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         static DenseExecutionPolicy FromEnvironment();
 
-        bool Pack(size_t rows, size_t columns, size_t batch, InstantProfiller ip) const noexcept;
+        bool Pack(size_t rows, size_t columns, size_t batch, InstantProfiller ip, size_t tiles = 0) const noexcept;
 
         bool UsePrefix(
             size_t steps,
@@ -89,5 +89,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
             size_t width,
             const InstantProfiller& ip) const noexcept;
 
+        constexpr RecurrentStratagyD Recurrent() const noexcept {return Recurrent_;}
+
+        constexpr bool GroupPacks(const InstantProfiller& profile) const noexcept
+        {
+            return GroupPacks_.value_or(profile.CudaProfile());
+        }
+
+        constexpr bool EventTail() const noexcept {return EventTail_.value_or(false);}
+        
     };
 }
