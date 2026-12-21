@@ -160,30 +160,6 @@ namespace BidirectionalInMemGraph
         return true;
     }
 
-    void SlabToFabricConverterAndCordinator::InitModelStorage__(
-        const GMI::ModelIR& ir,
-        std::byte* directory
-    ) noexcept
-    {
-        const auto Copy___ = [&directory]<class T>(std::span<const T> values) noexcept -> void
-        {
-            if (!values.empty()) 
-            {
-                std::memcpy(directory, values.data(), values.size_bytes());
-                directory += values.size_bytes();
-            }
-        };
-        Copy___(ir.Description);
-        Copy___(ir.Dependencies);
-        Copy___(ir.Layers);
-        Copy___(ir.LayerAPCs);
-
-        if (!ir.Dynamics.empty()) 
-        {
-            std::memcpy(directory, ir.Dynamics.data(), ir.Dynamics.size());
-        }
-    }
-
     bool SlabToFabricConverterAndCordinator::InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept
     {
         for (const CFC::FabricSegmentBounds& range : layout.DefaultSegments)
@@ -271,12 +247,19 @@ namespace BidirectionalInMemGraph
             const uint64_t row_cells = std::popcount(group.RegionMask) * SD::RegionSchemaCellCount();
             for (uint32_t i = 0; i < group.SlotCount; ++i)
             {
-                const CFC::SlotLayoutRecord record{
+                CFC::SlotLayoutRecord record{
                     numerical, matrix, group.CellCapacity, group.BatchCapacity, group.RegionMask, group.ReservedFor,
                     ranks.empty() ? slot : ranks[slot]
                 };
+                // Both edge tables are currently addressed by Fabric-wide slot.
+                if (FabCache_->HasRelationDomains())
+                {
+                    if (group.Domains.Horizontal) record.RelationRows.Horizontal = slot;
+                    if (group.Domains.Vertical) record.RelationRows.Vertical = slot;
+                }
                 ++slot;
-                std::memcpy(destination, &record, sizeof(record));
+
+                std::memcpy(destination, &record, CFC::SLOT_LAYOUT_CELLS * sizeof(uint64_t));
                 destination += CFC::SLOT_LAYOUT_CELLS;
                 numerical += group.CellCapacity;
                 matrix += row_cells;
@@ -343,7 +326,7 @@ namespace BidirectionalInMemGraph
 
         if (!InitSlabAndCache__(storage, cache)) return false;
 
-        InitModelStorage__(
+        WriteModelDirectory_(
             ir,
             reinterpret_cast<std::byte*>(DisposableFCache___.SlabBasePtr_ + cache.ModelDiaphragm_.LocalDirectoryBeginIdx_)
         );
@@ -429,7 +412,7 @@ namespace BidirectionalInMemGraph
         ResetScalarsofTheFabric_();
         std::vector<GMI::SlotAssignment>{}.swap(DisposableFCache___.SlotAssignments_);
         std::lock_guard lock(DisposableFCache___.ModelClaims_.Mutex);
-        DisposableFCache___.DenseRoots_.clear();
+        DisposableFCache___.ModelClaims_.Publications.clear();
     }
 
     bool SlabToFabricConverterAndCordinator::ValidateAttachedFabricLayout_(

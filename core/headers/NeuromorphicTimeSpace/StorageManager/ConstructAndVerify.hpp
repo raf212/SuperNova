@@ -47,10 +47,18 @@ public :
     template<class ReadLayout>
     static bool ValidateSlotLayouts(const CFC::FabricCache& cache, ReadLayout read) noexcept
     {
+        if (cache.SegmentPoolBegin_ >= cache.SegmentPoolBegin_ || !IsSupportedSlotCount(cache.CountOfAPC_)) return false;
         const uint64_t total_cells = cache.SlabCellCount_ - cache.SegmentPoolBegin_;
         const uint64_t matrix_cells = cache.LayoutMatrixCellCount_;
         uint64_t numerical = 0;
         uint64_t matrix = 0;
+
+        const auto ValidateRltnRow___ = [&](uint32_t index, uint32_t slot) noexcept -> bool
+        {
+            if (index == ADS::APC_INDEX_BOUND_SENTINAL) return true;
+            return cache.HasRelationDomains() && index <= cache.CountOfAPC_ && index == slot;
+        };
+        
         for (uint32_t slot = 0; slot < cache.CountOfAPC_; slot++) 
         {
             CFC::SlotLayoutRecord row{};
@@ -63,10 +71,13 @@ public :
             if (row.CellCapacity > (total_cells - numerical) ||
                 row_cells > (matrix_cells - matrix)
             ) return false;
+
+            if (!ValidateRltnRow___(row.RelationRows.Horizontal, slot) || 
+                !ValidateRltnRow___(row.RelationRows.Vertical, slot)) return false;
             numerical += row.CellCapacity;
             matrix += row_cells;
         }
-        return numerical == total_cells && matrix == matrix_cells;
+        return numerical == total_cells && matrix == matrix_cells;        
     }
 };
 }

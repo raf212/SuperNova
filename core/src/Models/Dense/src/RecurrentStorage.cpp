@@ -60,7 +60,7 @@ namespace {
             schema.Flags = SD::SchemaFlags::NONE;
             schema.ModelInstance = instance;
             schema.MatrixHeight = static_cast<uint32_t>(parameter.Rows);
-            schema.MatrixWidth = static_cast<uint32_t>(parameter.Rows);
+            schema.MatrixWidth = static_cast<uint32_t>(parameter.Columns);
             Require(SD::SealDesiredSchema(schema), "Invalid recurrent APC region schema.");
             Require(schema.CellCount <= (ADS::APC_INDEX_BOUND_SENTINAL - SD::REGION_ALIGNMENT_CELLS), 
                 "Recurrent apc cell capacity cannot be alligned");
@@ -78,7 +78,7 @@ namespace {
     RecurrentStorage::RecurrentStorage(Memory& memory, ComputerDetail::DenseMathBackend backend,
         std::span<const RecurrentParameterRegion> parameters,
         std::shared_ptr<APCFinilizer> fabric, GMI::ModelId instance
-    )
+    ) : Fabric_(std::move(fabric)), Views_(parameters.size()), Regions_(parameters.size())
     {
         using ComputerDetail::OneMathInfo;
         const bool standalone = !Fabric_;
@@ -140,7 +140,7 @@ namespace {
                 const std::optional<std::span<float>> cells = pin.RawSpan();
                 Require(cells && cells->size() == values.size(), "Invalid recurrent APC parameter storage");
                 if (standalone) std::ranges::copy(values, cells->begin());
-                else Require(std::memcpy(cells->data(), values.data(), values.size_bytes()) == 0, 
+                else Require(std::memcmp(cells->data(), values.data(), values.size_bytes()) == 0,
                     "Recurrent checkpoint parameter image differs from the shared fabric");
                 host[id] = *cells;
                 slots.push_back(assignment.Slot);

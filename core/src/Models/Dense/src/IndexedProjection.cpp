@@ -18,7 +18,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 
     IndexedProjection::IndexedProjection(Memory& memory, std::vector<size_t> offsets, 
         size_t extent, ComputerDetail::DenseMathBackend backend) :
-        Offsets_(std::move(offsets)), Extent_(extent), Count_(offsets.size())
+        Offsets_(std::move(offsets)), Extent_(extent), Count_(Offsets_.size())
     {
         Require(Count_ != 0 && Count_ <= Extent_, "Invalid dense projection size");
         for (const size_t offset : Offsets_) Require(offset < Extent_, 
@@ -47,7 +47,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         Require(static_cast<size_t>(full.Columns()) == Extent_, 
             "Dense projection has a different physical extent.");
         const size_t start = Start_;
-        return Memory::BorrowWritable(full.WriteData() + start, rows, columns, IsContiguous() ? columns : RowColumns_,
+        return Memory::BorrowWritable(full.WriteData() + start, rows, columns, IsContiguous() ? columns : RowStride_,
             (full.ExtentOfTensor() - start), full.Device());
     }
 

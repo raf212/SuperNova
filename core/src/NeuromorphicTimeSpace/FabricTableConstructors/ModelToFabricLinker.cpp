@@ -5,6 +5,24 @@
 
 namespace BidirectionalInMemGraph 
 {
+    void ModelToFabricLinker::WriteModelDirectory_(const GMI::ModelIR& ir, std::byte* directory) noexcept
+    {
+        const auto copy = [&directory]<class T>(std::span<const T> values) noexcept
+        {
+            if (!values.empty())
+            {
+                std::memcpy(directory, values.data(), values.size_bytes());
+                directory += values.size_bytes();
+            }
+        };
+        copy(ir.Description);
+        copy(ir.Dependencies);
+        copy(ir.Layers);
+        copy(ir.LayerAPCs);
+        if (!ir.Dynamics.empty())
+            std::memcpy(directory, ir.Dynamics.data(), ir.Dynamics.size());
+    }
+
     bool ModelToFabricLinker::ValidateLayer_(const GMI::ModelIR& ir, std::vector<GMI::SlotAssignment>& assignments) noexcept
     {
         try 

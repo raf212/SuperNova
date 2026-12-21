@@ -25,10 +25,6 @@ namespace BidirectionalInMemGraph
         bool QuiesceFabric_() noexcept;
         bool ReopenLiveAPCGenerations_() noexcept;
         bool InitSlabAndCache__(const CFC::FabricInitConf& storage, CFC::FabricCache& cache) noexcept;
-        void InitModelStorage__(
-            const GMI::ModelIR& ir,
-            std::byte* directory
-        ) noexcept;
         bool InitMatrixRegionTable__(const StorageAllocationDef& layout) noexcept;
         void InitSlotLayouts_(SCS groups, std::span<const uint32_t> ranks) noexcept;
         bool InitializeFabric_(FabricCache cache, uint64_t numerical_cells,
