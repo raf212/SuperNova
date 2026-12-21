@@ -183,8 +183,8 @@ namespace BidirectionalInMemGraph::GMI::Dense
         Vect2DU64 Apply(const Revision& current, std::span<const BlockEdit> edits) const;
         void RequireHealthy();
         void DropPlan();
-        MutationStatus AdvanceLocked();
-        void Open(DenseMutationConfig config, const DenseMutationImage* restore);
+        MutationStatus AdvanceLocked(bool write = false, bool wait_for_device = false);
+        void Open(DenseMutationConfig config, const DenseMutationImage* restore, const ValidateOpen& validate);
         DenseMutationImage CaptureImage(const Revision& active);
         void ValidatePass(bool has_work, PassAccess access) const;
         void RestoreHostRegions(const DenseMutationImage& image) const noexcept;

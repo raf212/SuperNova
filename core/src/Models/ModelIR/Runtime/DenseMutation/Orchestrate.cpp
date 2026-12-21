@@ -63,11 +63,14 @@ namespace BidirectionalInMemGraph::GMI::Dense
         const ModelId model = static_cast<ModelId>(Cache_.Instance);
         if (required_image)
         {
-            fabric.DisposableFCache___.DenseRoots_.find(model)->second.reset();
+            auto& saved = fabric.DisposableFCache___.ModelClaims_.Publications.find(model)->second;
+            auto* root = std::any_cast<std::shared_ptr<DMEState::RevisionRootAtomic>>(&saved);
+            if (!root) std::terminate();
+            root->reset();
         }
         else
         {
-            fabric.DisposableFCache___.DenseRoots_.erase(model);
+            fabric.DisposableFCache___.ModelClaims_.Publications.erase(model);
         }
 
         for (const uint32_t slot : Vectors_.Claimed)
@@ -141,6 +144,8 @@ namespace BidirectionalInMemGraph::GMI::Dense
         for (const APCMatrixTile& tile : tiles)
         {
             const size_t region = ValidateTile(block, tile, physical_columns, target_tensor.DType);
+            const std::byte* data = static_cast<const std::byte*>(Vectors_.Regions[region].Data);
+            const uint32_t apc = assignments.at(tile.Slot);
             for (const ColumnRun& run : columns)
             {
                 const uint32_t first = std::max(run.Physical, tile.FirstColumn);
@@ -150,7 +155,6 @@ namespace BidirectionalInMemGraph::GMI::Dense
                 const uint32_t column = run.Logical + (first - run.Physical);
                 const uint32_t offset = tile.Offset + (first - tile.FirstColumn);
                 const uint32_t row = row_base + tile.FirstRow;
-                const std::byte* data = static_cast<const std::byte*>(Vectors_.Regions[region].Data);
                 const bool contiguous = column == UNSIGNED_ZERO &&
                     count == width && tile.LeadingDimension == width &&
                     uint64_t{tile.Rows} * width <= NO_TENSOR;
@@ -173,7 +177,6 @@ namespace BidirectionalInMemGraph::GMI::Dense
                     count,
                     tile.LeadingDimension
                 });
-                const uint32_t apc = assignments.at(tile.Slot);
                 if (contiguous)
                 {
                     target_tensor.Bindings.push_back({
@@ -218,7 +221,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         size_t remaining_bindings = Cache_.Config.MaxModelBindings - Cache_.FixedBindings;
         for (const Operator & op  : snapshot.DenseIR.Graph->Operators)
         {
-            if (op.Kind == OperatorKind::ReLU)
+            if (op.Kind == OperatorKind::ReLU || op.Kind == OperatorKind::Tanh)
             {
                 std::vector<uint64_t> input = values[op.Input];
                 values.push_back(std::move(input));
@@ -321,7 +324,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         std::vector<const Operator*> owners(layers.size());
         for (const Operator& op : ir.Graph->Operators)
         {
-            if (op.Kind == OperatorKind::ReLU)
+            if (op.Kind == OperatorKind::ReLU || op.Kind == OperatorKind::Tanh)
             {
                 origins.push_back(origins[op.Input]);
                 continue;
@@ -537,9 +540,16 @@ namespace BidirectionalInMemGraph::GMI::Dense
         Cache_.Plan.reset();
     }
 
-    MutationStatus DenseMutationEngine::StateDM::AdvanceLocked()
+    MutationStatus DenseMutationEngine::StateDM::AdvanceLocked(bool write, [[maybe_unused]]bool wait_for_device)
     {
         if (!Cache_.Plan.has_value()) return MutationStatus::Idle;
+        const bool update = Cache_.Plan->Clock == MutationClock::Update;
+        if (update && !write) return MutationStatus::TooEarly;
+        const uint64_t now = update ? Cache_.ParameterEpoch : Cache_.Clock;
+        const MutationStatus boundery = Detail::CheckMutationBoundry(now, 
+            Cache_.Plan->Target, Cache_.Plan->Deadline);
+        if (boundery == MutationStatus::Expired) DropPlan();
+        if (boundery != MutationStatus::Prepared) return boundery; 
         if (Cache_.Clock >= Cache_.Plan->Deadline)
         {
             DropPlan();
@@ -553,7 +563,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         {
             using R = ComputerDetail::PlanUpdateResult;
             const R status = GPUCache_.DevicePlans->TryActive(
-                Cache_.Plan->Next->SnapShot.StructureRevision
+                Cache_.Plan->Next->SnapShot.StructureRevision, wait_for_device
             );
             if (status == R::BUSY) return MutationStatus::WaitingForDevice;
             if (status != R::ACCEPTED)
