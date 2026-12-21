@@ -4,6 +4,7 @@
 #pragma once
 
 #include "Execution.hpp"
+#include "../../SuperNovaComputeManager/oneMath/Dense/State.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
@@ -21,7 +22,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 
     public:
         IndexedProjection(size_t start, size_t rows, size_t columns, size_t stride, size_t extent);
-        IndexedProjection(Memory& memory, std::vector<size_t> offset, size_t extent, ComputerDetail::DenseMathBackend backend);
+        IndexedProjection(Memory& memory, std::vector<size_t> offsets, size_t extent, ComputerDetail::DenseMathBackend backend);
 
         bool IsContiguous() const noexcept { return RowStride_ && (
             Count_ == RowColumns_ || RowStride_  == RowColumns_
@@ -38,4 +39,61 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         void Gather(Memory& memory, const Tensor& physical, const Tensor& compact) const;
         void Scatter(Memory& memory, const Tensor& physical, const Tensor& compact) const;
     };
+
+    template<bool Scatter>
+    void IndexedProjection::Transfer(Memory &memory, const Tensor &physical, const Tensor &compact) const
+    {
+        const Tensor full = physical.Flat();
+        const Tensor packed = compact.Flat();
+        Require(static_cast<size_t>(full.Columns()) == Extent_ && static_cast<size_t>(packed.Columns()) == Count_ &&
+            full.Device() == packed.Device(), "Dense projection geometry or residency differs");
+        ComputerDetail::RequireDisJoint(full, packed);
+
+        if (IsRectangular()) 
+        {
+            const size_t rows = compact.Rows();
+            const size_t columns = compact.Columns();
+            const size_t stride = IsContiguous() ? columns : RowStride_;
+            Require(IsContiguous() || columns == RowColumns_, "Dense projection witdth differs.");
+            const size_t start = Start_;
+            if constexpr (Scatter) 
+            {
+                const Tensor range =  BorrowRectangle(physical, rows, columns);
+                memory.Copy(range, compact);
+            }
+            else 
+            {
+                const Tensor range = Memory::Borrow((full.Data() + start), rows, columns, stride, 
+                    (full.ExtentOfTensor() - start), full.Device());
+                memory.Copy(compact, range);
+            }
+            return;
+        }
+
+        float* dest = Scatter ? full.WriteData() : packed.WriteData();
+        const float* source = Scatter ? packed.Data() : full.Data();
+        const bool gpu = ComputerDetail::OneMathInfo::IsGPU(full.Device());
+        const size_t* offset = gpu ? DeviceOffsets_.get() :Offsets_.data();
+        const auto Assign___ = [=](size_t index)
+        {
+            if constexpr (Scatter) dest[offset[index]] = source[index];
+            else dest[index] = source[offset[index]];
+        };
+
+        if (gpu) 
+        {
+            sycl::queue& queue = memory.ComputeQueue();
+            Require(Queue_ && *Queue_ == queue && offset && 
+                sycl::get_pointer_type(source, queue.get_context()) == sycl::usm::alloc::device &&
+                sycl::get_pointer_type(dest, queue.get_context()) == sycl::usm::alloc::device &&
+                sycl::get_pointer_device(source, queue.get_context()) == queue.get_device() &&
+                sycl::get_pointer_device(dest, queue.get_context()) == queue.get_device(),
+                "Dense projection requires device buffers from its compute comtext.");
+            ComputerDetail::Executor::Submit(queue, 0, Count_, Assign___);
+        }
+        else if (!ComputerDetail::Executor::CPU(0, Count_, Assign___)) 
+        {
+            throw std::runtime_error("Dense host projection failed.");
+        }
+    }
 }

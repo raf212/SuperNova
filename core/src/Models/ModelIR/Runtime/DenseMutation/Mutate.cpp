@@ -8,7 +8,6 @@ namespace BidirectionalInMemGraph::GMI::Dense
     namespace 
     {
         using PhysicalBinding = std::tuple<uint32_t, MacroColumnOfAPC, uint32_t, uint32_t>;
-        constexpr uint64_t MINIMUM_PLANNING_LEAD = 3;
 
         // Canonicalize the layout so the installed model and its initial
         // execution view can be compared independent of binding splits.
@@ -43,10 +42,14 @@ namespace BidirectionalInMemGraph::GMI::Dense
         uint32_t instance,
         DenseMutationConfig config,
         const DenseMutationImage* restore
-    ) :
-        State_(std::make_unique<StateDM>(std::move(fabric), instance))
+    ) : DenseMutationEngine(std::move(fabric), instance, std::move(config), restore, {})
+    {}
+
+    DenseMutationEngine::DenseMutationEngine(std::shared_ptr<APCFinilizer> fabric, uint32_t instance,
+        DenseMutationConfig config, const DenseMutationImage* restore, const ValidateOpen& validate)
+        : State_(std::make_unique<StateDM>(std::move(fabric), instance))
     {
-        State_->Open(std::move(config), restore);
+        State_->Open(std::move(config), restore, validate);
     }
 
     DenseMutationImage DenseMutationEngine::Capture_(bool finalize)
@@ -96,9 +99,11 @@ namespace BidirectionalInMemGraph::GMI::Dense
         std::shared_ptr<DMEState::RevisionRootAtomic> root;
         {
             std::lock_guard lock(fabric.DisposableFCache___.ModelClaims_.Mutex);
-            const auto found = fabric.DisposableFCache___.DenseRoots_.find(model);
-            if (found == fabric.DisposableFCache___.DenseRoots_.end()) return {};
-            root = found->second;
+            const auto found = fabric.DisposableFCache___.ModelClaims_.Publications.find(model);
+            if (found == fabric.DisposableFCache___.ModelClaims_.Publications.end()) return {};
+            const auto* saved = std::any_cast<std::shared_ptr<DMEState::RevisionRootAtomic>>(&found->second);
+            if (!saved) throw std::logic_error("The model publication belongs to a different runtime.");
+            root = *saved;
         }
         if (!root) throw std::runtime_error("Dense model requires an authoritative image.");
         DMEState::CRRev active = root->Active.load(std::memory_order_acquire);
@@ -116,6 +121,12 @@ namespace BidirectionalInMemGraph::GMI::Dense
         return State_->Cache_.Clock;
     }
 
+    void DenseMutationEngine::CheckHealth() const
+    {
+        std::lock_guard lock(State_->Mutexes_.Mutex);
+        State_->RequireHealthy();
+    }
+
     MutationStatus DenseMutationEngine::Prepare(MutationRequest request)
     {
         StateDM& state = *State_;
@@ -125,9 +136,12 @@ namespace BidirectionalInMemGraph::GMI::Dense
         DMEState::CRRev current;
         DMEState::CRRev retired;
         const uint64_t deadline = request.NextPass;
+        if (request.Clock != MutationClock::Execution && request.Clock != MutationClock::Update)
+            return MutationStatus::Invalid;
+        const bool update = request.Clock == MutationClock::Update;
         {
             std::lock_guard lock(state.Mutexes_.Mutex);
-            DMEState::Cache cache = state.Cache_;
+            const DMEState::Cache& cache = state.Cache_;
             state.RequireHealthy();
             if (cache.Plan) return MutationStatus::Busy;
             current = state.SharedPtrs_.Root->Active.load(std::memory_order_acquire);
@@ -135,10 +149,11 @@ namespace BidirectionalInMemGraph::GMI::Dense
             {
                 return MutationStatus::Stale;
             }
+            const uint64_t now = update ? cache.ParameterEpoch : cache.Clock;
             if (
                 deadline < request.TargetPass ||
-                request.TargetPass < cache.Clock ||
-                (request.TargetPass - cache.Clock) < MINIMUM_PLANNING_LEAD ||
+                request.TargetPass < now ||
+                (request.TargetPass - now) < MIN_MUTATION_LEAD ||
                 request.ExpectedRevision == FABRIC_CELL_SENTINAL
             ) 
             {
@@ -165,7 +180,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         {
             return  MutationStatus::Stale;
         }
-        if (state.Cache_.Clock >= deadline) return MutationStatus::Expired;
+        if ((update ? state.Cache_.ParameterEpoch : state.Cache_.Clock) >= deadline) return MutationStatus::Expired;
     #if defined(SN_ACPP_ENABLED)
         if (state.GPUCache_.DevicePlans) 
         {
@@ -180,7 +195,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         }
     #endif
         state.Cache_.Plan.emplace(DMEState::Pending{
-            std::move(next), request.TargetPass, deadline
+            std::move(next), request.TargetPass, deadline, request.Clock
         });
         return MutationStatus::Prepared;
     }
@@ -192,6 +207,15 @@ namespace BidirectionalInMemGraph::GMI::Dense
         return State_->AdvanceLocked();
     }
 
+    MutationStatus DenseMutationEngine::AdvanceUpdate()
+    {
+        std::lock_guard lock(State_->Mutexes_.Mutex);
+        State_->RequireHealthy();
+        const auto& plan = State_->Cache_.Plan;
+        if (plan && plan->Clock != MutationClock::Update) return MutationStatus::TooEarly;
+        return State_->AdvanceLocked(true, true);
+    }
+
     bool DenseMutationEngine::Cancel()
     {
         std::lock_guard lock(State_->Mutexes_.Mutex);
@@ -200,12 +224,12 @@ namespace BidirectionalInMemGraph::GMI::Dense
         return true;
     }
 
-    PassStatus DenseMutationEngine::ExecuteCPU(uint64_t revision, PassAccess access, const CPUWork &work, bool inspact)
+    PassStatus DenseMutationEngine::ExecuteCPU(uint64_t revision, PassAccess access, const CPUWork &work, bool inspect)
     {
-        (void)inspact;
         StateDM& state = *State_;
         if (UseGPU()) throw std::logic_error("Dense parameters reside inside GPU");
         const bool write = access == PassAccess::Write;
+        if (inspect && write) throw std::invalid_argument("Dense inspection must be read only.");
         std::unique_lock exclusive(state.Mutexes_.Numerical, std::defer_lock);
         std::shared_lock shared(state.Mutexes_.Numerical, std::defer_lock);
         if (!(write ? exclusive.try_lock() : shared.try_lock())) return PassStatus::Busy;
@@ -215,7 +239,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         {
             std::lock_guard lock(state.Mutexes_.Mutex);
             state.RequireHealthy();
-            (void) state.AdvanceLocked();
+            if (!inspect) (void) state.AdvanceLocked(write);
             active = state.SharedPtrs_.Root->Active.load(std::memory_order_acquire);
             if (active->SnapShot.StructureRevision != revision) 
             {
@@ -223,7 +247,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
             }
             state.ValidatePass(bool(work), access);
             state.Cache_.CPUWriter = write;
-            pass = ++state.Cache_.Clock;
+            pass = inspect ? state.Cache_.Clock : ++state.Cache_.Clock;
             epoch = state.Cache_.ParameterEpoch;
         }
 
@@ -257,7 +281,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         return Capture_(true);
     }
 
-    void DenseMutationEngine::StateDM::Open(DenseMutationConfig config, const DenseMutationImage* restore)
+    void DenseMutationEngine::StateDM::Open(DenseMutationConfig config, const DenseMutationImage* restore, const ValidateOpen& validate)
     {
         Require(SharedPtrs_.Fabric && !config.Blocks.empty(),
             "Dense mutation requires a fabric and APC blocks");
@@ -291,11 +315,36 @@ namespace BidirectionalInMemGraph::GMI::Dense
             restore ? restore->StructureRevision : installed_revision    
         );
         if (!restore) ValidateInitialLayout_(revision->SnapShot);
+        if (validate)
+        {
+#if defined (SN_ACPP_ENABLED)
+            const bool gpu = bool(GPUCache_.GPU);
+#else
+            const bool gpu = false;
+#endif
+            validate(Cache_.Installed, revision->SnapShot, gpu);
+        }
         ClearProjectedBindings_();
 
     #if defined (SN_ACPP_ENABLED)
         PublishInitialDevicePlan_(*revision);
     #endif
+        if (restore && restore->Pending)
+        {
+            const auto& pending = *restore->Pending;
+            const auto now = pending.Clock == MutationClock::Update ? restore->ParameterEpoch : restore->LastPass;
+            Require((pending.Clock == MutationClock::Execution || pending.Clock == MutationClock::Update) &&
+                    pending.Deadline > now && pending.Target <= pending.Deadline &&
+                    pending.Layers != revision->Blocks && restore->StructureRevision != FABRIC_CELL_SENTINAL,
+                    "Dense image pending mutation is incompatible.");
+            auto next = Build(pending.Layers, restore->StructureRevision + 1);
+        #if defined(SN_ACPP_ENABLED)
+            if (GPUCache_.DevicePlans)
+                Require(GPUCache_.DevicePlans->TryStage(next->Segments) == ComputerDetail::PlanUpdateResult::ACCEPTED,
+                        "Cannot restore pending Dense device descriptors.");
+        #endif
+            Cache_.Plan.emplace(DMEState::Pending{std::move(next), pending.Target, pending.Deadline, pending.Clock});
+        }
         if (restore) 
         {
     #if defined (SN_ACPP_ENABLED)
@@ -321,8 +370,16 @@ namespace BidirectionalInMemGraph::GMI::Dense
             Cache_.ParameterEpoch,
             Cache_.Clock,
             active.Blocks,
+            {},
             {}
         };
+        if (Cache_.Plan)
+        {
+            const auto now = Cache_.Plan->Clock == MutationClock::Update ? Cache_.ParameterEpoch : Cache_.Clock;
+            if (now < Cache_.Plan->Deadline)
+                image.Pending = DenseMutationImage::PendingImage{Cache_.Plan->Next->Blocks,
+                    Cache_.Plan->Target, Cache_.Plan->Deadline, Cache_.Plan->Clock};
+        }
         image.Regions.reserve(Vectors_.Regions.size());
         for (const DenseResidentRegion& region : Vectors_.Regions) 
         {
@@ -371,14 +428,15 @@ namespace BidirectionalInMemGraph::GMI::Dense
         Require(owner.IsFabricActive(), "Dense mutation requires active fabric");
         Require(IsModelIdValid(Cache_.Instance), "Invalid Dense model instance");
         const ModelId model = static_cast<ModelId>(Cache_.Instance);
-        const auto existing = owner.DisposableFCache___.DenseRoots_.find(model);
-        if (existing == owner.DisposableFCache___.DenseRoots_.end())
+        const auto existing = owner.DisposableFCache___.ModelClaims_.Publications.find(model);
+        if (existing == owner.DisposableFCache___.ModelClaims_.Publications.end())
         {
-            owner.DisposableFCache___.DenseRoots_.emplace(model, SharedPtrs_.Root);
+            owner.DisposableFCache___.ModelClaims_.Publications.emplace(model, SharedPtrs_.Root);
         }
         else 
         {
-            Require(!existing->second, "a live dense session already owns this model");
+            const auto* saved = std::any_cast<std::shared_ptr<DMEState::RevisionRootAtomic>>(&existing->second);
+            Require(saved && !*saved, "A live or incompatible runtime owns this model.");
             Require(restoring, "Dense model must reopen with authorative image");
             Cache_.ReOpening = true;
             existing->second = SharedPtrs_.Root;
@@ -537,16 +595,16 @@ namespace BidirectionalInMemGraph::GMI::Dense
     }
 
 #if defined (SN_ACPP_ENABLED)
-    PassStatus DenseMutationEngine::SubmitGPU(uint64_t revision, PassAccess access, const GPUWork &work, bool inspact)
+    PassStatus DenseMutationEngine::SubmitGPU(uint64_t revision, PassAccess access, const GPUWork &work, bool inspect)
     {
-        (void)inspact;
         StateDM& state = *State_;
         DMEState::Cache& cache = state.Cache_;
         DMEState::StateGPUCache& device = state.GPUCache_;
         std::lock_guard lock(state.Mutexes_.Mutex);
         state.RequireHealthy();
         if (!device.DevicePlans) throw std::logic_error("Dense device execution is unavailavle");
-        if (state.AdvanceLocked() == MutationStatus::DeviceFailure) state.RequireHealthy();
+        if (inspect && access != PassAccess::Read) throw std::invalid_argument("Dense inspection must be read only.");
+        if (!inspect && state.AdvanceLocked(access == PassAccess::Write) == MutationStatus::DeviceFailure) state.RequireHealthy();
         
         const DMEState::CRRev active = state.SharedPtrs_.Root->Active.load(std::memory_order_acquire);
         if (active->SnapShot.StructureRevision != revision) return PassStatus::Stale;
@@ -560,7 +618,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
                     active->SnapShot,
                     active->Segments,
                     state.Vectors_.Regions,
-                    cache.Clock + 1,
+                    inspect ? cache.Clock : cache.Clock + 1,
                     cache.ParameterEpoch,
                     access
                 },
@@ -568,7 +626,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
             );
             device.DevicePlans->RecordUse(tail);
             device.LastUse = std::move(tail);
-            ++cache.Clock;
+            if (!inspect) ++cache.Clock;
             if (access == PassAccess::Write) ++cache.ParameterEpoch;
         }
         catch (...)

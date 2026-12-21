@@ -28,8 +28,8 @@ namespace BidirectionalInMemGraph
         return cache.LayoutMatrixCellCount_ != UNSIGNED_ZERO &&
             cache.ModelDiaphragm_.ModelCapacity_ >= cache.ModelDiaphragm_.ModelCount_ &&
             GMI::IsModelCountRepresentable(cache.ModelDiaphragm_.ModelCapacity_) &&
-            cache.PerAPCRuntimeCellCount_ == UNSIGNED_ZERO &&
-            cache.ActiveRegionMask_ == UNSIGNED_ZERO && cache.MatrixBatchCapacity_== UNSIGNED_ZERO;
+            cache.ActiveRegionMask_ == 0 &&
+            cache.PerAPCRuntimeCellCount_ == 0 && cache.MatrixBatchCapacity_ == 0;
     }
 
     std::optional<uint64_t> StorageAllocationDef::LocalRecords_(CFC::FabricCache& cache) noexcept
@@ -149,9 +149,9 @@ namespace BidirectionalInMemGraph
         // Preserve established structural cache-line placement after the record-book shrink.
         cursor = std::max<uint64_t>(cursor, 512u / sizeof(uint64_t));
         if (
-            !Place___(FS::VALUE_PARENT_EDGE_TABLE_H, cache.CountOfAPC_, cache.EdgeTableRecordWidth_) ||
+            !Place___(FS::VALUE_PARENT_EDGE_TABLE_H, cache.RelationRowCount(FS::VALUE_PARENT_EDGE_TABLE_H), cache.EdgeTableRecordWidth_) ||
             !Place___(FS::MATRIX_VIEW_TABLE, cache.LayoutMatrixCellCount_, 1) ||
-            !Place___(FS::VOLATILE_PARENT_EDGE_TABLE_V, cache.CountOfAPC_, cache.EdgeTableRecordWidth_) ||
+            !Place___(FS::VOLATILE_PARENT_EDGE_TABLE_V, cache.RelationRowCount(FS::VOLATILE_PARENT_EDGE_TABLE_V), cache.EdgeTableRecordWidth_) ||
             !Place___(FS::APC_HANDLE_TABLE, cache.CountOfAPC_, HandleOfAPCStatic::HANDLE_TABLE_WIDTH) ||
             !Place___(FS::WORK_QUEUE, cache.CountOfAPC_, CFC::WORK_RECORD_WIDTH_OF_FABRIC) ||
             !InitModelDescription_(cache, segments, cursor)
@@ -221,12 +221,13 @@ namespace BidirectionalInMemGraph
             !(mask & ~ADS::ValidRegionMask()) && batch != UNSIGNED_ZERO;
     }
 
-    bool StorageAllocationDef::PlanSlotLayouts(std::span<const CFC::SlotLayoutGroup> groups, CFC::FabricCache& cache, uint64_t& cells)
+    bool StorageAllocationDef::PlanSlotLayouts(std::span<const CFC::SlotLayoutGroup> groups, CFC::FabricCache& cache, uint64_t& cells) 
     {
         uint64_t total_slots = 0;
         uint64_t matrix_cells = 0;
         cells = 0;
         if (groups.empty()) return false;
+        std::array<uint32_t, 2> relation_counts{};
         for (const CFC::SlotLayoutGroup& group : groups) 
         {
             if (!IsSupportedSlotCount(total_slots + group.SlotCount) || group.SlotCount == 0 ||
@@ -238,11 +239,16 @@ namespace BidirectionalInMemGraph
                 group.SlotCount > (MAX_LAYOUT_CELLS - matrix_cells) / row_cells
             ) return false;
             total_slots += group.SlotCount;
+            if (group.Domains.Horizontal) relation_counts[0] += group.SlotCount;
+            if (group.Domains.Vertical) relation_counts[1] += group.SlotCount;
             cells += uint64_t{group.SlotCount} * group.CellCapacity;
             matrix_cells += uint64_t{group.SlotCount} * row_cells;
         }
         cache.CountOfAPC_ = static_cast<uint32_t>(total_slots);
         cache.LayoutMatrixCellCount_ = matrix_cells;
+        if (relation_counts[0] == 0 && relation_counts[1] == 0) cache.MaxDirectParentsPerAxis_ = 0;
+        if (cache.HasRelationDomains() && (relation_counts[0] != total_slots || relation_counts[1] != total_slots))
+            return false;
         return true;
     }
 

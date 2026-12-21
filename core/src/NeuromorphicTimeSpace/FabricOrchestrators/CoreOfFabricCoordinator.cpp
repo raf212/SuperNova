@@ -27,7 +27,7 @@ namespace BidirectionalInMemGraph
         return entry;        
     }
 
-    bool CFC::RelationDomains::Available(FabricSegments domain) noexcept
+    bool CFC::RelationDomains::Available(FabricSegments domain) const noexcept
     {
         switch (domain) 
         {
