@@ -28,7 +28,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         ~ArithmetiOfDT() = default;
     #if defined (SN_ONEMATH_ENABLED)
         void Uniform(DenseTensor out, float bound, RandomStream stream);
-        void Gemm(DenseTensor out, const DenseTensor& left, const DenseTensor& right, bool accumulate);
+        void Gemm(DenseTensor out, const DenseTensor& left, const DenseTensor& right, bool accumulate, bool precise_cpu = false);
         void Add(DenseTensor out, const DenseTensor& input);
         void Tanh(DenseTensor out);
         void TanhBackward(DenseTensor gradient, const DenseTensor& activation);
@@ -37,7 +37,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void RecurrentDerivative(DenseTensor upstream, const DenseTensor hidden, 
             const DenseTensor& recurrence, bool tanh);
         bool RecurrentTemporal(DenseTensor sequence, const DenseTensor& hidden, const DenseTensor& weight,
-            size_t batch, bool tanh, bool backward, bool title_weight = false, bool* title = nullptr);
+            size_t batch, bool tanh, bool backward, bool title_weight = false, bool* title = nullptr,
+            DenseTensor trace_sum = {}, DenseTensor trace_combined = {});
         DenseTensor Relu(const DenseTensor input);
         void ReluInPlace(DenseTensor activation);
         void ReluBackward(DenseTensor gradient, const DenseTensor& activation);
