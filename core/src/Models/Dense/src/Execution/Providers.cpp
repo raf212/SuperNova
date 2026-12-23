@@ -235,6 +235,39 @@ namespace {
         }
         return out;
     }
+
+    void AddBias(Tensor out, const Value& bias, const DensePass& pass, const Layout& layout, 
+        Memory& memory, Math& math, DenseActivation activation)
+    {
+        Require(bias.Parameter != NO_TENSOR && !bias.Transposed, "Expected an APC bias");
+        const auto& shape = pass.model.DenseIR.Tensors[bias.Parameter].Shape;
+        Require(shape.size() == 1 && shape[0] == out.Columns(), "Dense bias dimension differ");
+        if (layout.GroupPacks && layout.Tiles[bias.Parameter].size() > 1) 
+        {
+            math.AddBias(out, ReadParameter(pass, layout, bias.Parameter, memory).Transpose(), activation);
+            return;
+        }
+        for (const uint32_t idx : layout.Tiles[bias.Parameter]) 
+        {
+            const DenseSegment& tile = pass.Segments[idx];
+            math.AddBias(out.Slice(false, tile.FirstRow, tile.Rows), 
+                BorrowTile(tile, layout.Extents[idx], out.Device()).Transpose(), activation);
+        }
+    }
+
+    size_t Arity(Op op)
+    {
+        switch (op)
+        {
+            case Op::Input: case Op::Target: case Op::Parameter: case Op::One: return 0;
+            case Op::Transpose: case Op::ReLu: case Op::Tanh: case Op::SumRows: return 1;
+            case Op::Matmul: case Op::ReLuBackward: case Op::TanhBackward:
+            case Op::MSE: case Op::CrossEntropy: return 2;
+            case Op::Addmm: case Op::MSEBackward: case Op::CrossEntropyBackward: return 3;
+        }
+        throw std::invalid_argument("Unknown Dense opcode.");
+    }
+
 }
 
 }
