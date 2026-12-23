@@ -25,6 +25,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         DenseTensor Transpose() const;
         DenseTensor Slice(bool rows, int64_t start, int64_t count) const;
         DenseTensor Flat() const;
+        DenseTensor Reshape(int64_t rows, int64_t columns) const;
+        DenseTensor PitchedSlice(size_t offset, int64_t rows, int64_t columns, int64_t stride) const;
         // Available only for allocations and explicitly writable borrows.
         float* WriteData() const;
         //constant gatter

@@ -59,6 +59,36 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         return Writable_;
     }
+
+    DenseTensor DenseTensor::Reshape(int64_t rows, int64_t columns) const
+    {
+        DenseTensor next = Flat();
+        if (Elements(rows, columns) != static_cast<size_t>(next.Columns())) 
+        {
+            throw std::invalid_argument("Dense reshape changes its element count.");
+        }
+        next.Rows_ = rows;
+        next.Columns_ = next.RowStride_ = columns;
+        return next;
+    }
+
+    DenseTensor DenseTensor::PitchedSlice(size_t offset, int64_t rows, int64_t columns, int64_t stride) const
+    {
+        DenseTensor next = Flat();
+        const size_t extent = static_cast<size_t>(next.Columns());
+        if (offset >= extent || stride < columns) 
+        {
+            throw std::invalid_argument("Invalid pitched dense slice");
+        }
+        next.Data_ += offset;
+        if (next.WriteData()) next.Writable_ += offset;
+        next.Rows_ = rows;
+        next.Columns_ = columns;
+        next.RowStride_ = stride;
+        next.ExtentOfTensor_ = extent - offset;
+        ValidateStorage(next);
+        return next;
+    }
 }
 
 //Implimentation of SyncDenseTensor
@@ -201,6 +231,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         if (State_->Gpu() && src.Contiguous && dst.Contiguous)
         {
             State_->Submitted(ComputeQueue().memcpy(dst.Data, src.Data, bytes));
+            return;
+        }
+        if (!State_->Gpu() && src.ColumnStride == 1 && dst.ColumnStride == 1) 
+        {
+            const size_t row_bytes = static_cast<size_t>(out.Columns() * sizeof(float));
+            for (int64_t row = 0; row < out.Rows(); row++) std::memcpy(
+                dst.Data + (row * dst.RowStride), src.Data + (row * src.RowStride), row_bytes
+            );
             return;
         }
         State_->ForEach(count, [=](size_t i){ dst[i] = src[i]; });
