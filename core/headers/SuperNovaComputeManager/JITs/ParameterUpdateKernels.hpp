@@ -26,6 +26,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         struct Block
         {
             DenseTensor Weight, Gradient, First, Second;
+            DenseTensor Mirror{};
         };
 
         // Blocks are submitted in order. Only pairwise independent blocks may share a launch.

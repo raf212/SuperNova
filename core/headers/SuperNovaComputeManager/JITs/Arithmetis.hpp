@@ -22,13 +22,15 @@ namespace BidirectionalInMemGraph::ComputerDetail
     {
         SyncDenseTensor& Memory_;
     public:
+        class PreciseRightOperand;
         explicit ArithmetiOfDT(SyncDenseTensor& memory) noexcept:
             Memory_(memory)
         {}
         ~ArithmetiOfDT() = default;
     #if defined (SN_ONEMATH_ENABLED)
         void Uniform(DenseTensor out, float bound, RandomStream stream);
-        void Gemm(DenseTensor out, const DenseTensor& left, const DenseTensor& right, bool accumulate, bool precise_cpu = false);
+        void Gemm(DenseTensor out, const DenseTensor& left, const DenseTensor& right, 
+            bool accumulate, bool precise_cpu = false, PreciseRightOperand* prepared_right = nullptr);
         void Add(DenseTensor out, const DenseTensor& input);
         void Tanh(DenseTensor out);
         void TanhBackward(DenseTensor gradient, const DenseTensor& activation);
@@ -72,5 +74,16 @@ namespace BidirectionalInMemGraph::ComputerDetail
             const DenseTensor& target
         );
     #endif
+    };
+
+    // A prepared operand is valid only while its tensor is immutable.
+    // Recurrent forward owns one per layer, within a single admitted pass.
+    class ArithmetiOfDT::PreciseRightOperand
+    {
+        friend class ArithmetiOfDT;
+        DenseTensor Source_;
+        std::vector<double> Values_;
+    public:
+        PreciseRightOperand() = default;
     };
 }

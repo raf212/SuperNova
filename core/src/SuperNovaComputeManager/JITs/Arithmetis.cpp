@@ -29,7 +29,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
-    void ArithmetiOfDT::Gemm(DenseTensor out, const DenseTensor &left, const DenseTensor &right, bool accumulate, bool precise_cpu)
+    void ArithmetiOfDT::Gemm(DenseTensor out, const DenseTensor &left, const DenseTensor &right, 
+        bool accumulate, bool precise_cpu, PreciseRightOperand* prepared_right)
     {
         if (
             OneMathInfo::IsGPU(out.Device()) != Memory_.State_->Gpu() ||
