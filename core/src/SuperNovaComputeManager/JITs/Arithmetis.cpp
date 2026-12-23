@@ -50,12 +50,78 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
-    void ArithmetiOfDT::CpuGemm_(DenseTensor out, const DenseTensor& left, const DenseTensor& right, 
+    void ArithmetiOfDT::PreciseCpuGemm_(DenseTensor out, const DenseTensor& left, const DenseTensor& right, 
         bool accumulate, PreciseRightOperand* prepared_right)
     {
         // Promote only the recurrent forward projections, preserving FP32 tensor storage.
         // oneMath performs the reduction in FP64.
-        
+        sycl::queue& queue_c = Memory_.ComputeQueue();
+        const auto Promote___ = [](const DenseTensor& tensor, std::vector<double>& result)
+        {
+            result.resize(Elements(tensor.Rows(), tensor.Columns()));
+            if (tensor.ColumnStride() == 1) 
+            {
+                for (int64_t r = 0; r < tensor.Rows(); r++) std::copy_n(tensor.Data() +(r * tensor.RowStride()),
+                    tensor.Columns(), result.data() + (r * tensor.Columns()));
+            }
+            else 
+            {
+                for (int64_t r = 0; r < tensor.Rows(); r++)
+                {
+                    for (int64_t c = 0; c < tensor.Columns(); c++)
+                    {
+                        result[(r * tensor.Columns()) + c] = tensor.Data()[r * tensor.RowStride() + (c * tensor.ColumnStride())];
+                    }
+                }
+            }
+        };
+
+        auto& [a, right_scratch, c] = Memory_.State_->PreciseGemmScratch;
+        Promote___(left, a);
+        if (prepared_right) 
+        {
+            const DenseTensor& source = prepared_right->Source_;
+            if (source.Data() != right.Data() || source.Rows() != right.Rows() || 
+                source.Columns() != right.Columns() || source.RowStride() != right.RowStride() ||
+                source.ColumnStride() != right.ColumnStride()) 
+            {
+                Promote___(right, prepared_right->Values_);
+                prepared_right->Source_ = right;
+            }
+        }
+        else Promote___(right, right_scratch);
+        std::vector<double>& b = prepared_right ? prepared_right->Values_ : right_scratch;
+        if (accumulate) Promote___(out, c);
+        else c.resize(Elements(out.Rows(), out.Columns()));
+        const oneapi::math::transpose no_transpose = oneapi::math::transpose::nontrans;
+    #if defined (SN_OB_OPENBLAS) && !defined (SN_OB_NETLIB) && !defined (SN_OB_MKLCPU) && !defined (SN_OB_ARMPL)
+        if (queue_c.get_device().has(sycl::aspect::usm_system_allocations)) 
+        {
+            oneapi::math::blas::row_major::gemm(queue_c, no_transpose, no_transpose,
+                out.Rows(), out.Columns(), left.Columns(), 1.0, a.data(), left.Columns(),
+                b.data(), right.Columns(), accumulate ? 1.0 : 0.0, c.data(), out.Columns()).wait_and_throw();
+        }
+        else
+    #endif
+        {
+            const sycl::property_list flags{sycl::property::buffer::use_host_ptr{}};
+            sycl::buffer<double> av(a.data(), sycl::range<1>{a.size()}, flags);
+            sycl::buffer<double> bv(b.data(), sycl::range<1>{b.size()}, flags);
+            sycl::buffer<double> cv(c.data(), sycl::range<1>{c.size()}, flags);
+            av.set_write_back(false);
+            bv.set_write_back(false);
+            oneapi::math::blas::row_major::gemm(queue_c, no_transpose, no_transpose, out.Rows(), out.Columns(),
+                left.Columns(), 1.0, av, left.Columns(), bv, right.Columns(),
+                accumulate ? 1.0 : 0.0, cv, out.Columns());
+            queue_c.wait_and_throw();       
+        }
+
+        for (int64_t row = 0; row < out.Rows(); row++) 
+        {
+            std::copy_n(c.data() + (row * out.Columns()), out.Columns(), out.WriteData() + (row * out.RowStride()));
+        }
+        Memory_.State_->CountUp.Gemm();
+        return;
     }
 
     void ArithmetiOfDT::Gemm(DenseTensor out, const DenseTensor &left, const DenseTensor &right, 
@@ -77,6 +143,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Memory_.State_->View(right);
         RequireDisJoint(out, left);
         RequireDisJoint(out, right);
+
+        if (precise_cpu && !Memory_.State_->Gpu()) PreciseCpuGemm_(out, left, right, accumulate, prepared_right);
 
         sycl::queue& queue_c = Memory_.ComputeQueue();
         const  auto Prepare___ = [&](const DenseTensor& input)

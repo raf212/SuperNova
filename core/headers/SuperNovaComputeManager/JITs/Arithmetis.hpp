@@ -74,8 +74,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
             const DenseTensor& target
         );
 
-        void CpuGemm_(DenseTensor out, const DenseTensor& left, const DenseTensor& right, 
-            bool accumulate, PreciseRightOperand* prepared_right = nullptr);
+        void PreciseCpuGemm_(DenseTensor out, const DenseTensor& left, const DenseTensor& right, 
+            bool accumulate, PreciseRightOperand* prepared_right);
     #endif
     };
 
