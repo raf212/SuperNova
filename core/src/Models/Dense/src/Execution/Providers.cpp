@@ -139,4 +139,102 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         }
     }
 
+
+namespace {
+    using Op = Opcode;
+    using ComputerDetail::DenseActivation;
+    using Value = Execution::Value;
+
+    Tensor BorrowTile(const DenseSegment& tile, size_t extent, ComputerDetail::DenseMathBackend device)
+    {
+        return Memory::Borrow(static_cast<const float*>(tile.Data), tile.Rows,
+            tile.Columns, tile.LeadingDimension, extent, device);
+    }
+
+    const Tensor& Material(const Value& val)
+    {
+        Require(val.View.Data() != nullptr, "Expected a Dense intermediate tensor.");
+        return val.View;
+    }
+
+    Tensor Multiply(const Value& left, const Value& right, const DensePass& pass, const Layout& layout, 
+        Memory& memory, Math& math, std::vector<Tensor>& packed_weights)
+    {
+        using ComputerDetail::DenseGemmPath;
+
+        if (left.View.Data() && right.View.Data())
+        {
+            Require(left.View.Columns() == right.View.Rows(), "Dense GEMM dimensions differ");
+            Tensor out = memory.Empty(left.View.Rows(), right.View.Columns());
+            math.Gemm(out, left.View, right.View, false);
+            return out;
+        }
+
+        const bool tiled_left = left.Parameter != NO_TENSOR;
+        const Value& weight = tiled_left ? left : right;
+        const Tensor& dense = Material(tiled_left ? right : left);
+        const std::vector<uint32_t>& dims = pass.model.DenseIR.Tensors.at(weight.Parameter).Shape;
+        Require(dims.size() == 2, "Dense GEMM requires a rank-two APC weight.");
+        const uint32_t rows = dims[weight.Transposed ? 0 : 1];
+        const uint32_t columns = dims[weight.Transposed ? 0 : 1];
+        Require(tiled_left ? columns == dense.Rows() : rows == dense.Columns(), 
+            "APC weight and dense GEMM dimensions differ");
+        const Layout::TileIndexes& tiles = layout.Tiles[weight.Parameter];
+        if (tiles.size() == 1) 
+        {
+            const size_t index = tiles.front();
+            const DenseSegment& tile = pass.Segments[index];
+            Tensor operand = BorrowTile(tile, layout.Extents[index], dense.Device());
+            if (weight.Transposed) operand = operand.Transpose();
+            if (tile.FirstRow == 0 && tile.FirstColumn == 0 && 
+                operand.Rows() == rows && operand.Columns() == columns)
+            {
+                const Tensor out = memory.Empty(tiled_left ? rows : dense.Rows(), 
+                    tiled_left ? dense.Columns() : columns);
+                memory.CountGemmPath(ComputerDetail::DenseGemmPath::Single, 1);
+                if (tiled_left) math.Gemm(out, operand, dense, false);
+                else math.Gemm(out, dense, operand, false);
+                return out;
+            }
+        }
+        // A patchwork of small fragments costs a BLAS submission per tile.
+        // Pack these weights once per pass so forward and backward see the same admitted weights. Small projections still borrow APC tiles.
+        const size_t batch = tiled_left ? dense.Columns() : dense.Rows();
+        const bool pack = layout.FitsPackingBudget[weight.Parameter] && memory.Policy().Pack(
+            rows, columns, batch, memory.Profile(), tiles.size());
+        const Layout::TileCoverage coverage = layout.Coverage[weight.Parameter];
+        const bool beta = !(tiled_left != weight.Transposed ? coverage.FullColumns : coverage.FullRows);
+        Tensor out = memory.Empty(tiled_left ? rows : dense.Rows(), 
+            tiled_left ? dense.Columns() : columns, !pack && beta);
+        memory.CountGemmPath(pack ? DenseGemmPath::Packed : DenseGemmPath::Direct, tiles.size());
+        if (pack) 
+        {
+            Tensor& packed = packed_weights[weight.Parameter];
+            if (!packed.Data()) 
+            {
+                packed = ReadParameter(pass, layout, weight.Parameter, memory);
+                memory.CountProjection(Elements(packed.Rows(), packed.Columns()) * sizeof(float));
+            }
+            const Tensor operand = weight.Transposed ? packed.Transpose() : packed;
+            if (tiled_left) math.Gemm(out, operand, dense, false);
+            else math.Gemm(out, dense, operand, false);
+            return out;
+        }
+
+        for (const size_t idx : tiles) 
+        {
+            const DenseSegment& tile = pass.Segments[idx];
+            const uint32_t first_row = weight.Transposed ? tile.FirstColumn : tile.FirstRow;
+            const uint32_t first_column = weight.Transposed ? tile.FirstRow : tile.FirstColumn;
+            Tensor value = BorrowTile(tile, layout.Extents[idx], dense.Device());
+            if (weight.Transposed) value = value.Transpose();
+            if (tiled_left) math.Gemm(out.Slice(false, first_column, value.Rows()), 
+                dense.Slice(false, first_row, value.Columns()), value, beta);
+            else math.Gemm(out.Slice(false, first_column, value.Columns()), 
+                dense.Slice(false, first_row, value.Rows()), value, beta);
+        }
+        return out;
+    }
+}
+
 }
