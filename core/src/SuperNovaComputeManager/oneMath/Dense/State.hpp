@@ -115,6 +115,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const DenseExecutionPolicy Policy_ = DenseExecutionPolicy::FromEnvironment();
     public:
         UpdateInstrumentCounters CountUp;
+        std::array<std::vector<double>, 3> PreciseGemmScratch;
 
         StateOfADT(DenseMathBackend backend) : Device_(backend), CountUp(Instrumentation_) {};
 

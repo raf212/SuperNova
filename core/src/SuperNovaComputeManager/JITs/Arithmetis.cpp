@@ -1,7 +1,6 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-//State.hpp includes <SuperNova>
 #include "../oneMath/Dense/State.hpp"
 
 #if defined (SN_ONEMATH_ENABLED)
@@ -24,9 +23,39 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             throw std::invalid_argument("Invalid dense uniform bound or random stream range");
         }
+    #if defined (_WIN32)
+        if (Memory_.State_->Gpu()) 
+        {
+            std::vector<float> values(count);
+            for (size_t i = 0; i < count; i++) 
+                values[i] = stream.UniformSample(i, -bound, bound);
+            DenseTensor staged;
+            try 
+            {
+                staged = Memory_.Upload(values, out.Rows(), out.Columns());
+                Memory_.Copy(out, staged);
+                Memory_.Wait();
+            }
+            catch (...)
+            {
+                try {Memory_.ComputeQueue().wait();}
+                catch (...) {}
+                throw;
+            }
+            return;
+        }
+    #endif
         Memory_.State_->ForEach(count, [=](size_t i){
             dest[i] = stream.UniformSample(i, -bound, bound);
         });
+    }
+
+    void ArithmetiOfDT::CpuGemm_(DenseTensor out, const DenseTensor& left, const DenseTensor& right, 
+        bool accumulate, PreciseRightOperand* prepared_right)
+    {
+        // Promote only the recurrent forward projections, preserving FP32 tensor storage.
+        // oneMath performs the reduction in FP64.
+        
     }
 
     void ArithmetiOfDT::Gemm(DenseTensor out, const DenseTensor &left, const DenseTensor &right, 
