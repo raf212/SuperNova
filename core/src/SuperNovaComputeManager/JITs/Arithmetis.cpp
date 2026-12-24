@@ -249,7 +249,31 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const size_t columns = static_cast<size_t>(out.Columns());
         RequireDisJoint(out, bias);
         Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t i){
-            dst[i] += src[i % columns];
+            const float sum = dst[i] + src[i % columns];
+            switch (activation) 
+            {
+                case DenseActivation::Identity: dst[i] = sum; break;
+                case DenseActivation::Relu: dst[i] = sum <= 0.0f ? 0.0f : sum; break;
+                case DenseActivation::Tanh: dst[i] = sycl::tanh(sum); break;
+            }
+        });
+    }
+
+    void ArithmetiOfDT::AddBiasPair(DenseTensor out, const DenseTensor &first, const DenseTensor &second)
+    {
+        if (first.Rows() != 1 || second.Rows() != 1 || first.Columns() != out.Columns() || 
+            second.Columns() != out.Columns()) 
+            throw std::invalid_argument("Dense bias pair has incompatible geometry");
+        RequireDisJoint(out, first);
+        RequireDisJoint(out, second);
+        const KarnelView dst = Memory_.State_->WriteView(out);
+        const KarnelView left = Memory_.State_->View(first);
+        const KarnelView right = Memory_.State_->View(second);
+        const size_t columns = static_cast<size_t>(out.Columns());
+        Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t index){
+            const size_t col = index % columns;
+            const float with_first = dst[index] + left[col];
+            dst[index] = with_first + right[col];
         });
     }
 
