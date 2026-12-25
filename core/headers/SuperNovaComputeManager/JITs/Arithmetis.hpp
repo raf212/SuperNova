@@ -66,7 +66,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         DenseTensor CrossEntropyDerivative_(
             const DenseTensor* seed, 
             const DenseTensor& logits,
-            const DenseTensor& label
+            const DenseTensor& lables
         );
         DenseTensor MSEDerivative_(
             const DenseTensor* seed, 

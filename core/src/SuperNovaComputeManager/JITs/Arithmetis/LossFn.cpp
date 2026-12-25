@@ -108,6 +108,7 @@ namespace {
             const size_t offset = row * columns;
             const size_t label = ClassIndex(indices[row], columns);
             const CrossEntropyRow<float> normalize = NormalizeLogits(values, offset, columns, label);
+            WriteCrossEntropyGradient(gradient, offset, columns, label, normalize, scale);
             return label == columns ? std::numeric_limits<float>::quiet_NaN() : (normalize.Loss(values[offset + label]) * scale);
         };
         float* result = loss.WriteData();
@@ -126,6 +127,28 @@ namespace {
     DenseTensor ArithmetiOfDT::CrossEntropyBackward(const DenseTensor &seed, const DenseTensor &logits, const DenseTensor &label)
     {
         return CrossEntropyDerivative_(&seed, logits, label);
+    }
+
+    DenseTensor ArithmetiOfDT::CrossEntropyDerivative_(const DenseTensor *seed, const DenseTensor &logits, const DenseTensor &lables)
+    {
+        CheckLabelGeometry(logits, lables);
+        if (seed && (seed->Rows() != 1 || seed->Columns() != 1)) 
+            throw std::invalid_argument("Cross-entropy requirs a scalar gradient seed.");
+        const KarnelView<const float> values = Memory_.State_->View(logits);
+        const KarnelView<const float> indices = Memory_.State_->View(lables);
+        const KarnelView<const float> gain = seed ? Memory_.State_->View(*seed) : KarnelView<const float>{};
+        const size_t rows = static_cast<size_t>(logits.Rows());
+        const size_t columns = static_cast<size_t>(logits.Columns());
+        DenseTensor out = Memory_.Empty(logits.Rows(), logits.Columns());
+        const KarnelView<float> gradient = Memory_.State_->WriteView(out);
+        Memory_.State_->ForEach(rows, [=](size_t row){
+            const size_t offset = row * columns;
+            const size_t label = ClassIndex(indices[row], columns);
+            const CrossEntropyRow<float> normalizer = NormalizeLogits(values, offset, columns, label);
+            const float scale = (gain.Data ? gain[0] : 1.0f)  / static_cast<float>(rows);
+            WriteCrossEntropyGradient(gradient, offset, columns, label, normalizer, scale);
+        });
+        return out;
     }
 }
 #endif
