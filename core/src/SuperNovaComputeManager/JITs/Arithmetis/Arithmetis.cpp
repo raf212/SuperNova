@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-#include "../oneMath/Dense/State.hpp"
+#include "../../oneMath/Dense/State.hpp"
 
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
