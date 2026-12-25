@@ -277,6 +277,145 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
+    void ArithmetiOfDT::RecurrentDerivative(DenseTensor upstream, const DenseTensor hidden, 
+        const DenseTensor &recurrence, bool tanh)
+    {
+        RequireSameShape(upstream, hidden);
+        RequireSameShape(upstream, recurrence);
+        RequireDisJoint(upstream, hidden);
+        RequireDisJoint(upstream, recurrence);
+        const KarnelView dst = Memory_.State_->WriteView(upstream);
+        const KarnelView output = Memory_.State_->View(hidden);
+        const KarnelView carry = Memory_.State_->View(recurrence);
+        Memory_.State_->ForEach(Elements(upstream.Rows(), upstream.Columns()), [=](size_t index){
+            const float value = output[index];
+            const float sum = dst[index] + carry[index];
+            dst[index] = tanh ? sum * (1.0f - (value * value)) : (value <= 0.0f ? 0.0f : sum);
+        });
+    }
+
+    bool ArithmetiOfDT::RecurrentTemporal(DenseTensor sequence, const DenseTensor &hidden, const DenseTensor &weight, 
+        size_t batch, bool tanh, bool backward, bool title_weight, bool *tiled, DenseTensor trace_sum, DenseTensor trace_combined)
+    {
+        if (tiled) *tiled = false;
+        if (!Memory_.State_->Gpu() || !batch || sequence.Rows() <= 0 || 
+            sequence.Columns() <= 0 || (static_cast<size_t>(sequence.Rows()) % batch) != 0) return false;
+
+        const size_t width = static_cast<size_t>(sequence.Columns());
+        const size_t steps = static_cast<size_t>(sequence.Rows()) / batch;
+        if (width > 512 || steps < 2 || batch > (SIZE_MAX / width)) return false; // why 512??
+
+        sycl::queue& queue = Memory_.ComputeQueue();
+        const KarnelInfoOfDT::TemporalLimits& limits = Memory_.State_->RecurrentLimits();
+        const size_t state_count = 2 * width;
+        // An odd local pitch avoids aligned strides between neighboring output lanes.
+        // Limit the experimental tile to 64 outputs to bound shared memory per batch example.
+        const size_t pitch = width | size_t{1};
+        const size_t tile_count = width * pitch;
+        const bool cache = tile_count && !backward && width <= 64 && 
+            (state_count + tile_count) * sizeof(float) <= limits.LocalBytes;
+        if (tiled) *tiled = cache;
+        if (weight.Rows() != sequence.Columns() || weight.Columns() != sequence.Columns() || 
+            hidden.Columns() != sequence.Columns() || hidden.Rows() != (backward ? sequence.Rows() : static_cast<int64_t>(batch)))
+            throw std::invalid_argument("Recurrent temporal geometry differs.");
+        
+        RequireDisJoint(sequence, hidden);
+        RequireDisJoint(sequence, weight);
+        const KarnelView values = Memory_.State_->WriteView(sequence);
+        const KarnelView state = Memory_.State_->View(hidden);
+        // Wide forward recurrence reads adjacent output columns for each input.
+        // Materialize that layout once so all timesteps issue coalesced loads.
+        const DenseTensor recurrent_weight = !backward && width > 128 ? 
+            Memory_.Contiguous(weight.Transpose()).Transpose() : weight;
+        const KarnelView matrix = Memory_.State_->View(recurrent_weight);
+        for (const DenseTensor& trace : {trace_sum, trace_combined}) 
+        {
+            if (trace.Data()) 
+            {
+                RequireDisJoint(sequence, trace);
+                RequireDisJoint(trace, sequence);
+                RequireDisJoint(trace, hidden);
+                RequireDisJoint(trace, weight);
+            }
+        }
+        if (trace_sum.Data() && trace_combined.Data()) RequireDisJoint(trace_sum, trace_combined);
+        const KarnelView<float> traced_sum = trace_sum.Data() ? Memory_.State_->WriteView(trace_sum) : KarnelView<float>{};
+        const KarnelView<float> traced_combined = trace_combined.Data() ? Memory_.State_->WriteView(trace_combined) : KarnelView<float>{};
+
+        Memory_.State_->Submitted(queue.submit([=](sycl::handler& command){
+            sycl::local_accessor<float, 1> scratch(sycl::range<1>{state_count + (cache ? tile_count : 0)}, command);
+            command.parallel_for(sycl::nd_range<1>{sycl::range<1>{batch * width}, sycl::range<1>{width}}, 
+            [=](sycl::nd_item<1> item)
+            {
+                const size_t row = item.get_local_linear_id();
+                const size_t lane = item.get_local_linear_id();
+                const size_t batch_lane = (row * width) + lane;
+                const size_t matrix_start = lane * (backward ? matrix.ColumnStride : matrix.RowStride);
+                const size_t matrix_step = backward ? matrix.ColumnStride : matrix.RowStride;
+                const size_t local_start = state_count + lane;
+                scratch[lane] = backward ? 0.0f : state[batch_lane];
+                if (cache) for (size_t output = 0; output < width; output++) {
+                    scratch[state_count + (lane * pitch) + output] = matrix[(output * width) + lane];
+                }
+                item.barrier(sycl::access::fence_space::local_space);
+                for (size_t offset = 0; offset < steps; offset++) 
+                {
+                    const size_t from = (offset % 2) * width;
+                    const size_t to = width - from;
+                    const size_t time = backward ? steps - 1 - offset : offset;
+                    const size_t index = time * (batch * width) + batch_lane;
+                    float sum = 0.0f;
+                    if (!backward || offset != 0) 
+                    {
+                        // Recover product and summation roundoff in a separate
+                        // FP32 correction, particularly for cancelling gradients.
+                        float correction = 0.0f;
+                        for (size_t col = 0; col < width; col++) 
+                        {
+                            const float factor = cache ? scratch[local_start + (col * pitch)] : 
+                                matrix.Data[matrix_start + (col * matrix_step)];
+                            const float operand = scratch[from + col];
+                            const float product = operand * factor;
+                            const float residual = sycl::fma(operand, factor, -product);
+                            const float adjusted = product - correction;
+                            const float next = sum + adjusted;
+                            correction = ((next - sum) - adjusted) - residual;
+                            sum = next;
+                        }
+                        sum -= correction;
+                        // Compensation assumes finite intermediates. 
+                        // Preserve the original IEEE propagation if that assumption fails.
+                        if (!sycl::isfinite(sum)) 
+                        {
+                            sum = 0.0f;
+                            for (size_t col = 0; col < width; col++) 
+                            {
+                                const float factor = cache ? scratch[local_start + (col * pitch)] : 
+                                    matrix.Data[matrix_start + (col * matrix_step)];
+                                sum += scratch[from + col] * factor;
+                            }
+                        }
+                    }
+                    const float combined = backward && !offset ? values[index] : values[index] + sum;
+                    if (traced_sum.Data) traced_sum[index] = sum;
+                    if (traced_combined.Data) traced_combined[index] = combined;
+                    float value;
+                    if (backward) 
+                    {
+                        const float output = state[index];
+                        value = tanh ? combined * (1.0f - (output * output)) : (output <= 0.0f ? 0.0f : combined);
+                    }
+                    else value = tanh ? sycl::tanh(combined) : (combined <= 0.0f ? 0.0f : combined);
+                    values[index] = value;
+                    scratch[to + lane] = value;
+                    item.barrier(sycl::access::fence_space::local_space);
+                }
+            });
+        }));
+        Memory_.State_->CountUp.Temporal();
+        return true;
+    }
+
     DenseTensor ArithmetiOfDT::Relu(const DenseTensor input)
     {
         const KarnelView src = Memory_.State_->View(input);

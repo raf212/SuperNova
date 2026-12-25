@@ -39,7 +39,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         void RecurrentDerivative(DenseTensor upstream, const DenseTensor hidden, 
             const DenseTensor& recurrence, bool tanh);
         bool RecurrentTemporal(DenseTensor sequence, const DenseTensor& hidden, const DenseTensor& weight,
-            size_t batch, bool tanh, bool backward, bool title_weight = false, bool* title = nullptr,
+            size_t batch, bool tanh, bool backward, bool title_weight = false, bool* tiled = nullptr,
             DenseTensor trace_sum = {}, DenseTensor trace_combined = {});
         DenseTensor Relu(const DenseTensor input);
         void ReluInPlace(DenseTensor activation);
