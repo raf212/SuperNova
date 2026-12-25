@@ -480,59 +480,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return out_view;
     }
 
-    DenseTensor ArithmetiOfDT::MSE(const DenseTensor &input, const DenseTensor &target)
-    {
-        RequireSameShape(input, target);
-        const KarnelView a = Memory_.State_->View(input);
-        const KarnelView b = Memory_.State_->View(target);
-        DenseTensor out = Memory_.Empty(1, 1);
-        const size_t count = Elements(input.Rows(), input.Columns());
-        const auto SquaredError___ = [=](size_t i){
-            const float delta = a[i] - b[i];
-            return delta * delta;
-        };
-        float* dst = out.WriteData();
-        const float divisor = static_cast<float>(count);
-        Memory_.State_->CountUp.Reduction();
-        if (OneMathInfo::IsGPU(out.Device())) 
-        {
-            sycl::queue& queue = Memory_.ComputeQueue();
-            Memory_.State_->Submitted(Reduction::Submit(queue, count, SquaredError___, dst));
-            Memory_.State_->Submitted(queue.single_task([=]{
-                *dst /= divisor;
-            }));
-        }
-        else 
-        {
-            if (!Reduction::CPU(count, SquaredError___, *dst))
-            {
-                throw std::runtime_error("Dense host reduction failed");
-            }
-            *dst /= divisor;
-        }
-        return out;
-    }
-
-    DenseTensor ArithmetiOfDT::MSEBackward(const DenseTensor &seed, const DenseTensor &input, const DenseTensor &target)
-    {
-        RequireSameShape(input, target);
-        if (seed.Rows() != 1 || seed.Columns() != 1) 
-        {
-            throw std::invalid_argument("Dense MSE requires a scalar gradiant seed.");
-        }
-        const KarnelView a = Memory_.State_->View(input);
-        const KarnelView b = Memory_.State_->View(target);
-        const KarnelView gain = Memory_.State_->View(seed);
-        DenseTensor out = Memory_.Empty(input.Rows(), input.Columns());
-        const KarnelView dst = Memory_.State_->WriteView(out);
-        const size_t count = Elements(input.Rows(), input.Columns());
-        const float scale = (2.0f / static_cast<float>(count));
-        Memory_.State_->ForEach(count, [=](size_t i){
-            dst[i] = (a[i] - b[i]) * (gain[0] * scale);
-        });
-        return out;
-    }
-
     DenseTensor ArithmetiOfDT::SGD(DenseTensor weigt, const DenseTensor &gradient, double lr)
     {
         RequireSameShape(weigt, gradient);
