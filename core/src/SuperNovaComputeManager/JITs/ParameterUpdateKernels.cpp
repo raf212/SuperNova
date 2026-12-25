@@ -72,5 +72,86 @@ namespace {
         });
     }
 
+namespace {
+    template<class T>
+    struct WorkPUK_
+    {
+        KarnelView<T> Weight, First, Second;
+        KarnelView<const T> Gradient;
+        T* Mirror;
+        size_t End;
+    };
+
+    template<class T>
+    struct SGDWork_
+    {
+        KarnelView<T> Weight;
+        KarnelView<const T> Gradient;
+        T* Mirror;
+        T* End;
+    };
+
+    constexpr size_t MAX_GROUP = 4;
+}
+
+    float* ParameterUpdateKernels::MirrorView_(const ParameterUpdateKernels::Block &block, size_t elements, bool use_adam)
+    {
+        if (!block.Mirror.Data()) return nullptr;
+        const KarnelView view = Memory_.State_->WriteView(block.Mirror);
+        if (!view.Contiguous || Elements(block.Mirror.Rows(), block.Mirror.Columns()) != elements)
+            throw std::invalid_argument("Optimizer mirror must cover the same contigious coordinates");
+        RequireDisJoint(block.Mirror, block.Weight);
+        RequireDisJoint(block.Mirror, block.Gradient);
+        if (use_adam)
+        {
+            RequireDisJoint(block.Mirror, block.First);
+            RequireDisJoint(block.Mirror, block.Second);
+        }
+        return view.Data;
+    }
+
+    bool ParameterUpdateKernels::Conflicts_(const Block& a, const Block& b, bool use_adam)
+    {
+        const std::array<const DenseTensor*, MAX_GROUP> a_writes{&a.Weight, &a.Mirror, &a.First, &a.Second};
+        const std::array<const DenseTensor*, MAX_GROUP> b_writes{&b.Weight, &b.Mirror, &b.First, &b.Second};
+        const size_t count = use_adam ? 4 : 2;
+        for (size_t i = 0; i < count; i++) 
+        {
+            if ((a_writes[i]->Data() && OverLap(*a_writes[i], b.Gradient)) || 
+                (b_writes[i]->Data() && OverLap(*b_writes[i], a.Gradient))) return true;
+            if (a_writes[i]->Data()) 
+            {
+                for (size_t j = 0; j < count; j++) 
+                {
+                    if (b_writes[j]->Data() && OverLap(*a_writes[i], *b_writes[j])) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+
+    void ParameterUpdateKernels::Apply(std::span<const Block> blocks, double lr, const AdamCoefficients *adam)
+    {
+        if (adam) ValidateCoefficients(*adam);
+        else if (!(lr >= 0 && lr <= std::numeric_limits<float>::max()) ||
+                 (lr != 0 && static_cast<float>(lr) == 0))
+            throw std::invalid_argument("Invalid FP32 learning rate");
+
+        // Passed by value to the kernel. 
+        // There is no device pointer-table upload and the descriptor has no asynchronous host lifetime.
+        const bool use_adam = adam != nullptr;
+        const float rate = static_cast<float>(adam ? adam->StepSize : lr);
+        const float first_gain = adam ? static_cast<float>(1 - adam->Beta1) : 0.0f;
+        const float second_decay = adam ? static_cast<float>(adam->Beta2) : 0.0f;
+        const float second_gain = adam ? static_cast<float>(1 - adam->Beta2) : 0.0f;
+        const float correction = adam ? static_cast<float>(adam->SecondScale) : 1.0f;
+        const float eps = adam ? static_cast<float>(adam->Epsilon) : 0.0f;
+        const bool gpu = Memory_.State_->Gpu();
+
+
+        
+    }
+
 }
 #endif

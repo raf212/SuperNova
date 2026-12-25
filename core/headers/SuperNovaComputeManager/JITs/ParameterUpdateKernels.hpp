@@ -39,6 +39,13 @@ namespace BidirectionalInMemGraph::ComputerDetail
             DenseTensor weight, DenseTensor first, DenseTensor second,
             const DenseTensor& gradient, const AdamCoefficients& coefficients
         );
+
+    private:
+        float* MirrorView_(const ParameterUpdateKernels::Block& block, size_t elements, bool use_adam);
+
+        bool Conflicts_(const Block& a, const Block& b, bool use_adam);
+
+        bool ApplySGD_(std::span<const Block> blocks, double lr);
     #endif
     };
 
