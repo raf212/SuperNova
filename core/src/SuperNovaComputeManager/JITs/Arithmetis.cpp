@@ -428,7 +428,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return out;
     }
 
-    DenseTensor ArithmetiOfDT::ReluBakward(const DenseTensor &gradient, const DenseTensor &activation)
+    DenseTensor ArithmetiOfDT::ReluBakward(const DenseTensor& gradient, const DenseTensor& activation)
     {
         RequireSameShape(gradient, activation);
         const KarnelView grad = Memory_.State_->View(gradient);
@@ -439,6 +439,26 @@ namespace BidirectionalInMemGraph::ComputerDetail
             dst[i] = (activation_view[i] <= 0.0f) ? 0.0f : grad[i];
         });
         return out_view;
+    }
+
+    void ArithmetiOfDT::ReluBackward(DenseTensor gradient, const DenseTensor &activation)
+    {
+        RequireSameShape(gradient, activation);
+        RequireDisJoint(gradient, activation);
+        const KarnelView grad = Memory_.State_->WriteView(gradient);
+        const KarnelView value = Memory_.State_->View(activation);
+        Memory_.State_->ForEach(Elements(gradient.Rows(), gradient.Columns()), [=](size_t i){
+            if (value[i] <= 0.0f) grad[i] = 0.0f;
+        });
+    }
+
+    void ArithmetiOfDT::ReluInPlace(DenseTensor activation)
+    {
+        const KarnelView value = Memory_.State_->WriteView(activation);
+        Memory_.State_->ForEach(Elements(activation.Rows(), activation.Columns()), [=](size_t i){
+            const float input = value[i];
+            value[i] = input <= 0.0f ? 0.0f : input;
+        });
     }
 
     DenseTensor ArithmetiOfDT::SumRows(const DenseTensor &input)
