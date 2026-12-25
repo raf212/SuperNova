@@ -88,10 +88,18 @@ namespace {
         KarnelView<T> Weight;
         KarnelView<const T> Gradient;
         T* Mirror;
-        T* End;
+        size_t End;
     };
 
     constexpr size_t MAX_GROUP = 4;
+
+    constexpr void ApplyRequirements(double lr, const AdamCoefficients *adam)
+    {
+        if (adam) ValidateCoefficients(*adam);
+        else if (!(lr >= 0 && lr <= std::numeric_limits<float>::max()) ||
+                 (lr != 0 && static_cast<float>(lr) == 0))
+            throw std::invalid_argument("Invalid FP32 learning rate");
+    }
 }
 
     float* ParameterUpdateKernels::MirrorView_(const ParameterUpdateKernels::Block &block, size_t elements, bool use_adam)
@@ -130,14 +138,65 @@ namespace {
         return false;
     }
 
+    void ParameterUpdateKernels::ApplySGD_(std::span<const Block>& blocks, double lr)
+    {
+        constexpr size_t SGD_GROUP = 8;
+        const size_t group_limit = Memory_.State_->GroupUpdates() ? SGD_GROUP : 1;
+        for (size_t start = 0; start < blocks.size();) 
+        {
+            std::array<SGDWork_<float>, SGD_GROUP> items{};
+            size_t count = 0, total = 0;
+            while (count < group_limit && count < blocks.size() - start) 
+            {
+                const Block& block = blocks[start + count];
+                RequireSameShape(block.Weight, block.Gradient);
+                const KarnelView weight = Memory_.State_->WriteView(block.Weight);
+                const KarnelView gradient = Memory_.State_->View(block.Gradient);
+                RequireDisJoint(block.Weight, block.Gradient);
+                const size_t elements = Elements(block.Weight.Rows(), block.Weight.Columns());
+                float* mirror = MirrorView_(block, elements, false);
+                const std::span preceding = blocks.subspan(start, count);
+                if (elements > (SIZE_MAX - total) || std::any_of(
+                    preceding.begin(), preceding.end(), [&](const Block& other){
+                        return Conflicts_(block, other, false);
+                })) break;
+                total += elements;
+                items[count++] = {weight, gradient, mirror, total};
+            }
+            Memory_.State_->CountUp.Optimizer();
+            const Block& block = blocks[start];
+            if (!Memory_.State_->Gpu() && count == 1 && !items[0].Mirror &&
+                block.Weight.ColumnStride() == 1 && block.Gradient.ColumnStride() == 1) 
+            {
+                const SGDWork_ item = items[0];
+                Memory_.State_->ForEach(block.Weight.Rows(), [=](size_t row){
+                    float* weight = item.Weight.Data + (row * item.Weight.RowStride);
+                    const float* gradient = item.Gradient.Data + (row * item.Gradient.RowStride);
+                    for (int64_t col = 0; col < item.Weight.Columns; col++) weight[col] -= lr * gradient[col];
+                });
+            }
+            else 
+            {
+                Memory_.State_->ForEach(total, [=](size_t i){
+                    size_t block = 0;
+                    while (i >= items[block].End) block++;
+                    const SGDWork_<float>& item = items[block];
+                    const size_t coordinate = i - (block ? items[block -1].End : 0);
+                    float& weight = item.Weight[coordinate];
+                    weight -= lr * item.Gradient[coordinate];
+                    if (item.Mirror) item.Mirror[coordinate] = weight;
+                });
+            }
+            start += count;
+        }
+        return;
+    }
+
+
 
     void ParameterUpdateKernels::Apply(std::span<const Block> blocks, double lr, const AdamCoefficients *adam)
     {
-        if (adam) ValidateCoefficients(*adam);
-        else if (!(lr >= 0 && lr <= std::numeric_limits<float>::max()) ||
-                 (lr != 0 && static_cast<float>(lr) == 0))
-            throw std::invalid_argument("Invalid FP32 learning rate");
-
+        ApplyRequirements(lr, adam);
         // Passed by value to the kernel. 
         // There is no device pointer-table upload and the descriptor has no asynchronous host lifetime.
         const bool use_adam = adam != nullptr;

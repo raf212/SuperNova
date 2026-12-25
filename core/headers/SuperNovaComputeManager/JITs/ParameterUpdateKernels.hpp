@@ -30,7 +30,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         };
 
         // Blocks are submitted in order. Only pairwise independent blocks may share a launch.
-        void Apply(std::span<const Block> blocks, double lr, const AdamCoefficients* adam);
+        void Apply(std::span<const Block> blocks, double lr_sgd, const AdamCoefficients* adam);
         static AdamCoefficients AdamStep(
             double lr, double beta1, double beta2, 
             double epsilon, uint64_t step
@@ -45,7 +45,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         bool Conflicts_(const Block& a, const Block& b, bool use_adam);
 
-        bool ApplySGD_(std::span<const Block> blocks, double lr);
+        void ApplySGD_(std::span<const Block>& blocks, double lr);
+
+        void ApplyAdam_(std::span<const Block>& blocks, const AdamCoefficients* adam);
     #endif
     };
 
