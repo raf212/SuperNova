@@ -91,6 +91,38 @@ namespace {
         return out;
     }
 
+    std::pair<DenseTensor, DenseTensor> ArithmetiOfDT::CrossEntropyWithGradient(const DenseTensor &logits, const DenseTensor &labels)
+    {
+        CheckLabelGeometry(logits, labels);
+        const KarnelView<const float> values = Memory_.State_->View(logits);
+        const KarnelView<const float> indices = Memory_.State_->View(labels);
+        const size_t rows = static_cast<size_t>(logits.Rows());
+        const size_t columns = static_cast<size_t>(logits.Columns());
+        const float scale = 1.0f / static_cast<float>(rows);
+        DenseTensor loss = Memory_.Empty(1, 1);
+        DenseTensor derivative = Memory_.Empty(logits.Rows(), logits.Columns());
+        const KarnelView<float> gradient = Memory_.State_->WriteView(derivative);
+        
+        const auto RowLoss___ = [=] (size_t row)
+        {
+            const size_t offset = row * columns;
+            const size_t label = ClassIndex(indices[row], columns);
+            const CrossEntropyRow<float> normalize = NormalizeLogits(values, offset, columns, label);
+            return label == columns ? std::numeric_limits<float>::quiet_NaN() : (normalize.Loss(values[offset + label]) * scale);
+        };
+        float* result = loss.WriteData();
+        Memory_.State_->CountUp.Reduction();
+        if (Memory_.State_->Gpu()) Memory_.State_->Submitted(
+            Reduction::Submit(Memory_.ComputeQueue(), rows, RowLoss___, result));
+        else if (!Reduction::CPU(rows, RowLoss___, *result)) throw std::runtime_error("Cross-entropy reduction failed");
+        return {std::move(loss), std::move(derivative)};
+    }
+
+    DenseTensor ArithmetiOfDT::CrossEntropyBackward(const DenseTensor &logits, const DenseTensor &labels)
+    {
+        return CrossEntropyDerivative_(nullptr, logits, labels);
+    }
+
     DenseTensor ArithmetiOfDT::CrossEntropyBackward(const DenseTensor &seed, const DenseTensor &logits, const DenseTensor &label)
     {
         return CrossEntropyDerivative_(&seed, logits, label);
