@@ -65,5 +65,35 @@ namespace {
             throw std::invalid_argument("Cross-Entropy ewquires one class index per logits");
     }
 }
+
+    DenseTensor ArithmetiOfDT::CrossEntropy(const DenseTensor &logits, const DenseTensor &labels)
+    {
+        CheckLabelGeometry(logits, labels);
+        const KarnelView<const float> values = Memory_.State_->View(logits);
+        const KarnelView<const float> indicies = Memory_.State_->View(labels);
+        const size_t rows = static_cast<size_t>(logits.Rows());
+        const size_t columns = static_cast<size_t>(logits.Columns());
+        DenseTensor out = Memory_.Empty(1, 1);
+        float* result = out.WriteData();
+        const auto RowLoss___ = [=](size_t row)
+        {
+            const size_t offset = row * columns;
+            const size_t label = ClassIndex(indicies[row], columns);
+            if (label == columns) return std::numeric_limits<float>::quiet_NaN();
+            const CrossEntropyRow<float> normalizer = NormalizeLogits(values, offset, columns, label);
+            return normalizer.Loss(values[offset + label]) / static_cast<float>(rows);
+        };
+        Memory_.State_->CountUp.Reduction();
+        if (Memory_.State_->Gpu()) Memory_.State_->Submitted(Reduction::Submit(
+            Memory_.ComputeQueue(), rows, RowLoss___, result));
+        else if (!Reduction::CPU(rows, RowLoss___, *result)) throw std::runtime_error(
+            "Cross-entropy reduction failed");
+        return out;
+    }
+
+    DenseTensor ArithmetiOfDT::CrossEntropyBackward(const DenseTensor &seed, const DenseTensor &logits, const DenseTensor &label)
+    {
+        return CrossEntropyDerivative_(&seed, logits, label);
+    }
 }
 #endif
