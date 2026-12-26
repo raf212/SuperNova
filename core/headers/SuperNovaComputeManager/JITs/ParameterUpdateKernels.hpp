@@ -7,9 +7,10 @@
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
+    template<class T>
     struct AdamCoefficients final
     {
-        double Beta1, Beta2, StepSize, SecondScale, Epsilon;
+        T Beta1, Beta2, StepSize, SecondScale, Epsilon;
     };
 
     class ParameterUpdateKernels final
@@ -30,24 +31,32 @@ namespace BidirectionalInMemGraph::ComputerDetail
         };
 
         // Blocks are submitted in order. Only pairwise independent blocks may share a launch.
-        void Apply(std::span<const Block> blocks, double lr_sgd, const AdamCoefficients* adam);
-        static AdamCoefficients AdamStep(
-            double lr, double beta1, double beta2, 
-            double epsilon, uint64_t step
+        template<class T>
+        void Apply(std::span<const Block> blocks, double lr_sgd, const AdamCoefficients<T>* adam);
+
+        template<class T>
+        static AdamCoefficients<T> AdamStep(
+            T lr, T beta1, T beta2, 
+            T epsilon, uint64_t step
         );
+
+        template<class T>
         void Adam(
             DenseTensor weight, DenseTensor first, DenseTensor second,
-            const DenseTensor& gradient, const AdamCoefficients& coefficients
+            const DenseTensor& gradient, const AdamCoefficients<T>& coefficients
         );
 
     private:
-        float* MirrorView_(const ParameterUpdateKernels::Block& block, size_t elements, bool use_adam);
+        template<class T>
+        T* MirrorView_(const ParameterUpdateKernels::Block& block, size_t elements, bool use_adam);
 
         bool Conflicts_(const Block& a, const Block& b, bool use_adam);
 
+        template<class T>
         void ApplySGD_(std::span<const Block>& blocks, double lr);
 
-        void ApplyAdam_(std::span<const Block>& blocks, const AdamCoefficients* adam);
+        template<class T>
+        void ApplyAdam_(std::span<const Block>& blocks, const AdamCoefficients<T>* adam, double sgd_lr);
     #endif
     };
 

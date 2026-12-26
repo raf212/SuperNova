@@ -15,7 +15,8 @@ namespace {
             static_cast<float>(value) > 0;
     }
 
-    constexpr void ValidateCoefficients(const AdamCoefficients& adam)
+    template<class T>
+    constexpr void ValidateCoefficients(const AdamCoefficients<T>& adam)
     {
         if (!(adam.Beta1 >= 0 && adam.Beta1 < 1 && adam.Beta2 >= 0 && adam.Beta2 < 1) ||
             (adam.StepSize != 0 && !PositiveFloat(adam.StepSize)) ||
@@ -28,7 +29,8 @@ namespace {
     }
 }
 
-    AdamCoefficients ParameterUpdateKernels::AdamStep(double lr, double beta1, double beta2, double epsilon, uint64_t step)
+    template<class T>
+    AdamCoefficients<T> ParameterUpdateKernels::AdamStep(T lr, T beta1, T beta2, T epsilon, uint64_t step)
     {
         if (!step) throw std::invalid_argument("Adam step must be positive");
         if (!(beta1 >= 0 && beta1 < 1 && beta2 >= 0 && beta2 < 1))
@@ -40,8 +42,9 @@ namespace {
         return co_eff;
     }
 
+    template<class T>
     void ParameterUpdateKernels::Adam(DenseTensor weight, DenseTensor first, DenseTensor second, 
-        const DenseTensor &gradient, const AdamCoefficients &coefficients)
+        const DenseTensor &gradient, const AdamCoefficients<T> &coefficients)
     {
         ValidateCoefficients(coefficients);
         RequireSameShape(weight, gradient);
@@ -74,7 +77,7 @@ namespace {
 
 namespace {
     template<class T>
-    struct WorkPUK_
+    struct AdamWork_
     {
         KarnelView<T> Weight, First, Second;
         KarnelView<const T> Gradient;
@@ -93,7 +96,8 @@ namespace {
 
     constexpr size_t MAX_GROUP = 4;
 
-    constexpr void ApplyRequirements(double lr, const AdamCoefficients *adam)
+
+    constexpr void ApplyRequirements(double lr, const auto *adam)
     {
         if (adam) ValidateCoefficients(*adam);
         else if (!(lr >= 0 && lr <= std::numeric_limits<float>::max()) ||
@@ -102,7 +106,8 @@ namespace {
     }
 }
 
-    float* ParameterUpdateKernels::MirrorView_(const ParameterUpdateKernels::Block &block, size_t elements, bool use_adam)
+    template<class T>
+    T* ParameterUpdateKernels::MirrorView_(const ParameterUpdateKernels::Block &block, size_t elements, bool use_adam)
     {
         if (!block.Mirror.Data()) return nullptr;
         const KarnelView view = Memory_.State_->WriteView(block.Mirror);
@@ -138,13 +143,14 @@ namespace {
         return false;
     }
 
+    template<class T>
     void ParameterUpdateKernels::ApplySGD_(std::span<const Block>& blocks, double lr)
     {
         constexpr size_t SGD_GROUP = 8;
         const size_t group_limit = Memory_.State_->GroupUpdates() ? SGD_GROUP : 1;
         for (size_t start = 0; start < blocks.size();) 
         {
-            std::array<SGDWork_<float>, SGD_GROUP> items{};
+            std::array<SGDWork_<T>, SGD_GROUP> items{};
             size_t count = 0, total = 0;
             while (count < group_limit && count < blocks.size() - start) 
             {
@@ -154,7 +160,7 @@ namespace {
                 const KarnelView gradient = Memory_.State_->View(block.Gradient);
                 RequireDisJoint(block.Weight, block.Gradient);
                 const size_t elements = Elements(block.Weight.Rows(), block.Weight.Columns());
-                float* mirror = MirrorView_(block, elements, false);
+                T* mirror = MirrorView_<T>(block, elements, false);
                 const std::span preceding = blocks.subspan(start, count);
                 if (elements > (SIZE_MAX - total) || std::any_of(
                     preceding.begin(), preceding.end(), [&](const Block& other){
@@ -170,8 +176,8 @@ namespace {
             {
                 const SGDWork_ item = items[0];
                 Memory_.State_->ForEach(block.Weight.Rows(), [=](size_t row){
-                    float* weight = item.Weight.Data + (row * item.Weight.RowStride);
-                    const float* gradient = item.Gradient.Data + (row * item.Gradient.RowStride);
+                    T* weight = item.Weight.Data + (row * item.Weight.RowStride);
+                    const T* gradient = item.Gradient.Data + (row * item.Gradient.RowStride);
                     for (int64_t col = 0; col < item.Weight.Columns; col++) weight[col] -= lr * gradient[col];
                 });
             }
@@ -180,9 +186,9 @@ namespace {
                 Memory_.State_->ForEach(total, [=](size_t i){
                     size_t block = 0;
                     while (i >= items[block].End) block++;
-                    const SGDWork_<float>& item = items[block];
+                    const SGDWork_<T>& item = items[block];
                     const size_t coordinate = i - (block ? items[block -1].End : 0);
-                    float& weight = item.Weight[coordinate];
+                    T& weight = item.Weight[coordinate];
                     weight -= lr * item.Gradient[coordinate];
                     if (item.Mirror) item.Mirror[coordinate] = weight;
                 });
@@ -192,24 +198,110 @@ namespace {
         return;
     }
 
-
-
-    void ParameterUpdateKernels::Apply(std::span<const Block> blocks, double lr, const AdamCoefficients *adam)
+    template<class T>
+    void ParameterUpdateKernels::ApplyAdam_(std::span<const Block>& blocks, const AdamCoefficients<T>* adam, double sgd_lr)
     {
-        ApplyRequirements(lr, adam);
-        // Passed by value to the kernel. 
-        // There is no device pointer-table upload and the descriptor has no asynchronous host lifetime.
         const bool use_adam = adam != nullptr;
-        const float rate = static_cast<float>(adam ? adam->StepSize : lr);
-        const float first_gain = adam ? static_cast<float>(1 - adam->Beta1) : 0.0f;
-        const float second_decay = adam ? static_cast<float>(adam->Beta2) : 0.0f;
-        const float second_gain = adam ? static_cast<float>(1 - adam->Beta2) : 0.0f;
-        const float correction = adam ? static_cast<float>(adam->SecondScale) : 1.0f;
-        const float eps = adam ? static_cast<float>(adam->Epsilon) : 0.0f;
+        const T first_gain = adam ? static_cast<T>(1 - adam->Beta1) : 0.0f;
+        const T rate = static_cast<T>(adam ? adam->StepSize : sgd_lr);
+        const T second_decay = adam ? static_cast<T>(adam->Beta2) : 0.0f;
+        const T second_gain = adam ? static_cast<T>(1 - adam->Beta2) : 0.0f;
+        const T correction = adam ? static_cast<T>(adam->SecondScale) : 1.0f;
+        const T eps = adam ? static_cast<T>(adam->Epsilon) : 0.0f;
         const bool gpu = Memory_.State_->Gpu();
 
+        const size_t limit = Memory_.State_->GroupUpdates() ? MAX_GROUP : 1;
+        for (size_t start = 0; start < blocks.size();) 
+        {
+            std::array<AdamWork_<T>, MAX_GROUP> items{};
+            size_t count = 0, total = 0;
+            while (count < limit && count < (blocks.size() - start)) 
+            {
+                const Block& block = blocks[start + count];
+                RequireDisJoint(block.Weight, block.Gradient);
+                AdamWork_<T> item{Memory_.State_->WriteView(block.Weight), {}, {}, 
+                    Memory_.State_->View(block.Gradient), nullptr, 0};
+                RequireDisJoint(block.Weight, block.Gradient);
+                if (adam) 
+                {
+                    RequireDisJoint(block.Weight, block.First);
+                    RequireDisJoint(block.Weight, block.Second);
+                    item.First = Memory_.State_->WriteView(block.First);
+                    item.Second = Memory_.State_->WriteView(block.Second);
+                    RequireDisJoint(block.Weight, block.First);
+                    RequireDisJoint(block.Weight, block.Second);
+                    RequireDisJoint(block.First, block.Second);
+                    RequireDisJoint(block.First, block.Gradient);
+                    RequireDisJoint(block.Second, block.Gradient);
+                }
+                const size_t elements = Elements(block.Weight.Rows(), block.Weight.Columns());
+                item.Mirror = MirrorView_<T>(block, elements, use_adam);
+                const std::span preceding = blocks.subspan(start, count);
+                if (elements > (SIZE_MAX - total) || std::any_of(preceding.begin(), preceding.end(), [&](const Block& other){
+                    return Conflicts_(block, other, use_adam);
+                })) break;
+                total += elements;
+                item.End = total;
+                items[count++] = item;
+            }
 
-        
+            Memory_.State_->CountUp.Optimizer();
+            Memory_.State_->ForEach(total, [=](size_t i){
+                size_t block = 0;
+                while (i >= items[block].End) block++;
+                const AdamWork_<T>& item = items[block];
+                const size_t coordinate = i - (block ? items[block - 1].End : 0);
+                const T grad = item.Gradient[coordinate];
+                const T& weight = item.Weight[coordinate];
+                if (use_adam) 
+                {
+                    T& first = item.First[coordinate];
+                    T& second = item.Second[coordinate];
+                    // Match PyTorch's lerp, mul/addcmul and addcdiv boundaries.
+                    // The CUDA foreach implementation contracts the square and
+                    // parameter addition; the CPU implementation rounds those
+                    // operations separately and scales before division.
+                    first = first_gain < T{0.5} ? sycl::fma(first_gain, (grad - first), first) :
+                        sycl::fma(-(T{1} - first_gain), grad - first, grad);
+                    const float decayed = second_decay * second;
+                    second = gpu ? sycl::fma(second_gain, grad * grad, decayed) : decayed + (second_gain * grad) * grad;
+                    if (rate != 0.0f) 
+                    {
+                        if (gpu) 
+                        {
+                            // Round each intermediate to FP32 as Torch does,
+                            // avoiding backend-dependent approximate division.
+                            const float root = static_cast<float>(sycl::sqrt(static_cast<double>(second)));
+                            const float denominator = static_cast<float>(static_cast<double>(root) / correction) + eps;
+                            const float quotient = static_cast<float>(static_cast<double>(first) / denominator);
+                            weight = sycl::fma(-rate, quotient, weight);
+                        }
+                        else 
+                        {
+                            const float denominator = sycl::sqrt(second) / correction + eps;
+                            weight -= (rate * first) / denominator;
+                        }
+                    }
+                }
+                else weight -= rate * grad;
+                if (item.Mirror) item.Mirror[coordinate] = weight;
+            });
+            start += count;
+        }
+    }
+
+
+    template<class T>
+    void ParameterUpdateKernels::Apply(std::span<const Block> blocks, double sgd_lr, const AdamCoefficients<T>* adam)
+    {
+        ApplyRequirements(sgd_lr, adam);
+        const bool use_adam = adam != nullptr;
+        if (!use_adam) 
+        {
+            ApplySGD_<T>(blocks, sgd_lr);
+            return;
+        }
+        ApplyAdam_<T>(blocks, adam, sgd_lr);
     }
 
 }
