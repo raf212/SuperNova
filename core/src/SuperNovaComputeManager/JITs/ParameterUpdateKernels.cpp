@@ -44,6 +44,13 @@ namespace {
     }
 
     template<class Scalar>
+    AdamCoefficients<double> BasicParameterUpdateKernels<Scalar>::AdamStep(OptimizerDense &settings, uint64_t step)
+    {
+        return AdamStep(settings.Lr, settings.Beta1, settings.Beta2, settings.Epsilon, step);
+    }
+
+
+    template<class Scalar>
     void BasicParameterUpdateKernels<Scalar>::Adam(BasicDenseTensor<Scalar> weight, BasicDenseTensor<Scalar> first, BasicDenseTensor<Scalar> second,
         const BasicDenseTensor<Scalar> &gradient, const AdamCoefficients<double> &coefficients)
     {

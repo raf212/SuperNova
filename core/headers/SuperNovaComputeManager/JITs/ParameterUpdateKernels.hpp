@@ -5,6 +5,8 @@
 
 #include "Arithmetis.hpp"
 
+namespace BidirectionalInMemGraph::GMI::Dense {struct OptimizerDense;}
+
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
     template<class T>
@@ -16,6 +18,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
     template<class Scalar>
     class BasicParameterUpdateKernels final
     {
+        using OptimizerDense = GMI::Dense::OptimizerDense;
         using Tensor = BasicDenseTensor<Scalar>;
         BasicSyncDenseTensor<Scalar>& Memory_;
 
@@ -35,10 +38,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         // Blocks are submitted in order. Only pairwise independent blocks may share a launch.
         void Apply(std::span<const Block> blocks, double lr_sgd, const AdamCoefficients<double>* adam);
 
-        static AdamCoefficients<double> AdamStep(
-            double lr, double beta1, double beta2,
+        static AdamCoefficients<double> AdamStep(double lr, double beta1, double beta2,
             double epsilon, uint64_t step
         );
+        static AdamCoefficients<double> AdamStep(OptimizerDense& optimizer, uint64_t step);
 
         void Adam(
             Tensor weight, Tensor first, Tensor second,

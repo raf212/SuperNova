@@ -21,15 +21,15 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         using Math = ComputerDetail::BasicArithmetiOfDT<Scalar>;
         using ParamKarnels = ComputerDetail::BasicParameterUpdateKernels<Scalar>;
         using UpdateBlock = typename ParamKarnels::Block;
-        using AdamCoefficientsF32 = ComputerDetail::AdamCoefficients<double>;
+        using AdamCoefficientsF64 = ComputerDetail::AdamCoefficients<double>;
         const OptimizerDense& Settings_;
-        AdamCoefficientsF32 Global_{};
-        AdamCoefficientsF32 Coefficients(uint64_t age) const;
+        AdamCoefficientsF64 Global_{};
+        AdamCoefficientsF64 Coefficients(uint64_t age) const;
 
     public:
         BasicParameterUpdate(const OptimizerDense& settings, uint64_t step);
         void Apply(ParamKarnels& karnels, std::span<const UpdateBlock> block) const;
-        void Apply(Math& math, ParamKarnels& karnels, Tensor weight, const Tensor& gradiant, Tensor first = {},
+        void Apply(Math& math, ParamKarnels& karnels, Tensor weight, const Tensor& gradient, Tensor first = {},
             Tensor second = {}, std::span<const uint64_t> ages = {}) const;
     };
 
