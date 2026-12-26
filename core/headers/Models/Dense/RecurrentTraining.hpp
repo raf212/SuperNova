@@ -113,33 +113,41 @@ namespace BidirectionalInMemGraph::GMI::Dense
         std::vector<APC> APCs;
     };
 
-    template<ComputerDetail::TrainingInput Input>
-    class BasicRecurrentTrainer final
+    namespace Training { template<class> class BasicIndexedProjection; }
+
+    template<class Scalar>
+    class RecurrentTrainerImpl final
     {
         struct StateRnn;
         std::unique_ptr<StateRnn> State_;
 
+        using Tensor = ComputerDetail::BasicDenseTensor<Scalar>;
+        using Memory = ComputerDetail::BasicSyncDenseTensor<Scalar>;
+        using Math = ComputerDetail::BasicArithmetiOfDT<Scalar>;
+        using IndexedProjection = Training::BasicIndexedProjection<Scalar>;
+        using DeviceProjection = std::vector<std::optional<IndexedProjection>>;
+        using Tensors = std::vector<Tensor>;
     public:
-        using Scalar = ComputerDetail::TrainingScalar<Input>;
-        BasicRecurrentTrainer(RecurrentShape shape, size_t hidden_width, const RecurrentValues<Scalar>& parameters,
+        static_assert(std::is_same_v<Scalar, float> || std::is_same_v<Scalar, double>);
+        RecurrentTrainerImpl(RecurrentShape shape, size_t hidden_width, const RecurrentValues<Scalar>& parameters,
             OptimizerDense optimizer, uint64_t reserved_seed = 0);
 
-        BasicRecurrentTrainer(RecurrentShape shape, size_t hidden_width, const RecurrentValues<Scalar>& parameters,
+        RecurrentTrainerImpl(RecurrentShape shape, size_t hidden_width, const RecurrentValues<Scalar>& parameters,
             OptimizerDense optimizer, uint64_t reserved_seed, DenseMathBackend backend);
 
-        explicit BasicRecurrentTrainer(const RecurrentCheckpoint_t<Scalar>& checkpoint);
-        BasicRecurrentTrainer(const RecurrentCheckpoint_t<Scalar>& checkpoint, DenseMathBackend backend);
+        explicit RecurrentTrainerImpl(const RecurrentCheckpoint_t<Scalar>& checkpoint);
+        RecurrentTrainerImpl(const RecurrentCheckpoint_t<Scalar>& checkpoint, DenseMathBackend backend);
         // Slots are supplied in checkpoint parameter order, omitting absent biases.
         static RecurrentFabricPlan PlanFabric(const RecurrentCheckpoint_t<Scalar>& checkpoint,
             GMI::ModelId model, std::span<const uint32_t> slots);
 
         // Install the plan, open its APCs and load the physical parameter image before binding.
         // The checkpoint supplies the active order and optimizer state.
-        BasicRecurrentTrainer(std::shared_ptr<APCFinilizer> fabric, GMI::ModelId model,
+        RecurrentTrainerImpl(std::shared_ptr<APCFinilizer> fabric, GMI::ModelId model,
             const RecurrentCheckpoint_t<Scalar>& checkpoint, DenseMathBackend backend);
-        ~BasicRecurrentTrainer();
+        ~RecurrentTrainerImpl();
 
-        RecurrentResult_t<Scalar> Run(const RecurrentBatch_t<Input>& batch, DenseRunMode mode, bool return_outputs = true,
+        RecurrentResult_t<Scalar> Run(const RecurrentBatch_t<Scalar>& batch, DenseRunMode mode, bool return_outputs = true,
             bool last_prediction_only = false, bool return_loss = true, bool return_hidden = true);
 
         RecurrentCheckpoint_t<Scalar> Capture() const;
@@ -155,7 +163,18 @@ namespace BidirectionalInMemGraph::GMI::Dense
             uint64_t target_update, uint64_t deadline_update);
         bool Cancel();
         MutationStatus SetActive(uint64_t expected_revision, std::vector<size_t> active);
+
+        template<ComputerDetail::TrainingInput T>
+        RecurrentResult_t<Scalar> Run(const RecurrentBatch_t<T>& batch, DenseRunMode mode, bool return_outputs = true,
+            bool last_prediction_only = false, bool return_loss = true, bool return_hidden = true)
+        {
+            const std::vector<Scalar> inputs = ConvertTrainingValues<Scalar>(batch.Inputs);
+            const std::vector<Scalar> targets = ConvertTrainingValues<Scalar>(batch.Targets, 
+                Shape().Options.CrossEntropy);
+            const std::vector<Scalar> initial = ConvertTrainingValues<Scalar>(batch.InitialHidden);
+            return Run(RecurrentBatch_t<Scalar>{inputs, targets, batch.Steps, batch.Rows, initial, batch.CarryState},
+                mode, return_outputs, last_prediction_only, return_loss, return_hidden);
+        }
     };
 
-    using RecurrentTrainer = BasicRecurrentTrainer<float>;
 }
