@@ -8,7 +8,6 @@
 namespace  BidirectionalInMemGraph::ComputerDetail
 {
 namespace {
-    using GSCF = GemmStorage<const float>;
 
     oneapi::math::transpose Transpose(bool enabled)
     {
@@ -22,14 +21,16 @@ namespace {
         size_t A, B, C;
     };
 
-    Extents ValidateExtent(const RowMajorGemm& g, GSCF& a, GSCF& b, GemmStorage<float> c, bool full_pitch) 
+    template<class Scalar>
+    Extents ValidateExtent(const RowMajorGemm& g, GemmStorage<const Scalar>& a, GemmStorage<const Scalar>& b, GemmStorage<Scalar> c, bool full_pitch)
     {
         const Extents needed{
             GemmSpan((g.TransposeA ? g.K : g.M), (g.TransposeA ? g.M : g.K), g.LDA, full_pitch),
             GemmSpan((g.TransposeB ? g.N : g.K), (g.TransposeB ? g.K : g.N), g.LDB, full_pitch),
             GemmSpan(g.M, g.N, g.LDC, full_pitch)
         };
-        if (!a.Data || !b.Data || !c.Data || needed.A > a.AccessibleElements ||
+        if (needed.A > SIZE_MAX / sizeof(Scalar) || needed.B > SIZE_MAX / sizeof(Scalar) ||
+            needed.C > SIZE_MAX / sizeof(Scalar) || !a.Data || !b.Data || !c.Data || needed.A > a.AccessibleElements ||
             needed.B > b.AccessibleElements || needed.C > c.AccessibleElements) 
         {
             throw std::invalid_argument("oneMath GEMM exceeds its accessible storage.");
@@ -60,13 +61,14 @@ namespace {
     }
 
     // Host-pointer CPU entry point. The borrowed spans are available on return.
+    template<class Scalar>
     void HostOneMathGemm(
         sycl::queue& queue,
         const RowMajorGemm& shape,
-        GSCF a, GSCF b, GemmStorage<float> c
+        GemmStorage<const Scalar> a, GemmStorage<const Scalar> b, GemmStorage<Scalar> c
     )
     {
-        using CBF = sycl::buffer<float>;
+        using CBF = sycl::buffer<Scalar>;
         if (!queue.get_device().is_cpu()) 
         {
             throw std::invalid_argument("Host oneMath GEMM requires a CPU queue");
@@ -75,21 +77,22 @@ namespace {
         const Extents extents = ValidateExtent(shape, a, b, c, HOST_GEMM_REQUIRES_FULL_PITCH);
         const sycl::property_list flags = sycl::property_list{sycl::property::buffer::use_host_ptr{}};
         // Read-only external arrays. The buffer API's read accessors preserve A and B.
-        CBF left(const_cast<float*>(a.Data), sycl::range<1>(extents.A), flags);
-        CBF right(const_cast<float*>(b.Data), sycl::range<1>(extents.B), flags);
+        CBF left(const_cast<Scalar*>(a.Data), sycl::range<1>(extents.A), flags);
+        CBF right(const_cast<Scalar*>(b.Data), sycl::range<1>(extents.B), flags);
         left.set_write_back(false);
         right.set_write_back(false);
         CBF result(c.Data, sycl::range<1>(extents.C), flags);
         oneapi::math::blas::row_major::gemm(queue, Transpose(shape.TransposeA), Transpose(shape.TransposeB), 
-            shape.M, shape.N, shape.K, 1.0f, left, shape.LDA, 
-            right, shape.LDB, shape.Beta, result, shape.LDC);
+            shape.M, shape.N, shape.K, Scalar{1}, left, shape.LDA,
+            right, shape.LDB, static_cast<Scalar>(shape.Beta), result, shape.LDC);
         queue.wait_and_throw();
     }
 
+    template<class Scalar>
     sycl::event SubmitOneMathGemm(
         sycl::queue& queue,
         const RowMajorGemm& shape,
-        GSCF a, GSCF b, GemmStorage<float> c,
+        GemmStorage<const Scalar> a, GemmStorage<const Scalar> b, GemmStorage<Scalar> c,
         const std::vector<sycl::event>& dependencies
     )
     {
@@ -100,14 +103,22 @@ namespace {
         return oneapi::math::blas::column_major::gemm(
             queue, Transpose(shape.TransposeB), Transpose(shape.TransposeA), 
             shape.N, shape.M, shape.K, 
-            1.0f,
+            Scalar{1},
             b.Data, shape.LDB, 
             a.Data, shape.LDA, 
-            shape.Beta, 
+            static_cast<Scalar>(shape.Beta),
             c.Data, shape.LDC, dependencies
         );
     }
 
+    template void HostOneMathGemm<float>(sycl::queue&, const RowMajorGemm&,
+        GemmStorage<const float>, GemmStorage<const float>, GemmStorage<float>);
+    template sycl::event SubmitOneMathGemm<float>(sycl::queue&, const RowMajorGemm&,
+        GemmStorage<const float>, GemmStorage<const float>, GemmStorage<float>, const std::vector<sycl::event>&);
+    template void HostOneMathGemm<double>(sycl::queue&, const RowMajorGemm&,
+        GemmStorage<const double>, GemmStorage<const double>, GemmStorage<double>);
+    template sycl::event SubmitOneMathGemm<double>(sycl::queue&, const RowMajorGemm&,
+        GemmStorage<const double>, GemmStorage<const double>, GemmStorage<double>, const std::vector<sycl::event>&);
 }
 
 

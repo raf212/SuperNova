@@ -6,7 +6,6 @@
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    using GSCF = GemmStorage<const float>;
 
     enum class AccumState : uint8_t
     {
@@ -14,7 +13,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         OFF = 0
     };
 
-    void ArithmetiOfDT::Uniform(DenseTensor out, float bound, RandomStream stream)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::Uniform(BasicDenseTensor<Scalar> out, Scalar bound, RandomStream stream)
     {
         const KarnelView dest = Memory_.State_->WriteView(out);
         const size_t count = Elements(out.Rows(), out.Columns());
@@ -26,10 +26,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
     #if defined (_WIN32)
         if (Memory_.State_->Gpu()) 
         {
-            std::vector<float> values(count);
+            std::vector<Scalar> values(count);
             for (size_t i = 0; i < count; i++) 
                 values[i] = stream.UniformSample(i, -bound, bound);
-            DenseTensor staged;
+            BasicDenseTensor<Scalar> staged;
             try 
             {
                 staged = Memory_.Upload(values, out.Rows(), out.Columns());
@@ -50,13 +50,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
-    void ArithmetiOfDT::PreciseCpuGemm_(DenseTensor out, const DenseTensor& left, const DenseTensor& right, 
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::PreciseCpuGemm_(BasicDenseTensor<Scalar> out, const BasicDenseTensor<Scalar>& left, const BasicDenseTensor<Scalar>& right,
         bool accumulate, PreciseRightOperand* prepared_right)
     {
-        // Promote only the recurrent forward projections, preserving FP32 tensor storage.
+        // Promote only the recurrent forward projections, preserving tensor storage.
         // oneMath performs the reduction in FP64.
         sycl::queue& queue_c = Memory_.ComputeQueue();
-        const auto Promote___ = [](const DenseTensor& tensor, std::vector<double>& result)
+        const auto Promote___ = [](const BasicDenseTensor<Scalar>& tensor, std::vector<double>& result)
         {
             result.resize(Elements(tensor.Rows(), tensor.Columns()));
             if (tensor.ColumnStride() == 1) 
@@ -80,7 +81,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Promote___(left, a);
         if (prepared_right) 
         {
-            const DenseTensor& source = prepared_right->Source_;
+            const BasicDenseTensor<Scalar>& source = prepared_right->Source_;
             if (source.Data() != right.Data() || source.Rows() != right.Rows() || 
                 source.Columns() != right.Columns() || source.RowStride() != right.RowStride() ||
                 source.ColumnStride() != right.ColumnStride()) 
@@ -124,7 +125,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return;
     }
 
-    void ArithmetiOfDT::Gemm(DenseTensor out, const DenseTensor &left, const DenseTensor &right, 
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::Gemm(BasicDenseTensor<Scalar> out, const BasicDenseTensor<Scalar> &left, const BasicDenseTensor<Scalar> &right,
         bool accumulate, bool precise_cpu, PreciseRightOperand* prepared_right)
     {
         if (
@@ -144,10 +146,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         RequireDisJoint(out, left);
         RequireDisJoint(out, right);
 
-        if (precise_cpu && !Memory_.State_->Gpu()) PreciseCpuGemm_(out, left, right, accumulate, prepared_right);
+        if (precise_cpu && !Memory_.State_->Gpu()) return PreciseCpuGemm_(out, left, right, accumulate, prepared_right);
 
         sycl::queue& queue_c = Memory_.ComputeQueue();
-        const  auto Prepare___ = [&](const DenseTensor& input)
+        const  auto Prepare___ = [&](const BasicDenseTensor<Scalar>& input)
         {
             const bool trans = input.ColumnStride() != 1 || input.RowStride() < input.Columns();
             const int64_t rows = trans ? input.Columns() : input.Rows();
@@ -160,23 +162,23 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 return input;
             }
 
-            DenseTensor view = Memory_.Empty(input.Rows(), input.Columns());
+            BasicDenseTensor<Scalar> view = Memory_.Empty(input.Rows(), input.Columns());
             Memory_.Copy(view, input);
-            Memory_.State_->CountUp.PackedGemm(Elements(input.Rows(), input.Columns()) * sizeof(float));
+            Memory_.State_->CountUp.PackedGemm(Elements(input.Rows(), input.Columns()) * sizeof(Scalar));
             return view;
         };
 
-        const DenseTensor a = Prepare___(left);
-        const DenseTensor b = Prepare___(right);
+        const BasicDenseTensor<Scalar> a = Prepare___(left);
+        const BasicDenseTensor<Scalar> b = Prepare___(right);
         const bool trans_a = a.ColumnStride() != 1 || (a.RowStride() < a.Columns());
         const bool trans_b = b.ColumnStride() != 1 || (b.RowStride() < b.Columns());
         const bool padded = static_cast<size_t>(out.Rows()) <= (out.ExtentOfTensor() / out.RowStride());
-        DenseTensor c = padded ? out : Memory_.Empty(out.Rows(), out.Columns());
+        BasicDenseTensor<Scalar> c = padded ? out : Memory_.Empty(out.Rows(), out.Columns());
 
         if (!padded && accumulate)
         {
             Memory_.Copy(c, out);
-            Memory_.State_->CountUp.PackedGemm(Elements(out.Rows(), out.Columns()) * sizeof(float));
+            Memory_.State_->CountUp.PackedGemm(Elements(out.Rows(), out.Columns()) * sizeof(Scalar));
         }
         const RowMajorGemm geometry{
             left.Rows(), right.Columns(), left.Columns(),
@@ -186,9 +188,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
             static_cast<float>(accumulate ? AccumState::ON : AccumState::OFF) 
         };
 
-        const GSCF a_storage{a.Data(), a.ExtentOfTensor()};
-        const GSCF b_storage{b.Data(), b.ExtentOfTensor()};
-        const GemmStorage<float> c_storage{c.WriteData(), c.ExtentOfTensor()};
+        const GemmStorage<const Scalar> a_storage{a.Data(), a.ExtentOfTensor()};
+        const GemmStorage<const Scalar> b_storage{b.Data(), b.ExtentOfTensor()};
+        const GemmStorage<Scalar> c_storage{c.WriteData(), c.ExtentOfTensor()};
         Memory_.State_->CountUp.Gemm();
         if (Memory_.State_->Gpu())
         {
@@ -201,11 +203,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
         if (!padded) 
         {
             Memory_.Copy(out, c);
-            Memory_.State_->CountUp.PackedGemm(Elements(out.Rows(), out.Columns()) * sizeof(float));
+            Memory_.State_->CountUp.PackedGemm(Elements(out.Rows(), out.Columns()) * sizeof(Scalar));
         }
     }
 
-    void ArithmetiOfDT::Add(DenseTensor out, const DenseTensor &input)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::Add(BasicDenseTensor<Scalar> out, const BasicDenseTensor<Scalar> &input)
     {
         RequireSameShape(out, input);
         const KarnelView dst = Memory_.State_->WriteView(out);
@@ -217,7 +220,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
-    void ArithmetiOfDT::Tanh(DenseTensor out)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::Tanh(BasicDenseTensor<Scalar> out)
     {
         const KarnelView dst = Memory_.State_->WriteView(out);
         Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t i){
@@ -225,20 +229,21 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
-    void ArithmetiOfDT::TanhBackward(DenseTensor gradient, const DenseTensor &activation)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::TanhBackward(BasicDenseTensor<Scalar> gradient, const BasicDenseTensor<Scalar> &activation)
     {
         RequireSameShape(gradient, activation);
         const KarnelView grad = Memory_.State_->WriteView(gradient);
         const KarnelView value = Memory_.State_->View(activation);
         RequireDisJoint(gradient, activation);
         Memory_.State_->ForEach(Elements(gradient.Rows(), gradient.Columns()), [=](size_t i){
-            grad[i] *= 1.0f - value[i] * value[i];
+            grad[i] *= Scalar{1} - value[i] * value[i];
         });
     }
 
-    void ArithmetiOfDT::AddBias(DenseTensor out, const DenseTensor &bias, DenseActivation activation)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::AddBias(BasicDenseTensor<Scalar> out, const BasicDenseTensor<Scalar> &bias, DenseActivation activation)
     {
-        (void)activation;
         if (bias.Rows() != 1 || bias.Columns() != out.Columns()) 
         {
             throw std::invalid_argument("Dense bias must have one row matching the output width");
@@ -249,17 +254,18 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const size_t columns = static_cast<size_t>(out.Columns());
         RequireDisJoint(out, bias);
         Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t i){
-            const float sum = dst[i] + src[i % columns];
+            const Scalar sum = dst[i] + src[i % columns];
             switch (activation) 
             {
                 case DenseActivation::Identity: dst[i] = sum; break;
-                case DenseActivation::Relu: dst[i] = sum <= 0.0f ? 0.0f : sum; break;
+                case DenseActivation::Relu: dst[i] = sum <= Scalar{0} ? Scalar{0} : sum; break;
                 case DenseActivation::Tanh: dst[i] = sycl::tanh(sum); break;
             }
         });
     }
 
-    void ArithmetiOfDT::AddBiasPair(DenseTensor out, const DenseTensor &first, const DenseTensor &second)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::AddBiasPair(BasicDenseTensor<Scalar> out, const BasicDenseTensor<Scalar> &first, const BasicDenseTensor<Scalar> &second)
     {
         if (first.Rows() != 1 || second.Rows() != 1 || first.Columns() != out.Columns() || 
             second.Columns() != out.Columns()) 
@@ -272,13 +278,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const size_t columns = static_cast<size_t>(out.Columns());
         Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t index){
             const size_t col = index % columns;
-            const float with_first = dst[index] + left[col];
+            const Scalar with_first = dst[index] + left[col];
             dst[index] = with_first + right[col];
         });
     }
 
-    void ArithmetiOfDT::RecurrentDerivative(DenseTensor upstream, const DenseTensor hidden, 
-        const DenseTensor &recurrence, bool tanh)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::RecurrentDerivative(BasicDenseTensor<Scalar> upstream, const BasicDenseTensor<Scalar> hidden,
+        const BasicDenseTensor<Scalar> &recurrence, bool tanh)
     {
         RequireSameShape(upstream, hidden);
         RequireSameShape(upstream, recurrence);
@@ -288,14 +295,15 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const KarnelView output = Memory_.State_->View(hidden);
         const KarnelView carry = Memory_.State_->View(recurrence);
         Memory_.State_->ForEach(Elements(upstream.Rows(), upstream.Columns()), [=](size_t index){
-            const float value = output[index];
-            const float sum = dst[index] + carry[index];
-            dst[index] = tanh ? sum * (1.0f - (value * value)) : (value <= 0.0f ? 0.0f : sum);
+            const Scalar value = output[index];
+            const Scalar sum = dst[index] + carry[index];
+            dst[index] = tanh ? sum * (Scalar{1} - (value * value)) : (value <= Scalar{0} ? Scalar{0} : sum);
         });
     }
 
-    bool ArithmetiOfDT::RecurrentTemporal(DenseTensor sequence, const DenseTensor &hidden, const DenseTensor &weight, 
-        size_t batch, bool tanh, bool backward, bool title_weight, bool *tiled, DenseTensor trace_sum, DenseTensor trace_combined)
+    template<class Scalar>
+    bool BasicArithmetiOfDT<Scalar>::RecurrentTemporal(BasicDenseTensor<Scalar> sequence, const BasicDenseTensor<Scalar> &hidden, const BasicDenseTensor<Scalar> &weight,
+        size_t batch, bool tanh, bool backward, bool title_weight, bool *tiled, BasicDenseTensor<Scalar> trace_sum, BasicDenseTensor<Scalar> trace_combined)
     {
         if (tiled) *tiled = false;
         if (!Memory_.State_->Gpu() || !batch || sequence.Rows() <= 0 || 
@@ -303,17 +311,18 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         const size_t width = static_cast<size_t>(sequence.Columns());
         const size_t steps = static_cast<size_t>(sequence.Rows()) / batch;
-        if (width > 512 || steps < 2 || batch > (SIZE_MAX / width)) return false; // why 512??
+        if (steps < 2 || batch > SIZE_MAX / width) return false;
 
         sycl::queue& queue = Memory_.ComputeQueue();
         const KarnelInfoOfDT::TemporalLimits& limits = Memory_.State_->RecurrentLimits();
+        if (width > limits.Lanes || width > limits.LocalBytes / sizeof(Scalar) / 2) return false;
         const size_t state_count = 2 * width;
         // An odd local pitch avoids aligned strides between neighboring output lanes.
         // Limit the experimental tile to 64 outputs to bound shared memory per batch example.
         const size_t pitch = width | size_t{1};
         const size_t tile_count = width * pitch;
-        const bool cache = tile_count && !backward && width <= 64 && 
-            (state_count + tile_count) * sizeof(float) <= limits.LocalBytes;
+        const bool cache = title_weight && tile_count && !backward && width <= 64 &&
+            (state_count + tile_count) * sizeof(Scalar) <= limits.LocalBytes;
         if (tiled) *tiled = cache;
         if (weight.Rows() != sequence.Columns() || weight.Columns() != sequence.Columns() || 
             hidden.Columns() != sequence.Columns() || hidden.Rows() != (backward ? sequence.Rows() : static_cast<int64_t>(batch)))
@@ -325,13 +334,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const KarnelView state = Memory_.State_->View(hidden);
         // Wide forward recurrence reads adjacent output columns for each input.
         // Materialize that layout once so all timesteps issue coalesced loads.
-        const DenseTensor recurrent_weight = !backward && width > 128 ? 
+        const BasicDenseTensor<Scalar> recurrent_weight = !backward && width > 128 ?
             Memory_.Contiguous(weight.Transpose()).Transpose() : weight;
         const KarnelView matrix = Memory_.State_->View(recurrent_weight);
-        for (const DenseTensor& trace : {trace_sum, trace_combined}) 
+        for (const BasicDenseTensor<Scalar>& trace : {trace_sum, trace_combined})
         {
-            if (trace.Data()) 
+            if (trace.Data())
             {
+                RequireSameShape(sequence, trace);
                 RequireDisJoint(sequence, trace);
                 RequireDisJoint(trace, sequence);
                 RequireDisJoint(trace, hidden);
@@ -339,23 +349,23 @@ namespace BidirectionalInMemGraph::ComputerDetail
             }
         }
         if (trace_sum.Data() && trace_combined.Data()) RequireDisJoint(trace_sum, trace_combined);
-        const KarnelView<float> traced_sum = trace_sum.Data() ? Memory_.State_->WriteView(trace_sum) : KarnelView<float>{};
-        const KarnelView<float> traced_combined = trace_combined.Data() ? Memory_.State_->WriteView(trace_combined) : KarnelView<float>{};
+        const KarnelView<Scalar> traced_sum = trace_sum.Data() ? Memory_.State_->WriteView(trace_sum) : KarnelView<Scalar>{};
+        const KarnelView<Scalar> traced_combined = trace_combined.Data() ? Memory_.State_->WriteView(trace_combined) : KarnelView<Scalar>{};
 
         Memory_.State_->Submitted(queue.submit([=](sycl::handler& command){
-            sycl::local_accessor<float, 1> scratch(sycl::range<1>{state_count + (cache ? tile_count : 0)}, command);
+            sycl::local_accessor<Scalar, 1> scratch(sycl::range<1>{state_count + (cache ? tile_count : 0)}, command);
             command.parallel_for(sycl::nd_range<1>{sycl::range<1>{batch * width}, sycl::range<1>{width}}, 
             [=](sycl::nd_item<1> item)
             {
-                const size_t row = item.get_local_linear_id();
+                const size_t row = item.get_group_linear_id();
                 const size_t lane = item.get_local_linear_id();
                 const size_t batch_lane = (row * width) + lane;
                 const size_t matrix_start = lane * (backward ? matrix.ColumnStride : matrix.RowStride);
-                const size_t matrix_step = backward ? matrix.ColumnStride : matrix.RowStride;
+                const size_t matrix_step = backward ? matrix.RowStride : matrix.ColumnStride;
                 const size_t local_start = state_count + lane;
-                scratch[lane] = backward ? 0.0f : state[batch_lane];
+                scratch[lane] = backward ? Scalar{0} : state[batch_lane];
                 if (cache) for (size_t output = 0; output < width; output++) {
-                    scratch[state_count + (lane * pitch) + output] = matrix[(output * width) + lane];
+                    scratch[state_count + (lane * pitch) + output] = matrix[(lane * width) + output];
                 }
                 item.barrier(sycl::access::fence_space::local_space);
                 for (size_t offset = 0; offset < steps; offset++) 
@@ -364,21 +374,21 @@ namespace BidirectionalInMemGraph::ComputerDetail
                     const size_t to = width - from;
                     const size_t time = backward ? steps - 1 - offset : offset;
                     const size_t index = time * (batch * width) + batch_lane;
-                    float sum = 0.0f;
+                    Scalar sum = Scalar{0};
                     if (!backward || offset != 0) 
                     {
                         // Recover product and summation roundoff in a separate
-                        // FP32 correction, particularly for cancelling gradients.
-                        float correction = 0.0f;
+                        // same-precision correction, particularly for cancelling gradients.
+                        Scalar correction = Scalar{0};
                         for (size_t col = 0; col < width; col++) 
                         {
-                            const float factor = cache ? scratch[local_start + (col * pitch)] : 
+                            const Scalar factor = cache ? scratch[local_start + (col * pitch)] :
                                 matrix.Data[matrix_start + (col * matrix_step)];
-                            const float operand = scratch[from + col];
-                            const float product = operand * factor;
-                            const float residual = sycl::fma(operand, factor, -product);
-                            const float adjusted = product - correction;
-                            const float next = sum + adjusted;
+                            const Scalar operand = scratch[from + col];
+                            const Scalar product = operand * factor;
+                            const Scalar residual = sycl::fma(operand, factor, -product);
+                            const Scalar adjusted = product - correction;
+                            const Scalar next = sum + adjusted;
                             correction = ((next - sum) - adjusted) - residual;
                             sum = next;
                         }
@@ -387,25 +397,25 @@ namespace BidirectionalInMemGraph::ComputerDetail
                         // Preserve the original IEEE propagation if that assumption fails.
                         if (!sycl::isfinite(sum)) 
                         {
-                            sum = 0.0f;
+                            sum = Scalar{0};
                             for (size_t col = 0; col < width; col++) 
                             {
-                                const float factor = cache ? scratch[local_start + (col * pitch)] : 
+                                const Scalar factor = cache ? scratch[local_start + (col * pitch)] :
                                     matrix.Data[matrix_start + (col * matrix_step)];
                                 sum += scratch[from + col] * factor;
                             }
                         }
                     }
-                    const float combined = backward && !offset ? values[index] : values[index] + sum;
+                    const Scalar combined = backward && !offset ? values[index] : values[index] + sum;
                     if (traced_sum.Data) traced_sum[index] = sum;
                     if (traced_combined.Data) traced_combined[index] = combined;
-                    float value;
+                    Scalar value;
                     if (backward) 
                     {
-                        const float output = state[index];
-                        value = tanh ? combined * (1.0f - (output * output)) : (output <= 0.0f ? 0.0f : combined);
+                        const Scalar output = state[index];
+                        value = tanh ? combined * (Scalar{1} - (output * output)) : (output <= Scalar{0} ? Scalar{0} : combined);
                     }
-                    else value = tanh ? sycl::tanh(combined) : (combined <= 0.0f ? 0.0f : combined);
+                    else value = tanh ? sycl::tanh(combined) : (combined <= Scalar{0} ? Scalar{0} : combined);
                     values[index] = value;
                     scratch[to + lane] = value;
                     item.barrier(sycl::access::fence_space::local_space);
@@ -416,61 +426,66 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return true;
     }
 
-    DenseTensor ArithmetiOfDT::Relu(const DenseTensor input)
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicArithmetiOfDT<Scalar>::Relu(const BasicDenseTensor<Scalar> input)
     {
         const KarnelView src = Memory_.State_->View(input);
-        DenseTensor out = Memory_.Empty(input.Rows(), input.Columns());
+        BasicDenseTensor<Scalar> out = Memory_.Empty(input.Rows(), input.Columns());
         const KarnelView dst = Memory_.State_->WriteView(out);
         Memory_.State_->ForEach(Elements(out.Rows(), out.Columns()), [=](size_t i){
-            const float x = src[i];
-            dst[i] = (x <= 0.0f) ? 0.0f : x;
+            const Scalar x = src[i];
+            dst[i] = (x <= Scalar{0}) ? Scalar{0} : x;
         });
         return out;
     }
 
-    DenseTensor ArithmetiOfDT::ReluBakward(const DenseTensor& gradient, const DenseTensor& activation)
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicArithmetiOfDT<Scalar>::ReluBakward(const BasicDenseTensor<Scalar>& gradient, const BasicDenseTensor<Scalar>& activation)
     {
         RequireSameShape(gradient, activation);
         const KarnelView grad = Memory_.State_->View(gradient);
         const KarnelView activation_view = Memory_.State_->View(activation);
-        const DenseTensor out_view = Memory_.Empty(gradient.Rows(), gradient.Columns());
+        const BasicDenseTensor<Scalar> out_view = Memory_.Empty(gradient.Rows(), gradient.Columns());
         const KarnelView dst = Memory_.State_->WriteView(out_view);
         Memory_.State_->ForEach(Elements(out_view.Rows(), out_view.Columns()), [=](size_t i){
-            dst[i] = (activation_view[i] <= 0.0f) ? 0.0f : grad[i];
+            dst[i] = (activation_view[i] <= Scalar{0}) ? Scalar{0} : grad[i];
         });
         return out_view;
     }
 
-    void ArithmetiOfDT::ReluBackward(DenseTensor gradient, const DenseTensor &activation)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::ReluBackward(BasicDenseTensor<Scalar> gradient, const BasicDenseTensor<Scalar> &activation)
     {
         RequireSameShape(gradient, activation);
         RequireDisJoint(gradient, activation);
         const KarnelView grad = Memory_.State_->WriteView(gradient);
         const KarnelView value = Memory_.State_->View(activation);
         Memory_.State_->ForEach(Elements(gradient.Rows(), gradient.Columns()), [=](size_t i){
-            if (value[i] <= 0.0f) grad[i] = 0.0f;
+            if (value[i] <= Scalar{0}) grad[i] = Scalar{0};
         });
     }
 
-    void ArithmetiOfDT::ReluInPlace(DenseTensor activation)
+    template<class Scalar>
+    void BasicArithmetiOfDT<Scalar>::ReluInPlace(BasicDenseTensor<Scalar> activation)
     {
         const KarnelView value = Memory_.State_->WriteView(activation);
         Memory_.State_->ForEach(Elements(activation.Rows(), activation.Columns()), [=](size_t i){
-            const float input = value[i];
-            value[i] = input <= 0.0f ? 0.0f : input;
+            const Scalar input = value[i];
+            value[i] = input <= Scalar{0} ? Scalar{0} : input;
         });
     }
 
-    DenseTensor ArithmetiOfDT::SumRows(const DenseTensor &input)
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicArithmetiOfDT<Scalar>::SumRows(const BasicDenseTensor<Scalar> &input)
     {
         const KarnelView src = Memory_.State_->View(input);
-        DenseTensor out_view = Memory_.Empty(1, input.Columns());
-        float* dst = out_view.WriteData();
+        BasicDenseTensor<Scalar> out_view = Memory_.Empty(1, input.Columns());
+        Scalar* dst = out_view.WriteData();
         const size_t rows = static_cast<size_t>(input.Rows());
         const size_t columns = static_cast<size_t>(input.Columns());
         Memory_.State_->CountUp.Reduction();
         Memory_.State_->ForEach(columns, [=](size_t column){
-            float sum{};
+            Scalar sum{};
             for (size_t row = 0; row < rows; row++)
             {
                 sum += src[(row * columns) + column];
@@ -480,19 +495,20 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return out_view;
     }
 
-    DenseTensor ArithmetiOfDT::SGD(DenseTensor weigt, const DenseTensor &gradient, double lr)
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicArithmetiOfDT<Scalar>::SGD(BasicDenseTensor<Scalar> weigt, const BasicDenseTensor<Scalar> &gradient, double lr)
     {
         RequireSameShape(weigt, gradient);
         const KarnelView w = Memory_.State_->WriteView(weigt);
         const KarnelView g = Memory_.State_->View(gradient);
-        if (!(lr >= 0 && lr <= std::numeric_limits<float>::max())) 
+        if (!(lr >= 0 && lr <= std::numeric_limits<Scalar>::max()))
         {
             throw std::invalid_argument("Invalid learning rate");
         }
-        const float lr_f = static_cast<float>(lr);
+        const Scalar lr_f = static_cast<Scalar>(lr);
         if (lr != 0 && lr_f == 0) 
         {
-            throw std::invalid_argument("Learning rate underflows fp32");   
+            throw std::invalid_argument("Learning rate underflows tensor precision");
         }
         RequireDisJoint(weigt, gradient);
         Memory_.State_->CountUp.Optimizer();
@@ -501,5 +517,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
         return weigt;
     }
+}
+#endif
+#if defined (SN_ONEMATH_ENABLED)
+namespace BidirectionalInMemGraph::ComputerDetail
+{
+    template class BasicArithmetiOfDT<float>;
+    template class BasicArithmetiOfDT<double>;
 }
 #endif

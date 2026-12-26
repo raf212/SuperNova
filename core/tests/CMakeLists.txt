@@ -16,6 +16,7 @@ set_target_properties(SuperNovaTests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAK
 # Keep the suite name, test source, and CTest name in sync.
 set(test_sources
     #Model-tests
+    "${CMAKE_CURRENT_SOURCE_DIR}/Models/DensePrecisionTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelIR/DenseModelIRTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/ModelIR/DensePassTests.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/Models/GHGF/graph_mutation.cpp"

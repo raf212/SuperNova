@@ -42,14 +42,17 @@ namespace BidirectionalInMemGraph::GMI::Dense
         bool operator == (const OptimizerDense&) const = default;
     };
 
-    struct DenseBatch final
+    template<ComputerDetail::TrainingInput T>
+    struct DenseBatch_t final
     {
-        std::span<const float> Inputs;
+        std::span<const T> Inputs;
         // MSE uses dense target rows. Cross-entropy uses one exactly represented
         // integer class index per row, validated before admission.
-        std::span<const float> Targets;
+        std::span<const T> Targets;
         size_t Rows{}, InputWidth{}, OutputWidth{};
     };
+
+    using DenseBatch = DenseBatch_t<float>;
 
     template<class T>
     struct MomentImageDense
@@ -66,8 +69,8 @@ namespace BidirectionalInMemGraph::GMI::Dense
         size_t Rows{}, Columns{};
         std::vector<T> Prediction;
         std::optional<T> Loss;
-        std::vector<TensorValueF32> Gradients;
-        std::vector<float> InputGradient;
+        std::vector<ComputerDetail::TensorValue<T>> Gradients;
+        std::vector<T> InputGradient;
     };
 
     template<class T>
@@ -80,21 +83,23 @@ namespace BidirectionalInMemGraph::GMI::Dense
         std::vector<MomentImageDense<T>> Moments{};
     };
 
-    class DenseTrainer final
+    template<ComputerDetail::TrainingInput Input>
+    class BasicDenseTrainer final
     {
         struct StateFnn;
         std::unique_ptr<StateFnn> State_;
     public:
-        DenseTrainer(std::shared_ptr<APCFinilizer> fabric, uint32_t instance, DenseMutationConfig config,
+        using Scalar = ComputerDetail::TrainingScalar<Input>;
+        BasicDenseTrainer(std::shared_ptr<APCFinilizer> fabric, uint32_t instance, DenseMutationConfig config,
             ProgramDense program, OptimizerDense optimizer, DenseMathBackend backend,
-            const TrainingCheckpointDense_t<float>* restore = nullptr);
-        ~DenseTrainer();
+            const TrainingCheckpointDense_t<Scalar>* restore = nullptr);
+        ~BasicDenseTrainer();
 
-        RunResultDense_t<float> Run(const DenseBatch& batch, DenseRunMode mode, bool prediction = true, bool loss = true);
-        std::vector<TensorValueF32> ReadParameters();
-        void WarmUp(const DenseBatch& batch);
+        RunResultDense_t<Scalar> Run(const DenseBatch_t<Input>& batch, DenseRunMode mode, bool prediction = true, bool loss = true);
+        std::vector<ComputerDetail::TensorValue<Scalar>> ReadParameters();
+        void WarmUp(const DenseBatch_t<Input>& batch);
 
-        TrainingCheckpointDense_t<float> Capture();
+        TrainingCheckpointDense_t<Scalar> Capture();
 
         void ResetStats(bool enabled);
         DenseExecutionStats Stats() const;
@@ -109,4 +114,5 @@ namespace BidirectionalInMemGraph::GMI::Dense
         MutationStatus AdvanceUpdate();
         bool Cancel();
     };
+    using DenseTrainer = BasicDenseTrainer<float>;
 }

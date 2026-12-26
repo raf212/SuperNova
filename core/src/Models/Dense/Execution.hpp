@@ -14,12 +14,15 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
     void Require(bool condition, const char* messege);
 
     size_t Elements(size_t rows, size_t columns);
-    void Download(Memory& memory, const Tensor& tensor, std::vector<float>& output);
-    void CheckGradient(const TensorDescription& parameter, const Tensor& gradient);
+    template<class Scalar>
+    void Download(ComputerDetail::BasicSyncDenseTensor<Scalar>& memory, const ComputerDetail::BasicDenseTensor<Scalar>& tensor, std::vector<Scalar>& output);
+    template<class Scalar>
+    void CheckGradient(const TensorDescription& parameter, const ComputerDetail::BasicDenseTensor<Scalar>& gradient);
 
     // Each revision owns immutable descriptors. Cache indexes and copies of metadata only.
     // APC pointers are borrowed from the admitted pass.
-    struct Layout final
+    template<class Scalar>
+    struct BasicLayout final
     {
         using TileIndexes = std::vector<size_t>;
         struct Binding 
@@ -43,13 +46,20 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         std::vector<TileCoverage> Coverage;
         std::vector<bool> FitsPackingBudget;
         bool GroupPacks{};
-        Layout(const DensePass& pass, const Memory& memory);
+        BasicLayout(const DensePass& pass, const ComputerDetail::BasicSyncDenseTensor<Scalar>& memory);
     };
 
-    Tensor ReadParameter(const DensePass& pass, const Layout& layout, size_t tensor, Memory& memory);
+    using Layout = BasicLayout<float>;
 
-    class Execution final 
+    template<class Scalar>
+    ComputerDetail::BasicDenseTensor<Scalar> ReadParameter(const DensePass& pass, const BasicLayout<Scalar>& layout, size_t tensor, ComputerDetail::BasicSyncDenseTensor<Scalar>& memory);
+
+    template<class Scalar>
+    class BasicExecution final
     {
+        using Tensor = ComputerDetail::BasicDenseTensor<Scalar>;
+        using Memory = ComputerDetail::BasicSyncDenseTensor<Scalar>;
+        using Math = ComputerDetail::BasicArithmetiOfDT<Scalar>;
     public:
         using ExecutionSchedules = ComputerDetail::ExecutionSchedules;
         struct Value 
@@ -76,12 +86,13 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         Schedule Compile(size_t outputs, bool loss = true) const;
 
     public:
-        explicit Execution(ProgramDense program);
+        explicit BasicExecution(ProgramDense program);
 
         bool UsesClassTargets() const noexcept;
         const ProgramDense& Program() const noexcept {return Program_;}
         void ValidateParameters(const ModelSnapshot& snapshot) const;
-        std::vector<Tensor> Run(const DensePass& pass, const Layout& layout, const DenseBatch& batch, 
+        std::vector<Tensor> Run(const DensePass& pass, const BasicLayout<Scalar>& layout, const DenseBatch_t<Scalar>& batch,
             DenseRunMode mode, Memory& memory, Math& math, bool loss = true);
     };
+    using Execution = BasicExecution<float>;
 }

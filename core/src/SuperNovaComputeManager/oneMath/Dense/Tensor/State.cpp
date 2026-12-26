@@ -17,12 +17,13 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return static_cast<size_t>(rows * columns);
     }
 
-    void ValidateStorage(const DenseTensor& tensor)
+    template<class Scalar>
+    void ValidateStorage(const BasicDenseTensor<Scalar>& tensor)
     {
         (void)Elements(tensor.Rows(), tensor.Columns());
         if (!tensor.Data() || tensor.RowStride() <= UNSIGNED_ZERO ||
             tensor.ColumnStride() <= UNSIGNED_ZERO ||
-            tensor.ExtentOfTensor() == UNSIGNED_ZERO || tensor.ExtentOfTensor() > (SIZE_MAX / sizeof(float))) 
+            tensor.ExtentOfTensor() == UNSIGNED_ZERO || tensor.ExtentOfTensor() > (SIZE_MAX / sizeof(Scalar)))
         {
             throw std::invalid_argument("Invalid Dense tensor storage");
         }
@@ -39,9 +40,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
             throw std::invalid_argument("Dense tensor exceeds its storage.");
         }
     }
+    template void ValidateStorage(const BasicDenseTensor<float>& tensor);
+    template void ValidateStorage(const BasicDenseTensor<double>& tensor);
 
 #if defined (SN_ONEMATH_ENABLED)
-    bool IsContiguous(const DenseTensor& tensor) noexcept
+    template<class Scalar>
+    bool IsContiguous(const BasicDenseTensor<Scalar>& tensor) noexcept
     {
         return tensor.ColumnStride() == 1 && 
         (
@@ -50,21 +54,23 @@ namespace BidirectionalInMemGraph::ComputerDetail
         );
     }
 
-    bool OverLap(const DenseTensor& a, const DenseTensor& b)
+    template<class Scalar>
+    bool OverLap(const BasicDenseTensor<Scalar>& a, const BasicDenseTensor<Scalar>& b)
     {
         if (OneMathInfo::IsGPU(a.Device()) != OneMathInfo::IsGPU(b.Device())) return false;
         const uintptr_t start_a = reinterpret_cast<uintptr_t>(a.Data());
         const uintptr_t start_b = reinterpret_cast<uintptr_t>(b.Data());
-        const auto bytes = [](const DenseTensor& t) -> size_t
+        const auto bytes = [](const BasicDenseTensor<Scalar>& t) -> size_t
         {
             return (static_cast<size_t>(t.Rows() - 1) * t.RowStride() +
-                static_cast<size_t>(t.Columns() - 1) * t.ColumnStride() + 1) * sizeof(float);
+                static_cast<size_t>(t.Columns() - 1) * t.ColumnStride() + 1) * sizeof(Scalar);
         };
         return  start_a <= start_b ? (start_b - start_a) < bytes(a) : 
             (start_a - start_b) < bytes(b);
     }
 
-    void RequireDisJoint(const DenseTensor& out, const DenseTensor& input)
+    template<class Scalar>
+    void RequireDisJoint(const BasicDenseTensor<Scalar>& out, const BasicDenseTensor<Scalar>& input)
     {
         if (OverLap(out, input)) 
         {
@@ -77,7 +83,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
 #if defined (SN_ONEMATH_ENABLED)
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-    const KarnelInfoOfDT::TemporalLimits& SyncDenseTensor::StateOfADT::RecurrentLimits()
+    template<class Scalar>
+    const KarnelInfoOfDT::TemporalLimits& BasicSyncDenseTensor<Scalar>::StateOfADT::RecurrentLimits()
     {
         if (!Device_.Limits)
         {
@@ -92,7 +99,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return *Device_.Limits;
     }
 
-    sycl::queue& SyncDenseTensor::StateOfADT::ComputeQueue()
+    template<class Scalar>
+    sycl::queue& BasicSyncDenseTensor<Scalar>::StateOfADT::ComputeQueue()
     {
         if (!Device_.Queue || (Gpu() && (
             !Device_.BoundGPUQueue || !Device_.SameQueue()
@@ -100,14 +108,15 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return *Device_.Queue;
     }
 
-    KarnelView<const float> SyncDenseTensor::StateOfADT::View(const DenseTensor& tensor) const
+    template<class Scalar>
+    KarnelView<const Scalar> BasicSyncDenseTensor<Scalar>::StateOfADT::View(const BasicDenseTensor<Scalar>& tensor) const
     {
         if (OneMathInfo::IsGPU(tensor.Device()) != Gpu()) 
         {
             throw std::invalid_argument("Dense tensor residensy differs from selected baclend");
         }
         ValidateStorage(tensor);
-        const KarnelView<const float> view{tensor.Data(), tensor.Columns(), 
+        const KarnelView<const Scalar> view{tensor.Data(), tensor.Columns(),
             tensor.RowStride(), tensor.ColumnStride(), IsContiguous(tensor)};
 
         if (Gpu()) 
@@ -133,9 +142,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return view;
     }
 
-    KarnelView<float> SyncDenseTensor::StateOfADT::WriteView(const DenseTensor& tensor) const
+    template<class Scalar>
+    KarnelView<Scalar> BasicSyncDenseTensor<Scalar>::StateOfADT::WriteView(const BasicDenseTensor<Scalar>& tensor) const
     {
-        const KarnelView<const float> view = View(tensor);
+        const KarnelView<const Scalar> view = View(tensor);
         const int64_t divisor = std::gcd(tensor.RowStride(), tensor.ColumnStride());
         if (
             (tensor.Rows() - 1) >= (tensor.ColumnStride() / divisor) &&
@@ -148,9 +158,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
             view.ColumnStride, view.Contiguous};
     }
 
-    void SyncDenseTensor::StateOfADT::TrimScratch()
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::StateOfADT::TrimScratch()
     {
-        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStats::IdleByteBudget/ sizeof(float));
+        constexpr size_t IDLE_FLOAT_BUDGET = (ArenaStats::IdleByteBudget/ sizeof(Scalar));
         if (Arena_.Bytes <= ArenaStats::IdleByteBudget) return;
         size_t remaining = IDLE_FLOAT_BUDGET;
         std::erase_if(Arena_.Allocation, [&](const auto& entry){
@@ -160,14 +171,16 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 remaining -= entry.first;
                 return false;
             }
-            Arena_.Bytes -= entry.first * sizeof(float);
+            Arena_.Bytes -= entry.first * sizeof(Scalar);
             Instrumentation_.Counters.Storage.ArenaBytes = Instrumentation_.Enabled ? Arena_.Bytes : 0;
             return true;
         });
     }
 
-    std::shared_ptr<void> SyncDenseTensor::StateOfADT::Allocate(size_t count) 
+    template<class Scalar>
+    std::shared_ptr<void> BasicSyncDenseTensor<Scalar>::StateOfADT::Allocate(size_t count)
     {
+        if (count > SIZE_MAX / sizeof(Scalar)) throw std::length_error("Dense allocation exceeds address space");
         for (auto fit = Arena_.Allocation.lower_bound(count); 
             fit != Arena_.Allocation.end(); fit++) 
         {
@@ -178,7 +191,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 return fit->second;
             }
         }
-        if (count > ((SIZE_MAX - Arena_.Bytes) / sizeof(float))) 
+        if (count > ((SIZE_MAX - Arena_.Bytes) / sizeof(Scalar)))
         {
             throw std::bad_alloc{};
         }
@@ -186,7 +199,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         if (Gpu()) 
         {
             const sycl::queue queue = ComputeQueue();
-            float* f_ptr = sycl::malloc_device<float>(count, queue);
+            Scalar* f_ptr = sycl::malloc_device<Scalar>(count, queue);
             if (!f_ptr) throw std::bad_alloc{};
             owner = std::shared_ptr<void>(f_ptr, [queue](void* data){
                 sycl::free(data, queue);
@@ -194,12 +207,12 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         else 
         {
-            owner = std::shared_ptr<void>(new float[count], [](void* data){
-                delete []  static_cast<float*>(data);
+            owner = std::shared_ptr<void>(new Scalar[count], [](void* data){
+                delete []  static_cast<Scalar*>(data);
             });
         }
         Arena_.Allocation.emplace(count, owner);
-        Arena_.Bytes += count * sizeof(float);
+        Arena_.Bytes += count * sizeof(Scalar);
         if (Instrumentation_.Enabled) 
         {
             ++Instrumentation_.Counters.Storage.ArenaAllocations;
@@ -269,5 +282,29 @@ namespace BidirectionalInMemGraph::ComputerDetail
     }
 
 
+}
+#endif
+
+#if defined (SN_ONEMATH_ENABLED)
+namespace BidirectionalInMemGraph::ComputerDetail
+{
+    template bool IsContiguous(const BasicDenseTensor<float>& tensor) noexcept;
+    template bool OverLap(const BasicDenseTensor<float>& a, const BasicDenseTensor<float>& b);
+    template void RequireDisJoint(const BasicDenseTensor<float>& out, const BasicDenseTensor<float>& input);
+    template bool IsContiguous(const BasicDenseTensor<double>& tensor) noexcept;
+    template bool OverLap(const BasicDenseTensor<double>& a, const BasicDenseTensor<double>& b);
+    template void RequireDisJoint(const BasicDenseTensor<double>& out, const BasicDenseTensor<double>& input);
+    template const KarnelInfoOfDT::TemporalLimits& BasicSyncDenseTensor<float>::StateOfADT::RecurrentLimits();
+    template sycl::queue& BasicSyncDenseTensor<float>::StateOfADT::ComputeQueue();
+    template KarnelView<const float> BasicSyncDenseTensor<float>::StateOfADT::View(const BasicDenseTensor<float>& tensor) const;
+    template KarnelView<float> BasicSyncDenseTensor<float>::StateOfADT::WriteView(const BasicDenseTensor<float>& tensor) const;
+    template void BasicSyncDenseTensor<float>::StateOfADT::TrimScratch();
+    template std::shared_ptr<void> BasicSyncDenseTensor<float>::StateOfADT::Allocate(size_t count);
+    template const KarnelInfoOfDT::TemporalLimits& BasicSyncDenseTensor<double>::StateOfADT::RecurrentLimits();
+    template sycl::queue& BasicSyncDenseTensor<double>::StateOfADT::ComputeQueue();
+    template KarnelView<const double> BasicSyncDenseTensor<double>::StateOfADT::View(const BasicDenseTensor<double>& tensor) const;
+    template KarnelView<double> BasicSyncDenseTensor<double>::StateOfADT::WriteView(const BasicDenseTensor<double>& tensor) const;
+    template void BasicSyncDenseTensor<double>::StateOfADT::TrimScratch();
+    template std::shared_ptr<void> BasicSyncDenseTensor<double>::StateOfADT::Allocate(size_t count);
 }
 #endif

@@ -41,6 +41,20 @@ namespace
 
 BOOST_AUTO_TEST_SUITE(graph_mutation)
 
+BOOST_FIXTURE_TEST_CASE(binary_training_input_precision, GraphFixture)
+{
+    GHGFLearningConfig learning{};
+    // This fixture enables structural learning, which owns both coupling updates.
+    learning.HCouplingLearningRate = 0;
+    learning.VCouplingLearningRate = 0;
+    const std::array<uint8_t, 1> binary{1};
+    const std::array<float, 2> oversized{0, 1};
+    const std::array<double, 1> invalid{1.0 + 1e-10};
+    BOOST_CHECK(!TrainModelNONVectorized(2, std::span<const float>{oversized}, learning));
+    BOOST_CHECK(!TrainModelNONVectorized(1, std::span<const double>{invalid}, learning));
+    BOOST_CHECK(TrainModelNONVectorized(1, std::span<const uint8_t>{binary}, learning));
+}
+
 BOOST_FIXTURE_TEST_CASE(add_replace_remove_preserves_couplings_and_rejects_stale_edits, GraphFixture)
 {
     const auto initial = Snapshot();

@@ -68,7 +68,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     struct DenseExecutionPolicy
     {
-        friend class SyncDenseTensor;
+        template<class> friend class BasicSyncDenseTensor;
     private:
         GemmStrategyD Gemm_ = GemmStrategyD::Auto;
         RecurrentStratagyD Recurrent_ = RecurrentStratagyD::Auto;

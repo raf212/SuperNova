@@ -7,7 +7,8 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
     using ComputerDetail::OneMathInfo;
 
-    IndexedProjection::IndexedProjection(size_t start, size_t rows, size_t 
+    template<class Scalar>
+    BasicIndexedProjection<Scalar>::BasicIndexedProjection(size_t start, size_t rows, size_t
         columns, size_t stride, size_t extent) :
         Extent_(extent), Count_(Elements(rows, columns)), 
         Start_(start), RowStride_(stride), RowColumns_(columns)
@@ -16,7 +17,8 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             (rows - 1) <= (extent - start - columns) / stride, "Dense rectangle exceeds its physical extent");
     }
 
-    IndexedProjection::IndexedProjection(Memory& memory, std::vector<size_t> offsets, 
+    template<class Scalar>
+    BasicIndexedProjection<Scalar>::BasicIndexedProjection(Memory& memory, std::vector<size_t> offsets,
         size_t extent, ComputerDetail::DenseMathBackend backend) :
         Offsets_(std::move(offsets)), Extent_(extent), Count_(Offsets_.size())
     {
@@ -39,7 +41,8 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         Queue_->memcpy(pointer, Offsets_.data(), (Offsets_.size() * sizeof(size_t))).wait_and_throw();
     }
 
-    Tensor IndexedProjection::BorrowRectangle(const Tensor &physical, size_t rows, size_t columns) const
+    template<class Scalar>
+    ComputerDetail::BasicDenseTensor<Scalar> BasicIndexedProjection<Scalar>::BorrowRectangle(const Tensor &physical, size_t rows, size_t columns) const
     {
         Require(IsRectangular() && Elements(rows, columns) == Count_ && 
             (IsContiguous() || columns == RowColumns_), "Invalid rectangular dense projection geometry");
@@ -51,16 +54,20 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             (full.ExtentOfTensor() - start), full.Device());
     }
 
-    void IndexedProjection::Gather(Memory &memory, const Tensor &physical, const Tensor &compact) const 
+    template<class Scalar>
+    void BasicIndexedProjection<Scalar>::Gather(Memory &memory, const Tensor &physical, const Tensor &compact) const
     {
         Transfer<false>(memory, physical, compact);
-        memory.CountProjection(Count_ * sizeof(float));
+        memory.CountProjection(Count_ * sizeof(Scalar));
     }
 
-    void IndexedProjection::Scatter(Memory &memory, const Tensor &physical, const Tensor &compact) const
+    template<class Scalar>
+    void BasicIndexedProjection<Scalar>::Scatter(Memory &memory, const Tensor &physical, const Tensor &compact) const
     {
         Transfer<true>(memory, physical, compact);
-        memory.CountProjection(Count_ * sizeof(float));
+        memory.CountProjection(Count_ * sizeof(Scalar));
     }
 
+    template class BasicIndexedProjection<float>;
+    template class BasicIndexedProjection<double>;
 }

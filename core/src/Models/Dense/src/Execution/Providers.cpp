@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-#include "../../Execution.hpp"
+#include "../../Optimizer.hpp"
 #include "../../../../SuperNovaComputeManager/oneMath/Dense/Policy.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense::Training
@@ -14,26 +14,30 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
     size_t Elements(size_t rows, size_t columns)
     {
         Require(rows && columns && rows <= std::numeric_limits<int64_t>::max() / columns &&
-                rows <= SIZE_MAX / sizeof(float) / columns,
+                rows <= SIZE_MAX / sizeof(double) / columns,
                 "Invalid Dense matrix size.");
         return rows * columns;
     }
 
-    void Download(Memory& memory, const Tensor& tensor, std::vector<float>& output)
+    template<class Scalar>
+    void Download(ComputerDetail::BasicSyncDenseTensor<Scalar>& memory, const ComputerDetail::BasicDenseTensor<Scalar>& tensor, std::vector<Scalar>& output)
     {
         output.resize(Elements(tensor.Rows(), tensor.Columns()));
         memory.Download(tensor, output);
     }
 
-    void CheckGradient(const TensorDescription& parameter, const Tensor& gradient)
+    template<class Scalar>
+    void CheckGradient(const TensorDescription& parameter, const ComputerDetail::BasicDenseTensor<Scalar>& gradient)
     {
+        Require(parameter.Shape.size() == 1 || parameter.Shape.size() == 2, "Invalid gradient rank");
         const bool bias = parameter.Shape.size() == 1;
         Require(gradient.Data() && gradient.Rows() == (bias ? 1u : parameter.Shape[0]) && 
             gradient.Columns() == (bias ? parameter.Shape[0] : parameter.Shape[1]), 
             "AOT gradient differs from current parameter geometry.");
     }
 
-    Layout::Layout(const DensePass& pass, const Memory& memory) :
+    template<class Scalar>
+    BasicLayout<Scalar>::BasicLayout(const DensePass& pass, const ComputerDetail::BasicSyncDenseTensor<Scalar>& memory) :
         Revision(pass.model.StructureRevision), Tiles(pass.model.DenseIR.Tensors.size()),
         Extents(pass.Segments.size()), Bindings(Tiles.size()), Updates(Tiles.size()), 
         Coverage(Tiles.size()), FitsPackingBudget(Tiles.size()), GroupPacks(memory.Policy().GroupPacks(memory.Profile()))
@@ -47,6 +51,9 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         for (size_t i = 0; i < pass.Regions.size(); i++) 
         {
             const DenseResidentRegion& region = pass.Regions[i];
+            constexpr auto dtype = std::is_same_v<Scalar, double> ? SD::DataTypeOfMacroColumn::FLOAT64_T : SD::DataTypeOfMacroColumn::FLOAT32_T;
+            Require(region.Data && region.Bytes && region.Bytes % sizeof(Scalar) == 0 &&
+                region.DType == dtype, "Dense region differs from tensor precision");
             regions.emplace_back(RegionKey{region.APC.Slot, region.Region}, i);
             addresses.emplace_back(reinterpret_cast<std::uintptr_t>(region.Data), region.Bytes);
         }
@@ -60,8 +67,11 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             Require(owner != addresses.begin(), "Dense tile has no region");
             --owner;
             const uint64_t offset = address - owner->first;
-            Require(offset < owner->second && offset % sizeof(float) == 0, "Dense tile exceeds its region.");
-            Extents[i] = (owner->second - offset) / sizeof(float);
+            Require(offset < owner->second && address % alignof(Scalar) == 0 && offset % sizeof(Scalar) == 0, "Dense tile exceeds its region.");
+            Extents[i] = (owner->second - offset) / sizeof(Scalar);
+            Require(tile.Rows && tile.Columns && tile.LeadingDimension >= tile.Columns &&
+                uint64_t{tile.Rows - 1} * tile.LeadingDimension + tile.Columns <= Extents[i],
+                "Dense tile exceeds the owner extent");
             Tiles.at(tile.Tensor).push_back(i);
         }
         for (size_t i = 0; i < Bindings.size(); i++) 
@@ -81,7 +91,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
                 Require(owner != regions.end() && owner->first == key, "Dense binding has no region");
                 const size_t region = owner->second;
                 Require(apc.Generation == pass.Regions[region].APC.Generation &&
-                    uint64_t{binding.APCOffset} + binding.ElementCount <= (pass.Regions[region].Bytes / sizeof(float)), 
+                    uint64_t{binding.APCOffset} + binding.ElementCount <= (pass.Regions[region].Bytes / sizeof(Scalar)),
                     "Dense binding exceeds its generation checked region");
                 if (!dest.empty()) 
                 {
@@ -102,8 +112,14 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
                 const DenseSegment& first = pass.Segments[Tiles[i].front()];
                 const bool complete = Tiles[i].size() == 1 && first.FirstRow == 0 && first.FirstColumn == 0 &&
                     first.Rows == tensor.Shape[0] && first.Columns == tensor.Shape[1];
-                const size_t bytes = Elements(tensor.Shape[0], tensor.Shape[1] * sizeof(float));
-                if (!complete && bytes <= budget) FitsPackingBudget[i] = true; budget -= bytes;
+                const size_t count = Elements(tensor.Shape[0], tensor.Shape[1]);
+                Require(count <= SIZE_MAX / sizeof(Scalar), "Dense parameter exceeds address space");
+                const size_t bytes = count * sizeof(Scalar);
+                if (!complete && bytes <= budget)
+                {
+                    FitsPackingBudget[i] = true;
+                    budget -= bytes;
+                }
                 Coverage[i].FullRows = Coverage[i].FullColumns = true;
                 for (const size_t idx : Tiles[i]) 
                 {
@@ -143,53 +159,57 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 namespace {
     using Op = Opcode;
     using ComputerDetail::DenseActivation;
-    using Value = Execution::Value;
+    template<class Scalar>
+    using Value = typename BasicExecution<Scalar>::Value;
 
-    Tensor BorrowTile(const DenseSegment& tile, size_t extent, ComputerDetail::DenseMathBackend device)
+    template<class Scalar>
+    ComputerDetail::BasicDenseTensor<Scalar> BorrowTile(const DenseSegment& tile, size_t extent, ComputerDetail::DenseMathBackend device)
     {
-        return Memory::Borrow(static_cast<const float*>(tile.Data), tile.Rows,
+        return ComputerDetail::BasicSyncDenseTensor<Scalar>::Borrow(static_cast<const Scalar*>(tile.Data), tile.Rows,
             tile.Columns, tile.LeadingDimension, extent, device);
     }
 
-    const Tensor& Material(const Value& val)
+    template<class Scalar>
+    const ComputerDetail::BasicDenseTensor<Scalar>& Material(const Value<Scalar>& val)
     {
         Require(val.View.Data() != nullptr, "Expected a Dense intermediate tensor.");
         return val.View;
     }
 
-    Tensor Multiply(const Value& left, const Value& right, const DensePass& pass, const Layout& layout, 
-        Memory& memory, Math& math, std::vector<Tensor>& packed_weights)
+    template<class Scalar>
+    ComputerDetail::BasicDenseTensor<Scalar> Multiply(const Value<Scalar>& left, const Value<Scalar>& right, const DensePass& pass, const BasicLayout<Scalar>& layout,
+        ComputerDetail::BasicSyncDenseTensor<Scalar>& memory, ComputerDetail::BasicArithmetiOfDT<Scalar>& math, std::vector<ComputerDetail::BasicDenseTensor<Scalar>>& packed_weights)
     {
         using ComputerDetail::DenseGemmPath;
 
         if (left.View.Data() && right.View.Data())
         {
             Require(left.View.Columns() == right.View.Rows(), "Dense GEMM dimensions differ");
-            Tensor out = memory.Empty(left.View.Rows(), right.View.Columns());
+            ComputerDetail::BasicDenseTensor<Scalar> out = memory.Empty(left.View.Rows(), right.View.Columns());
             math.Gemm(out, left.View, right.View, false);
             return out;
         }
 
         const bool tiled_left = left.Parameter != NO_TENSOR;
-        const Value& weight = tiled_left ? left : right;
-        const Tensor& dense = Material(tiled_left ? right : left);
+        const Value<Scalar>& weight = tiled_left ? left : right;
+        const ComputerDetail::BasicDenseTensor<Scalar>& dense = Material<Scalar>(tiled_left ? right : left);
         const std::vector<uint32_t>& dims = pass.model.DenseIR.Tensors.at(weight.Parameter).Shape;
         Require(dims.size() == 2, "Dense GEMM requires a rank-two APC weight.");
-        const uint32_t rows = dims[weight.Transposed ? 0 : 1];
+        const uint32_t rows = dims[weight.Transposed ? 1 : 0];
         const uint32_t columns = dims[weight.Transposed ? 0 : 1];
         Require(tiled_left ? columns == dense.Rows() : rows == dense.Columns(), 
             "APC weight and dense GEMM dimensions differ");
-        const Layout::TileIndexes& tiles = layout.Tiles[weight.Parameter];
+        const typename BasicLayout<Scalar>::TileIndexes& tiles = layout.Tiles[weight.Parameter];
         if (tiles.size() == 1) 
         {
             const size_t index = tiles.front();
             const DenseSegment& tile = pass.Segments[index];
-            Tensor operand = BorrowTile(tile, layout.Extents[index], dense.Device());
+            ComputerDetail::BasicDenseTensor<Scalar> operand = BorrowTile<Scalar>(tile, layout.Extents[index], dense.Device());
             if (weight.Transposed) operand = operand.Transpose();
             if (tile.FirstRow == 0 && tile.FirstColumn == 0 && 
                 operand.Rows() == rows && operand.Columns() == columns)
             {
-                const Tensor out = memory.Empty(tiled_left ? rows : dense.Rows(), 
+                const ComputerDetail::BasicDenseTensor<Scalar> out = memory.Empty(tiled_left ? rows : dense.Rows(),
                     tiled_left ? dense.Columns() : columns);
                 memory.CountGemmPath(ComputerDetail::DenseGemmPath::Single, 1);
                 if (tiled_left) math.Gemm(out, operand, dense, false);
@@ -202,20 +222,20 @@ namespace {
         const size_t batch = tiled_left ? dense.Columns() : dense.Rows();
         const bool pack = layout.FitsPackingBudget[weight.Parameter] && memory.Policy().Pack(
             rows, columns, batch, memory.Profile(), tiles.size());
-        const Layout::TileCoverage coverage = layout.Coverage[weight.Parameter];
+        const typename BasicLayout<Scalar>::TileCoverage coverage = layout.Coverage[weight.Parameter];
         const bool beta = !(tiled_left != weight.Transposed ? coverage.FullColumns : coverage.FullRows);
-        Tensor out = memory.Empty(tiled_left ? rows : dense.Rows(), 
+        ComputerDetail::BasicDenseTensor<Scalar> out = memory.Empty(tiled_left ? rows : dense.Rows(),
             tiled_left ? dense.Columns() : columns, !pack && beta);
         memory.CountGemmPath(pack ? DenseGemmPath::Packed : DenseGemmPath::Direct, tiles.size());
         if (pack) 
         {
-            Tensor& packed = packed_weights[weight.Parameter];
+            ComputerDetail::BasicDenseTensor<Scalar>& packed = packed_weights[weight.Parameter];
             if (!packed.Data()) 
             {
                 packed = ReadParameter(pass, layout, weight.Parameter, memory);
-                memory.CountProjection(Elements(packed.Rows(), packed.Columns()) * sizeof(float));
+                memory.CountProjection(Elements(packed.Rows(), packed.Columns()) * sizeof(Scalar));
             }
-            const Tensor operand = weight.Transposed ? packed.Transpose() : packed;
+            const ComputerDetail::BasicDenseTensor<Scalar> operand = weight.Transposed ? packed.Transpose() : packed;
             if (tiled_left) math.Gemm(out, operand, dense, false);
             else math.Gemm(out, dense, operand, false);
             return out;
@@ -226,18 +246,19 @@ namespace {
             const DenseSegment& tile = pass.Segments[idx];
             const uint32_t first_row = weight.Transposed ? tile.FirstColumn : tile.FirstRow;
             const uint32_t first_column = weight.Transposed ? tile.FirstRow : tile.FirstColumn;
-            Tensor value = BorrowTile(tile, layout.Extents[idx], dense.Device());
+            ComputerDetail::BasicDenseTensor<Scalar> value = BorrowTile<Scalar>(tile, layout.Extents[idx], dense.Device());
             if (weight.Transposed) value = value.Transpose();
-            if (tiled_left) math.Gemm(out.Slice(false, first_column, value.Rows()), 
-                dense.Slice(false, first_row, value.Columns()), value, beta);
+            if (tiled_left) math.Gemm(out.Slice(true, first_row, value.Rows()),
+                value, dense.Slice(true, first_column, value.Columns()), beta);
             else math.Gemm(out.Slice(false, first_column, value.Columns()), 
                 dense.Slice(false, first_row, value.Rows()), value, beta);
         }
         return out;
     }
 
-    void AddBias(Tensor out, const Value& bias, const DensePass& pass, const Layout& layout, 
-        Memory& memory, Math& math, DenseActivation activation)
+    template<class Scalar>
+    void AddBias(ComputerDetail::BasicDenseTensor<Scalar> out, const Value<Scalar>& bias, const DensePass& pass, const BasicLayout<Scalar>& layout,
+        ComputerDetail::BasicSyncDenseTensor<Scalar>& memory, ComputerDetail::BasicArithmetiOfDT<Scalar>& math, DenseActivation activation)
     {
         Require(bias.Parameter != NO_TENSOR && !bias.Transposed, "Expected an APC bias");
         const auto& shape = pass.model.DenseIR.Tensors[bias.Parameter].Shape;
@@ -247,15 +268,15 @@ namespace {
             math.AddBias(out, ReadParameter(pass, layout, bias.Parameter, memory).Transpose(), activation);
             return;
         }
-        for (const uint32_t idx : layout.Tiles[bias.Parameter]) 
+        for (const size_t idx : layout.Tiles[bias.Parameter])
         {
             const DenseSegment& tile = pass.Segments[idx];
             math.AddBias(out.Slice(false, tile.FirstRow, tile.Rows), 
-                BorrowTile(tile, layout.Extents[idx], out.Device()).Transpose(), activation);
+                BorrowTile<Scalar>(tile, layout.Extents[idx], out.Device()).Transpose(), activation);
         }
     }
 
-    size_t Arity(Op op)
+    [[maybe_unused]] size_t Arity(Op op)
     {
         switch (op)
         {
@@ -270,4 +291,11 @@ namespace {
 
 }
 
+    template struct BasicLayout<float>;
+    template struct BasicLayout<double>;
+    template void Download(Memory&, const Tensor&, std::vector<float>&);
+    template void Download(ComputerDetail::BasicSyncDenseTensor<double>&,
+        const ComputerDetail::BasicDenseTensor<double>&, std::vector<double>&);
+    template void CheckGradient(const TensorDescription&, const Tensor&);
+    template void CheckGradient(const TensorDescription&, const ComputerDetail::BasicDenseTensor<double>&);
 }

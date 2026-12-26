@@ -5,18 +5,20 @@
 
 #include "../State.hpp"
 
-//Implimentation of DenseTensor
+//Implimentation of BasicDenseTensor<Scalar>
 namespace BidirectionalInMemGraph::ComputerDetail
 {
-    DenseTensor DenseTensor::Transpose() const
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicDenseTensor<Scalar>::Transpose() const
     {
-        DenseTensor next = *this;
+        BasicDenseTensor<Scalar> next = *this;
         std::swap(next.Rows_, next.Columns_);
         std::swap(next.RowStride_, next.ColumnStride_);
         return next;
     }
 
-    DenseTensor DenseTensor::Slice(bool rows, int64_t start, int64_t count) const
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicDenseTensor<Scalar>::Slice(bool rows, int64_t start, int64_t count) const
     {
         ValidateStorage(*this);
         const int64_t size = rows ? Rows_ : Columns_;
@@ -29,7 +31,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         if (offset >= ExtentOfTensor_) throw std::invalid_argument(
             "Dense tensor slice exceeds storage"
         );
-        DenseTensor next = *this;
+        BasicDenseTensor<Scalar> next = *this;
         next.Data_ += offset;
         if (next.Writable_) next.Writable_ += offset;
         next.ExtentOfTensor_ -= offset;
@@ -37,7 +39,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return next;
     }
 
-    DenseTensor DenseTensor::Flat() const
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicDenseTensor<Scalar>::Flat() const
     {
         if (ColumnStride_ != 1 || (Rows_ > 1 && RowStride_ != Columns_)) 
         {
@@ -45,13 +48,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         ValidateStorage(*this);
         const int64_t count = static_cast<int64_t>(Elements(Rows_, Columns_));
-        DenseTensor next = * this;
+        BasicDenseTensor<Scalar> next = * this;
         next.Rows_ = 1;
         next.Columns_ = next.RowStride_ = count;
         return next;
     }
 
-    float* DenseTensor::WriteData() const
+    template<class Scalar>
+    Scalar* BasicDenseTensor<Scalar>::WriteData() const
     {
         if (!Writable_ || Writable_ != Data_) 
         {
@@ -60,9 +64,10 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return Writable_;
     }
 
-    DenseTensor DenseTensor::Reshape(int64_t rows, int64_t columns) const
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicDenseTensor<Scalar>::Reshape(int64_t rows, int64_t columns) const
     {
-        DenseTensor next = Flat();
+        BasicDenseTensor<Scalar> next = Flat();
         if (Elements(rows, columns) != static_cast<size_t>(next.Columns())) 
         {
             throw std::invalid_argument("Dense reshape changes its element count.");
@@ -72,16 +77,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return next;
     }
 
-    DenseTensor DenseTensor::PitchedSlice(size_t offset, int64_t rows, int64_t columns, int64_t stride) const
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicDenseTensor<Scalar>::PitchedSlice(size_t offset, int64_t rows, int64_t columns, int64_t stride) const
     {
-        DenseTensor next = Flat();
+        BasicDenseTensor<Scalar> next = Flat();
         const size_t extent = static_cast<size_t>(next.Columns());
         if (offset >= extent || stride < columns) 
         {
             throw std::invalid_argument("Invalid pitched dense slice");
         }
         next.Data_ += offset;
-        if (next.WriteData()) next.Writable_ += offset;
+        if (next.Writable_) next.Writable_ += offset;
         next.Rows_ = rows;
         next.Columns_ = columns;
         next.RowStride_ = stride;
@@ -91,10 +97,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
     }
 }
 
-//Implimentation of SyncDenseTensor
+//Implimentation of BasicSyncDenseTensor<Scalar>
 namespace BidirectionalInMemGraph::ComputerDetail
 {
-    SyncDenseTensor::SyncDenseTensor(DenseMathBackend backend)
+    template<class Scalar>
+    BasicSyncDenseTensor<Scalar>::BasicSyncDenseTensor(DenseMathBackend backend)
     {
     #if defined (SN_ONEMATH_ENABLED)
         bool has_cpu = false;
@@ -116,7 +123,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         throw std::invalid_argument("Requsted backend configuration in unavailavle");
     }
 
-    SyncDenseTensor::~SyncDenseTensor()
+    template<class Scalar>
+    BasicSyncDenseTensor<Scalar>::~BasicSyncDenseTensor()
     {
     #if defined (SN_ONEMATH_ENABLED)
         if (State_->Device_.BoundGPUQueue) 
@@ -126,10 +134,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
     #endif
     }
 
-    DenseTensor SyncDenseTensor::Borrow(const float *data, int64_t rows, int64_t columns, 
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicSyncDenseTensor<Scalar>::Borrow(const Scalar *data, int64_t rows, int64_t columns,
         int64_t stride, size_t extent, DenseMathBackend device)
     {
-        DenseTensor view;
+        BasicDenseTensor<Scalar> view;
         view.Data_ = data;
         view.Rows_ = rows;
         view.Columns_ = columns;
@@ -145,20 +154,22 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return view;
     }
 
-    DenseTensor SyncDenseTensor::BorrowWritable(float *data, int64_t rows, int64_t columns, 
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicSyncDenseTensor<Scalar>::BorrowWritable(Scalar *data, int64_t rows, int64_t columns,
         int64_t stride, size_t extent, DenseMathBackend device)
     {
-        DenseTensor view = Borrow(data, rows, columns, stride, extent, device);
+        BasicDenseTensor<Scalar> view = Borrow(data, rows, columns, stride, extent, device);
         view.Writable_ = data;
         return view;
     }
 
 #if defined (SN_ONEMATH_ENABLED)
-    DenseTensor SyncDenseTensor::Empty(int64_t rows, int64_t columns, bool zero)
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicSyncDenseTensor<Scalar>::Empty(int64_t rows, int64_t columns, bool zero)
     {
         const size_t count = Elements(rows, columns);
         std::shared_ptr<void> allocation = State_->Allocate(count);
-        DenseTensor view = BorrowWritable(static_cast<float*>(allocation.get()), rows, columns,
+        BasicDenseTensor<Scalar> view = BorrowWritable(static_cast<Scalar*>(allocation.get()), rows, columns,
             columns, count, State_->Device_.Backend);
         view.Lease_ = std::move(allocation);
         if (State_->Gpu()) view.ArenaIdentity_ = State_->Arena_.Identity;
@@ -166,36 +177,38 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return view;
     }
 
-    DenseTensor SyncDenseTensor::Upload(std::span<const float> values, int64_t rows, int64_t columns)
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicSyncDenseTensor<Scalar>::Upload(std::span<const Scalar> values, int64_t rows, int64_t columns)
     {
-        const DenseTensor host_view = Borrow(values.data(), rows, columns, 
+        const BasicDenseTensor<Scalar> host_view = Borrow(values.data(), rows, columns,
             columns, values.size(), DenseMathBackend::OneMathCPU);
         if (State_->Gpu()) 
         {
-            DenseTensor result_view = Empty(rows, columns);
+            BasicDenseTensor<Scalar> result_view = Empty(rows, columns);
             State_->Submitted(ComputeQueue().memcpy(result_view.WriteData(), host_view.Data(), 
-                (result_view.ExtentOfTensor() * sizeof(float))));
+                (result_view.ExtentOfTensor() * sizeof(Scalar))));
             State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.UploadCalls);
             State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.UploadBytes, 
-                (result_view.ExtentOfTensor() * sizeof(float)));
+                (result_view.ExtentOfTensor() * sizeof(Scalar)));
             return result_view;
         }
         return host_view;
     }
 
-    void SyncDenseTensor::Download(const DenseTensor &input, std::span<float> output)
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::Download(const BasicDenseTensor<Scalar> &input, std::span<Scalar> output)
     {
         State_->View(input);
         if (output.size() != Elements(input.Rows(), input.Columns())) 
         {
             throw std::invalid_argument("Dense download destination size differs");
         }
-        DenseTensor out = BorrowWritable(output.data(), input.Rows(), input.Columns(), 
+        BasicDenseTensor<Scalar> out = BorrowWritable(output.data(), input.Rows(), input.Columns(),
             input.Columns(), output.size(), DenseMathBackend::OneMathCPU);
         if (OneMathInfo::IsGPU(input.Device())) 
         {
-            const DenseTensor contigious = Contiguous(input);
-            const size_t bytes = out.ExtentOfTensor() * sizeof(float);
+            const BasicDenseTensor<Scalar> contigious = Contiguous(input);
+            const size_t bytes = out.ExtentOfTensor() * sizeof(Scalar);
             State_->Submitted(ComputeQueue().memcpy(out.WriteData(), contigious.Data_, bytes));
             State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.DownloadCalls);
             State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.DownloadBytes, bytes);
@@ -204,16 +217,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Copy(out, input);
     }
 
-    void SyncDenseTensor::Copy(DenseTensor out, const DenseTensor& input)
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::Copy(BasicDenseTensor<Scalar> out, const BasicDenseTensor<Scalar>& input)
     {
         RequireSameShape(out, input);
         const KarnelView src = State_->View(input);
         const KarnelView dst = State_->WriteView(out);
         const size_t count = Elements(out.Rows(), out.Columns());
-        const size_t bytes = count * sizeof(float);
+        const size_t bytes = count * sizeof(Scalar);
         if (!State_->Gpu() && src.Contiguous && dst.Contiguous)
         {
-            std::memmove(dst.Data, src.Data, count * sizeof(float));
+            std::memmove(dst.Data, src.Data, count * sizeof(Scalar));
             State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.HostCopyBytes, bytes);
             return;
         }
@@ -235,7 +249,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         }
         if (!State_->Gpu() && src.ColumnStride == 1 && dst.ColumnStride == 1) 
         {
-            const size_t row_bytes = static_cast<size_t>(out.Columns() * sizeof(float));
+            const size_t row_bytes = static_cast<size_t>(out.Columns() * sizeof(Scalar));
             for (int64_t row = 0; row < out.Rows(); row++) std::memcpy(
                 dst.Data + (row * dst.RowStride), src.Data + (row * src.RowStride), row_bytes
             );
@@ -244,7 +258,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         State_->ForEach(count, [=](size_t i){ dst[i] = src[i]; });
     }
 
-    void SyncDenseTensor::Fill(DenseTensor out, float value)
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::Fill(BasicDenseTensor<Scalar> out, Scalar value)
     {
         const KarnelView dst = State_->WriteView(out);
         const size_t count = Elements(out.Rows(), out.Columns());
@@ -265,16 +280,18 @@ namespace BidirectionalInMemGraph::ComputerDetail
         });
     }
 
-    DenseTensor SyncDenseTensor::Contiguous(const DenseTensor &input)
+    template<class Scalar>
+    BasicDenseTensor<Scalar> BasicSyncDenseTensor<Scalar>::Contiguous(const BasicDenseTensor<Scalar> &input)
     {
         State_->View(input);
         if (IsContiguous(input)) return input;
-        DenseTensor out_view = Empty(input.Rows(), input.Columns());
+        BasicDenseTensor<Scalar> out_view = Empty(input.Rows(), input.Columns());
         Copy(out_view, input);
         return out_view;
     }
 
-    void SyncDenseTensor::BindQueue(sycl::queue &queue, bool force_cuda_profile)
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::BindQueue(sycl::queue &queue, bool force_cuda_profile)
     {
         if (State_->Device_.Queue) 
         {
@@ -296,23 +313,27 @@ namespace BidirectionalInMemGraph::ComputerDetail
         State_->Device_.Queue = queue;
     }
 
-    const DenseExecutionPolicy& SyncDenseTensor::Policy() const noexcept
+    template<class Scalar>
+    const DenseExecutionPolicy& BasicSyncDenseTensor<Scalar>::Policy() const noexcept
     {
         return State_->Policy_;
     }
 
-    InstantProfiller SyncDenseTensor::Profile() const noexcept
+    template<class Scalar>
+    InstantProfiller BasicSyncDenseTensor<Scalar>::Profile() const noexcept
     {
         return State_->Device_.Profile;
     }
 
-    void SyncDenseTensor::BeginPassCompletion(bool capture) noexcept
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::BeginPassCompletion(bool capture) noexcept
     {
         State_->Device_.LastSubmission.reset();
         State_->Device_.TrackCompletion = capture;
     }
 
-    sycl::event SyncDenseTensor::Tail()
+    template<class Scalar>
+    sycl::event BasicSyncDenseTensor<Scalar>::Tail()
     {
         State_->Device_.TrackCompletion = false;
         if (std::optional<sycl::event> last = std::exchange(
@@ -325,12 +346,14 @@ namespace BidirectionalInMemGraph::ComputerDetail
         return ComputeQueue().single_task([]{});
     }
 
-    sycl::queue& SyncDenseTensor::ComputeQueue()
+    template<class Scalar>
+    sycl::queue& BasicSyncDenseTensor<Scalar>::ComputeQueue()
     {
         return State_->ComputeQueue();
     }
 
-    void SyncDenseTensor::Wait()
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::Wait()
     {
         if (State_->Gpu() && State_->Device_.Queue) 
         {
@@ -340,7 +363,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         State_->TrimScratch();
     }
 
-    void SyncDenseTensor::Wait(const sycl::event &tail)
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::Wait(const sycl::event &tail)
     {
         sycl::event completion = tail;
         completion.wait_and_throw();
@@ -348,7 +372,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         State_->TrimScratch();
     }
 
-    void SyncDenseTensor::ResetStats(bool enabled)
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::ResetStats(bool enabled)
     {
         State_->Instrumentation_.Enabled = enabled;
         State_->Instrumentation_.Counters = {};
@@ -357,28 +382,34 @@ namespace BidirectionalInMemGraph::ComputerDetail
         State_->Instrumentation_.Counters.Storage.PeakArenaBytes = State_->Arena_.Bytes;
     }
 
-    DenseExecutionStats SyncDenseTensor::Stats() const noexcept
+    template<class Scalar>
+    DenseExecutionStats BasicSyncDenseTensor<Scalar>::Stats() const noexcept
     {
         return State_->Instrumentation_.Counters;
     }
 
-    void SyncDenseTensor::CountGemmPath(DenseGemmPath path, size_t tiles) noexcept
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::CountGemmPath(DenseGemmPath path, size_t tiles) noexcept
     {
         State_->CountUp.GemmPath(path, tiles);
     }
 
-    void SyncDenseTensor::CountTemporalPath(bool requested, bool fused, bool tiled) noexcept
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::CountTemporalPath(bool requested, bool fused, bool tiled) noexcept
     {
         State_->CountUp.TemoralPath(requested, fused, tiled);
     }
 
-    void SyncDenseTensor::CountPlan(bool hit) noexcept {State_->CountUp.Plan(hit);}
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::CountPlan(bool hit) noexcept {State_->CountUp.Plan(hit);}
 
-    void SyncDenseTensor::CountProjection(size_t bytes) noexcept {return State_->CountUp.Projection(bytes);}
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::CountProjection(size_t bytes) noexcept {return State_->CountUp.Projection(bytes);}
 
-    void SyncDenseTensor::CopyBlocks(std::span<const CopyBlock> blocks)
+    template<class Scalar>
+    void BasicSyncDenseTensor<Scalar>::CopyBlocks(std::span<const CopyBlock> blocks)
     {
-        using Work = KarnelInfoOfDT::Work<float>;
+        using Work = KarnelInfoOfDT::Work<Scalar>;
         constexpr size_t MAX_GROUP = 4; //unreliable
         std::array<Work, MAX_GROUP> items{};
         const auto Overlaps___ = [](const CopyBlock& block, const CopyBlock& other)
@@ -401,7 +432,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
                 if (OverLap(block.Dest, block.Source)) break;
                 const size_t elements = Elements(block.Source.Rows(), block.Source.Columns());
                 const std::span preceding = blocks.subspan(start, count);
-                if (elements > ((SIZE_MAX / (sizeof(float)) - total)) ||
+                if (elements > ((SIZE_MAX / (sizeof(Scalar)) - total)) ||
                     std::any_of(preceding.begin(), preceding.end(), [&](const CopyBlock& other){
                         return Overlaps___(block, other);
                 })) break;
@@ -423,9 +454,17 @@ namespace BidirectionalInMemGraph::ComputerDetail
             });
             State_->Instrumentation_.Record(State_->Instrumentation_.Counters.Transfer.PackedCopyGroups);
             State_->Instrumentation_.Record(State_->Gpu() ? State_->Instrumentation_.Counters.Transfer.DeviceCopyBytes :
-                State_->Instrumentation_.Counters.Transfer.HostCopyBytes, (total * sizeof(float)));
+                State_->Instrumentation_.Counters.Transfer.HostCopyBytes, (total * sizeof(Scalar)));
             start += count;
         }
     }
 #endif
+}
+
+namespace BidirectionalInMemGraph::ComputerDetail
+{
+    template struct BasicDenseTensor<float>;
+    template struct BasicDenseTensor<double>;
+    template class BasicSyncDenseTensor<float>;
+    template class BasicSyncDenseTensor<double>;
 }
