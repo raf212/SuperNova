@@ -5,6 +5,8 @@
 
 #if defined (SN_ONEMATH_ENABLED)
 
+#include <oneapi/math/blas.hpp>
+
 namespace  BidirectionalInMemGraph::ComputerDetail
 {
 namespace {

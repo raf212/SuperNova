@@ -8,7 +8,6 @@
 namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
     using UpdateBlock = ComputerDetail::BasicParameterUpdateKernels<float>::Block;
-    using AdamCoefficients = ComputerDetail::AdamCoefficients<float>;
     using ParamKarnels = ComputerDetail::BasicParameterUpdateKernels<float>;
 
     template<class Scalar = float>
@@ -22,10 +21,10 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         using Math = ComputerDetail::BasicArithmetiOfDT<Scalar>;
         using ParamKarnels = ComputerDetail::BasicParameterUpdateKernels<Scalar>;
         using UpdateBlock = typename ParamKarnels::Block;
-        using AdamCoefficients = ComputerDetail::AdamCoefficients<double>;
+        using AdamCoefficientsF32 = ComputerDetail::AdamCoefficients<double>;
         const OptimizerDense& Settings_;
-        AdamCoefficients Global_{};
-        AdamCoefficients Coefficients(uint64_t age) const;
+        AdamCoefficientsF32 Global_{};
+        AdamCoefficientsF32 Coefficients(uint64_t age) const;
 
     public:
         BasicParameterUpdate(const OptimizerDense& settings, uint64_t step);
