@@ -16,13 +16,13 @@ namespace {
             static_cast<Scalar>(value) > 0;
     }
 
-    template<class T>
-    constexpr void ValidateCoefficients(const AdamCoefficients<T>& adam)
+    template<class Scalar>
+    constexpr void ValidateCoefficients(const AdamCoefficients<double>& adam)
     {
         if (!(adam.Beta1 >= 0 && adam.Beta1 < 1 && adam.Beta2 >= 0 && adam.Beta2 < 1) ||
-            (adam.StepSize != 0 && !PositiveFinite<T>(adam.StepSize)) ||
-            !PositiveFinite<T>(adam.SecondScale) ||
-            !PositiveFinite<T>(adam.Epsilon)
+            (adam.StepSize != 0 && !PositiveFinite<Scalar>(adam.StepSize)) ||
+            !PositiveFinite<Scalar>(adam.SecondScale) ||
+            !PositiveFinite<Scalar>(adam.Epsilon)
         ) 
         {
             throw std::invalid_argument("Invalid tensor Adam coefficients");
@@ -31,23 +31,23 @@ namespace {
 }
 
     template<class Scalar>
-    AdamCoefficients<Scalar> BasicParameterUpdateKernels<Scalar>::AdamStep(Scalar lr, Scalar beta1, Scalar beta2, Scalar epsilon, uint64_t step)
+    AdamCoefficients<double> BasicParameterUpdateKernels<Scalar>::AdamStep(double lr, double beta1, double beta2, double epsilon, uint64_t step)
     {
         if (!step) throw std::invalid_argument("Adam step must be positive");
         if (!(beta1 >= 0 && beta1 < 1 && beta2 >= 0 && beta2 < 1))
             throw std::invalid_argument("Invalid Adam decay");
-        const AdamCoefficients<Scalar> co_eff{
-            beta1, beta2, static_cast<Scalar>(lr / (1 - std::pow(static_cast<double>(beta1), step))),
-            static_cast<Scalar>(std::sqrt(1 - std::pow(static_cast<double>(beta2), step))), epsilon};
-        ValidateCoefficients(co_eff);
+        const AdamCoefficients<double> co_eff{
+            beta1, beta2, lr / (1 - std::pow(beta1, step)),
+            std::sqrt(1 - std::pow(beta2, step)), epsilon};
+        ValidateCoefficients<Scalar>(co_eff);
         return co_eff;
     }
 
     template<class Scalar>
     void BasicParameterUpdateKernels<Scalar>::Adam(BasicDenseTensor<Scalar> weight, BasicDenseTensor<Scalar> first, BasicDenseTensor<Scalar> second,
-        const BasicDenseTensor<Scalar> &gradient, const AdamCoefficients<Scalar> &coefficients)
+        const BasicDenseTensor<Scalar> &gradient, const AdamCoefficients<double> &coefficients)
     {
-        ValidateCoefficients(coefficients);
+        ValidateCoefficients<Scalar>(coefficients);
         RequireSameShape(weight, gradient);
         RequireSameShape(weight, first);
         RequireSameShape(weight, second);
@@ -101,7 +101,7 @@ namespace {
     template<class Scalar>
     constexpr void ApplyRequirements(double lr, const auto *adam)
     {
-        if (adam) ValidateCoefficients(*adam);
+        if (adam) ValidateCoefficients<Scalar>(*adam);
         else if (!(lr >= 0 && lr <= std::numeric_limits<Scalar>::max()) ||
                  (lr != 0 && static_cast<Scalar>(lr) == 0))
             throw std::invalid_argument("Invalid tensor learning rate");
@@ -131,13 +131,13 @@ namespace {
         const std::array<const BasicDenseTensor<Scalar>*, MAX_GROUP> a_writes{&a.Weight, &a.Mirror, &a.First, &a.Second};
         const std::array<const BasicDenseTensor<Scalar>*, MAX_GROUP> b_writes{&b.Weight, &b.Mirror, &b.First, &b.Second};
         const size_t count = use_adam ? 4 : 2;
-        for (size_t i = 0; i < count; i++) 
+        for (size_t i = 0; i < count; i++)
         {
-            if ((a_writes[i]->Data() && OverLap(*a_writes[i], b.Gradient)) || 
+            if ((a_writes[i]->Data() && OverLap(*a_writes[i], b.Gradient)) ||
                 (b_writes[i]->Data() && OverLap(*b_writes[i], a.Gradient))) return true;
-            if (a_writes[i]->Data()) 
+            if (a_writes[i]->Data())
             {
-                for (size_t j = 0; j < count; j++) 
+                for (size_t j = 0; j < count; j++)
                 {
                     if (b_writes[j]->Data() && OverLap(*a_writes[i], *b_writes[j])) return true;
                 }
@@ -151,11 +151,11 @@ namespace {
     {
         constexpr size_t SGD_GROUP = 8;
         const size_t group_limit = Memory_.State_->GroupUpdates() ? SGD_GROUP : 1;
-        for (size_t start = 0; start < blocks.size();) 
+        for (size_t start = 0; start < blocks.size();)
         {
             std::array<SGDWork_<Scalar>, SGD_GROUP> items{};
             size_t count = 0, total = 0;
-            while (count < group_limit && count < blocks.size() - start) 
+            while (count < group_limit && count < blocks.size() - start)
             {
                 const Block& block = blocks[start + count];
                 RequireSameShape(block.Weight, block.Gradient);
@@ -175,7 +175,7 @@ namespace {
             Memory_.State_->CountUp.Optimizer();
             const Block& block = blocks[start];
             if (!Memory_.State_->Gpu() && count == 1 && !items[0].Mirror &&
-                block.Weight.ColumnStride() == 1 && block.Gradient.ColumnStride() == 1) 
+                block.Weight.ColumnStride() == 1 && block.Gradient.ColumnStride() == 1)
             {
                 const SGDWork_<Scalar> item = items[0];
                 Memory_.State_->ForEach(block.Weight.Rows(), [=](size_t row){
@@ -184,7 +184,7 @@ namespace {
                     for (int64_t col = 0; col < item.Weight.Columns; col++) weight[col] -= lr * gradient[col];
                 });
             }
-            else 
+            else
             {
                 Memory_.State_->ForEach(total, [=](size_t i){
                     size_t block = 0;
@@ -202,22 +202,22 @@ namespace {
     }
 
     template<class Scalar>
-    void BasicParameterUpdateKernels<Scalar>::ApplyAdam_(std::span<const Block> blocks, const AdamCoefficients<Scalar>& adam)
+    void BasicParameterUpdateKernels<Scalar>::ApplyAdam_(std::span<const Block> blocks, const AdamCoefficients<double>& adam)
     {
-        const Scalar first_gain = Scalar{1} - adam.Beta1;
+        const Scalar first_gain = 1.0 - adam.Beta1;
         const Scalar rate = adam.StepSize;
         const Scalar second_decay = adam.Beta2;
-        const Scalar second_gain = Scalar{1} - adam.Beta2;
+        const Scalar second_gain = 1.0 - adam.Beta2;
         const Scalar correction = adam.SecondScale;
         const Scalar eps = adam.Epsilon;
         const bool gpu = Memory_.State_->Gpu();
 
         const size_t limit = Memory_.State_->GroupUpdates() ? MAX_GROUP : 1;
-        for (size_t start = 0; start < blocks.size();) 
+        for (size_t start = 0; start < blocks.size();)
         {
             std::array<AdamWork_<Scalar>, MAX_GROUP> items{};
             size_t count = 0, total = 0;
-            while (count < limit && count < (blocks.size() - start)) 
+            while (count < limit && count < (blocks.size() - start))
             {
                 const Block& block = blocks[start + count];
                 RequireDisJoint(block.Weight, block.Gradient);
@@ -287,7 +287,7 @@ namespace {
 
 
     template<class Scalar>
-    void BasicParameterUpdateKernels<Scalar>::Apply(std::span<const Block> blocks, double sgd_lr, const AdamCoefficients<Scalar>* adam)
+    void BasicParameterUpdateKernels<Scalar>::Apply(std::span<const Block> blocks, double sgd_lr, const AdamCoefficients<double>* adam)
     {
         ApplyRequirements<Scalar>(sgd_lr, adam);
         if (!adam)

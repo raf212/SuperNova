@@ -33,16 +33,16 @@ namespace BidirectionalInMemGraph::ComputerDetail
         };
 
         // Blocks are submitted in order. Only pairwise independent blocks may share a launch.
-        void Apply(std::span<const Block> blocks, double lr_sgd, const AdamCoefficients<Scalar>* adam);
+        void Apply(std::span<const Block> blocks, double lr_sgd, const AdamCoefficients<double>* adam);
 
-        static AdamCoefficients<Scalar> AdamStep(
-            Scalar lr, Scalar beta1, Scalar beta2,
-            Scalar epsilon, uint64_t step
+        static AdamCoefficients<double> AdamStep(
+            double lr, double beta1, double beta2,
+            double epsilon, uint64_t step
         );
 
         void Adam(
             Tensor weight, Tensor first, Tensor second,
-            const Tensor& gradient, const AdamCoefficients<Scalar>& coefficients
+            const Tensor& gradient, const AdamCoefficients<double>& coefficients
         );
 
     private:
@@ -52,7 +52,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         void ApplySGD_(std::span<const Block> blocks, Scalar lr);
 
-        void ApplyAdam_(std::span<const Block> blocks, const AdamCoefficients<Scalar>& adam);
+        void ApplyAdam_(std::span<const Block> blocks, const AdamCoefficients<double>& adam);
     #endif
     };
 

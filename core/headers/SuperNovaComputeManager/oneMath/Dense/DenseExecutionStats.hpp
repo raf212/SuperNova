@@ -145,12 +145,4 @@ namespace BidirectionalInMemGraph::ComputerDetail
         Count = 5
     };
 
-    enum class OpArity : uint8_t
-    {
-        Nullary = 0,
-        Unary = 1,
-        Binary = 2,
-        Ternary = 3
-    };
-    
 }
