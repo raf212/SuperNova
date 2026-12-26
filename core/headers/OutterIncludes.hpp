@@ -89,5 +89,4 @@
 //oneMath
 #if defined (SN_ONEMATH_ENABLED)
     #include <oneapi/math/rng/device.hpp>
-    #include <oneapi/math/blas.hpp>
 #endif

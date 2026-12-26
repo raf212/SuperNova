@@ -4,9 +4,10 @@
 #include "../../oneMath/Dense/State.hpp"
 
 #if defined (SN_ONEMATH_ENABLED)
+#include <oneapi/math/blas.hpp>
+
 namespace BidirectionalInMemGraph::ComputerDetail 
 {
-
     enum class AccumState : uint8_t
     {
         ON = 1,
@@ -23,7 +24,6 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             throw std::invalid_argument("Invalid dense uniform bound or random stream range");
         }
-    #if defined (_WIN32)
         if (Memory_.State_->Gpu()) 
         {
             std::vector<Scalar> values(count);
@@ -44,10 +44,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
             }
             return;
         }
-    #endif
-        Memory_.State_->ForEach(count, [=](size_t i){
-            dest[i] = stream.UniformSample(i, -bound, bound);
-        });
+        for (size_t i = 0; i < count; i++) dest[i] = stream.UniformSample(i, -bound, bound);
     }
 
     template<class Scalar>
