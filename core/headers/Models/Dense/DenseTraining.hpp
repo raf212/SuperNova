@@ -82,23 +82,39 @@ namespace BidirectionalInMemGraph::GMI::Dense
         uint64_t Step{};
         std::vector<MomentImageDense<T>> Moments{};
     };
+    // A training pass can retain host views until its completion fence.
+    // These converted buffers therefore live for the entire synchronous Run.
+    template<class Scalar, ComputerDetail::TrainingInput T>
+    std::vector<Scalar> ConvertTrainingValues(std::span<const T> values, bool class_indices = false)
+    {
+        std::vector<Scalar> converted;
+        converted.reserve(values.size());
+        for (const T value : values) 
+        {
+            const Scalar numeric = static_cast<Scalar>(value);
+            if (class_indices && static_cast<long double>(numeric) != static_cast<long double>(value))
+                throw std::invalid_argument{"Training class index loses precision during conversion"};
+            converted.push_back(numeric);
+        }
+        return converted;
+    }
 
-    template<ComputerDetail::TrainingInput Input>
-    class BasicDenseTrainer final
+    template<class Scalar>
+    class DenseTrainerImpl final
     {
         struct StateFnn;
         std::unique_ptr<StateFnn> State_;
     public:
-        using Scalar = ComputerDetail::TrainingScalar<Input>;
-        BasicDenseTrainer(std::shared_ptr<APCFinilizer> fabric, uint32_t instance, DenseMutationConfig config,
+        static_assert(std::is_same_v<Scalar, float> || std::is_same_v<Scalar, double>);
+        
+        DenseTrainerImpl(std::shared_ptr<APCFinilizer> fabric, uint32_t instance, DenseMutationConfig config,
             ProgramDense program, OptimizerDense optimizer, DenseMathBackend backend,
             const TrainingCheckpointDense_t<Scalar>* restore = nullptr);
-        ~BasicDenseTrainer();
+        ~DenseTrainerImpl();
 
-        RunResultDense_t<Scalar> Run(const DenseBatch_t<Input>& batch, DenseRunMode mode, bool prediction = true, bool loss = true);
+        RunResultDense_t<Scalar> Run(const DenseBatch_t<Scalar>& batch, DenseRunMode mode, bool prediction = true, bool loss = true);
         std::vector<ComputerDetail::TensorValue<Scalar>> ReadParameters();
-        void WarmUp(const DenseBatch_t<Input>& batch);
-
+        void WarmUp(const DenseBatch_t<Scalar>& batch);
         TrainingCheckpointDense_t<Scalar> Capture();
 
         void ResetStats(bool enabled);
@@ -113,6 +129,15 @@ namespace BidirectionalInMemGraph::GMI::Dense
         // Publish a ready update-clock edit before the next write without advancing either clock.
         MutationStatus AdvanceUpdate();
         bool Cancel();
+
+        template<ComputerDetail::TrainingInput T>
+        RunResultDense_t<Scalar> Run(const DenseBatch_t<T>& batch, DenseRunMode mode, bool prediction = true, bool loss = true)
+        {
+            const std::vector inputs = ConvertTrainingValues<Scalar>(batch.Inputs);
+            const std::vector targets = ConvertTrainingValues<Scalar>(batch.Targets, UseClassTargets());
+            return Run(DenseBatch_t<Scalar>{inputs, targets, batch.Rows, batch.Inputs, batch.OutputWidth}, 
+                mode, prediction, loss);
+        }
     };
-    using DenseTrainer = BasicDenseTrainer<float>;
+    using DenseTrainer = DenseTrainerImpl<float>;
 }
