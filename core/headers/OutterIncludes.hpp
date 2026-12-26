@@ -85,8 +85,3 @@
 #if defined(SN_ACPP_ENABLED)
     #include <sycl/sycl.hpp>
 #endif
-
-//oneMath
-#if defined (SN_ONEMATH_ENABLED)
-    #include <oneapi/math/rng/device.hpp>
-#endif

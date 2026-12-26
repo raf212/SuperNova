@@ -1,7 +1,7 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-#include "../../Optimizer.hpp"
+#include "../../Execution.hpp"
 #include "../../../../SuperNovaComputeManager/oneMath/Dense/Policy.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense::Training
@@ -31,15 +31,15 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
     {
         Require(parameter.Shape.size() == 1 || parameter.Shape.size() == 2, "Invalid gradient rank");
         const bool bias = parameter.Shape.size() == 1;
-        Require(gradient.Data() && gradient.Rows() == (bias ? 1u : parameter.Shape[0]) && 
-            gradient.Columns() == (bias ? parameter.Shape[0] : parameter.Shape[1]), 
+        Require(gradient.Data() && gradient.Rows() == (bias ? 1u : parameter.Shape[0]) &&
+            gradient.Columns() == (bias ? parameter.Shape[0] : parameter.Shape[1]),
             "AOT gradient differs from current parameter geometry.");
     }
 
     template<class Scalar>
     BasicLayout<Scalar>::BasicLayout(const DensePass& pass, const ComputerDetail::BasicSyncDenseTensor<Scalar>& memory) :
         Revision(pass.model.StructureRevision), Tiles(pass.model.DenseIR.Tensors.size()),
-        Extents(pass.Segments.size()), Bindings(Tiles.size()), Updates(Tiles.size()), 
+        Extents(pass.Segments.size()), Bindings(Tiles.size()), Updates(Tiles.size()),
         Coverage(Tiles.size()), FitsPackingBudget(Tiles.size()), GroupPacks(memory.Policy().GroupPacks(memory.Profile()))
     {
         size_t budget = ComputerDetail::PolicyThresholdsD::PackedBytesLimit;
@@ -48,7 +48,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         std::vector<std::pair<std::uintptr_t, size_t>> addresses;
         regions.reserve(pass.Regions.size());
         addresses.reserve(pass.Regions.size());
-        for (size_t i = 0; i < pass.Regions.size(); i++) 
+        for (size_t i = 0; i < pass.Regions.size(); i++)
         {
             const DenseResidentRegion& region = pass.Regions[i];
             constexpr auto dtype = std::is_same_v<Scalar, double> ? SD::DataTypeOfMacroColumn::FLOAT64_T : SD::DataTypeOfMacroColumn::FLOAT32_T;
@@ -59,7 +59,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         }
         std::ranges::sort(regions);
         std::ranges::sort(addresses);
-        for (size_t i  = 0; i < pass.Segments.size(); i++) 
+        for (size_t i  = 0; i < pass.Segments.size(); i++)
         {
             const DenseSegment& tile = pass.Segments[i];
             const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(tile.Data);
@@ -74,17 +74,17 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
                 "Dense tile exceeds the owner extent");
             Tiles.at(tile.Tensor).push_back(i);
         }
-        for (size_t i = 0; i < Bindings.size(); i++) 
+        for (size_t i = 0; i < Bindings.size(); i++)
         {
             const TensorDescription& tensor = pass.model.DenseIR.Tensors[i];
             std::vector<Binding>& dest = Bindings[i];
             dest.reserve(tensor.Bindings.size());
             auto owner = regions.end();
-            for (const TensorBindings& binding : tensor.Bindings) 
+            for (const TensorBindings& binding : tensor.Bindings)
             {
                 const ModelAPC& apc = pass.model.Assignments.at(tensor.LayerIndex).at(binding.APCIndex);
                 const RegionKey key{apc.Slot, binding.Column};
-                if (owner == regions.end() || owner->first != key) 
+                if (owner == regions.end() || owner->first != key)
                 {
                     owner = std::ranges::lower_bound(regions, key, {}, &decltype(regions)::value_type::first);
                 }
@@ -93,21 +93,21 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
                 Require(apc.Generation == pass.Regions[region].APC.Generation &&
                     uint64_t{binding.APCOffset} + binding.ElementCount <= (pass.Regions[region].Bytes / sizeof(Scalar)),
                     "Dense binding exceeds its generation checked region");
-                if (!dest.empty()) 
+                if (!dest.empty())
                 {
                     Binding& previous = dest.back();
-                    if (previous.Region == region && (previous.PhysicalOffset + previous.Count) == binding.APCOffset && 
-                        previous.LogicalOffset + previous.Count == binding.TensorOffset) 
+                    if (previous.Region == region && (previous.PhysicalOffset + previous.Count) == binding.APCOffset &&
+                        previous.LogicalOffset + previous.Count == binding.TensorOffset)
                     {
                         previous.Count += binding.ElementCount;
                         continue;
                     }
                 }
-                dest.push_back({region, binding.APCOffset, 
+                dest.push_back({region, binding.APCOffset,
                     static_cast<size_t>(binding.TensorOffset), binding.ElementCount});
             }
 
-            if (tensor.Shape.size() == 2 && !Tiles[i].empty()) 
+            if (tensor.Shape.size() == 2 && !Tiles[i].empty())
             {
                 const DenseSegment& first = pass.Segments[Tiles[i].front()];
                 const bool complete = Tiles[i].size() == 1 && first.FirstRow == 0 && first.FirstColumn == 0 &&
@@ -121,7 +121,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
                     budget -= bytes;
                 }
                 Coverage[i].FullRows = Coverage[i].FullColumns = true;
-                for (const size_t idx : Tiles[i]) 
+                for (const size_t idx : Tiles[i])
                 {
                     const DenseSegment& tile = pass.Segments[idx];
                     Coverage[i].FullRows &= tile.FirstRow == 0 && tile.Rows == tensor.Shape[0];
@@ -129,20 +129,20 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
                 }
                 // Consecutive logical rows in one APC often leave dormant columns between physical rows.
                 // Group only an equal-width arithmetic run.
-                for (const Binding& binding : dest) 
+                for (const Binding& binding : dest)
                 {
                     auto& plan = Updates[i];
-                    if (!plan.empty()) 
+                    if (!plan.empty())
                     {
                         UpdateGroup& group = plan.back();
                         if (group.Region == binding.Region && group.Columns == binding.Count &&
-                            group.LogicalOffset + group.Rows * group.Columns == binding.LogicalOffset && 
+                            group.LogicalOffset + group.Rows * group.Columns == binding.LogicalOffset &&
                             binding.PhysicalOffset > group.PhysicalOffset
                         )
                         {
                             const size_t distance = binding.PhysicalOffset - group.PhysicalOffset;
                             if (group.Rows == 1 && distance >= group.Columns) group.PhysicalStride = distance;
-                            if ((distance / group.Rows) == group.PhysicalStride && (distance % group.Rows) == 0) 
+                            if ((distance / group.Rows) == group.PhysicalStride && (distance % group.Rows) == 0)
                             {
                                 group.Rows++; continue;
                             }
@@ -197,16 +197,16 @@ namespace {
         Require(dims.size() == 2, "Dense GEMM requires a rank-two APC weight.");
         const uint32_t rows = dims[weight.Transposed ? 1 : 0];
         const uint32_t columns = dims[weight.Transposed ? 0 : 1];
-        Require(tiled_left ? columns == dense.Rows() : rows == dense.Columns(), 
+        Require(tiled_left ? columns == dense.Rows() : rows == dense.Columns(),
             "APC weight and dense GEMM dimensions differ");
         const typename BasicLayout<Scalar>::TileIndexes& tiles = layout.Tiles[weight.Parameter];
-        if (tiles.size() == 1) 
+        if (tiles.size() == 1)
         {
             const size_t index = tiles.front();
             const DenseSegment& tile = pass.Segments[index];
             ComputerDetail::BasicDenseTensor<Scalar> operand = BorrowTile<Scalar>(tile, layout.Extents[index], dense.Device());
             if (weight.Transposed) operand = operand.Transpose();
-            if (tile.FirstRow == 0 && tile.FirstColumn == 0 && 
+            if (tile.FirstRow == 0 && tile.FirstColumn == 0 &&
                 operand.Rows() == rows && operand.Columns() == columns)
             {
                 const ComputerDetail::BasicDenseTensor<Scalar> out = memory.Empty(tiled_left ? rows : dense.Rows(),
@@ -227,10 +227,10 @@ namespace {
         ComputerDetail::BasicDenseTensor<Scalar> out = memory.Empty(tiled_left ? rows : dense.Rows(),
             tiled_left ? dense.Columns() : columns, !pack && beta);
         memory.CountGemmPath(pack ? DenseGemmPath::Packed : DenseGemmPath::Direct, tiles.size());
-        if (pack) 
+        if (pack)
         {
             ComputerDetail::BasicDenseTensor<Scalar>& packed = packed_weights[weight.Parameter];
-            if (!packed.Data()) 
+            if (!packed.Data())
             {
                 packed = ReadParameter(pass, layout, weight.Parameter, memory);
                 memory.CountProjection(Elements(packed.Rows(), packed.Columns()) * sizeof(Scalar));
@@ -241,16 +241,16 @@ namespace {
             return out;
         }
 
-        for (const size_t idx : tiles) 
+        for (const size_t idx : tiles)
         {
             const DenseSegment& tile = pass.Segments[idx];
             const uint32_t first_row = weight.Transposed ? tile.FirstColumn : tile.FirstRow;
             const uint32_t first_column = weight.Transposed ? tile.FirstRow : tile.FirstColumn;
             ComputerDetail::BasicDenseTensor<Scalar> value = BorrowTile<Scalar>(tile, layout.Extents[idx], dense.Device());
             if (weight.Transposed) value = value.Transpose();
-            if (tiled_left) math.Gemm(out.Slice(true, first_row, value.Rows()),
-                value, dense.Slice(true, first_column, value.Columns()), beta);
-            else math.Gemm(out.Slice(false, first_column, value.Columns()), 
+            if (tiled_left) math.Gemm(out.Slice(true, first_row, value.Rows()), value,
+                dense.Slice(true, first_column, value.Columns()), beta);
+            else math.Gemm(out.Slice(false, first_column, value.Columns()),
                 dense.Slice(false, first_row, value.Rows()), value, beta);
         }
         return out;
@@ -258,25 +258,27 @@ namespace {
 
     template<class Scalar>
     void AddBias(ComputerDetail::BasicDenseTensor<Scalar> out, const Value<Scalar>& bias, const DensePass& pass, const BasicLayout<Scalar>& layout,
-        ComputerDetail::BasicSyncDenseTensor<Scalar>& memory, ComputerDetail::BasicArithmetiOfDT<Scalar>& math, DenseActivation activation)
+        ComputerDetail::BasicSyncDenseTensor<Scalar>& memory, ComputerDetail::BasicArithmetiOfDT<Scalar>& math, std::vector<ComputerDetail::BasicDenseTensor<Scalar>>& packed_weights, DenseActivation activation)
     {
         Require(bias.Parameter != NO_TENSOR && !bias.Transposed, "Expected an APC bias");
         const auto& shape = pass.model.DenseIR.Tensors[bias.Parameter].Shape;
         Require(shape.size() == 1 && shape[0] == out.Columns(), "Dense bias dimension differ");
-        if (layout.GroupPacks && layout.Tiles[bias.Parameter].size() > 1) 
+        if (layout.GroupPacks && layout.Tiles[bias.Parameter].size() > 1)
         {
-            math.AddBias(out, ReadParameter(pass, layout, bias.Parameter, memory).Transpose(), activation);
+            ComputerDetail::BasicDenseTensor<Scalar>& packed = packed_weights[bias.Parameter];
+            if (!packed.Data()) { packed = ReadParameter(pass, layout, bias.Parameter, memory); memory.CountProjection(Elements(packed.Rows(), packed.Columns()) * sizeof(Scalar)); }
+            math.AddBias(out, packed.Transpose(), activation);
             return;
         }
-        for (const size_t idx : layout.Tiles[bias.Parameter])
+        for (const uint32_t idx : layout.Tiles[bias.Parameter])
         {
             const DenseSegment& tile = pass.Segments[idx];
-            math.AddBias(out.Slice(false, tile.FirstRow, tile.Rows), 
+            math.AddBias(out.Slice(false, tile.FirstRow, tile.Rows),
                 BorrowTile<Scalar>(tile, layout.Extents[idx], out.Device()).Transpose(), activation);
         }
     }
 
-    [[maybe_unused]] size_t Arity(Op op)
+    size_t Arity(Op op)
     {
         switch (op)
         {

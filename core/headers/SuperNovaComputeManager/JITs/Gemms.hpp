@@ -6,6 +6,7 @@
 #include "../oneMath/oneMath.hpp"
 
 #if defined (SN_ONEMATH_ENABLED)
+#include <oneapi/math/rng/device.hpp>
 
 namespace BidirectionalInMemGraph::ComputerDetail 
 {

@@ -24,6 +24,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
         {
             throw std::invalid_argument("Invalid dense uniform bound or random stream range");
         }
+        // oneMath's distribution constructor may throw. Keep it on the host
+        // so the CUDA device image has no dependency on the C++ exception runtime.
         if (Memory_.State_->Gpu()) 
         {
             std::vector<Scalar> values(count);
