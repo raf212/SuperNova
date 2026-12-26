@@ -11,6 +11,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
     using AdamCoefficients = ComputerDetail::AdamCoefficients<float>;
     using ParamKarnels = ComputerDetail::BasicParameterUpdateKernels<float>;
 
+    template<class Scalar = float>
     void ValidateOptimizer(const OptimizerDense& settings);
 
     template<class Scalar>
@@ -21,7 +22,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         using Math = ComputerDetail::BasicArithmetiOfDT<Scalar>;
         using ParamKarnels = ComputerDetail::BasicParameterUpdateKernels<Scalar>;
         using UpdateBlock = typename ParamKarnels::Block;
-        using AdamCoefficients = ComputerDetail::AdamCoefficients<Scalar>;
+        using AdamCoefficients = ComputerDetail::AdamCoefficients<double>;
         const OptimizerDense& Settings_;
         AdamCoefficients Global_{};
         AdamCoefficients Coefficients(uint64_t age) const;
@@ -59,11 +60,9 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
     public:
         explicit BasicOptimizer(OptimizerDense settings, const TrainingCheckpointDense_t<Scalar>* restore);
         void Apply (const DensePass& pass, const BasicLayout<Scalar>& layout, std::span<const uint32_t> parameter_ids,
-            std::span<const Tensor> gradiants, Memory& memory, Math& math, ParamKarnels& karnels);
+            std::span<const Tensor> gradiants, Memory& memory, Math& math, ParamKarnels& karnels, std::span<const Tensor> packed = {});
         void Capture(TrainingCheckpointDense_t<Scalar>& checkpoiunt, Memory& memory) const;
+        bool CanMirror() const noexcept {return !Settings_.LocalAdamAge;}
         uint64_t Step() const noexcept {return Step_;}
     };
-
-    using ParameterUpdate = BasicParameterUpdate<float>;
-    using Optimizer = BasicOptimizer<float>;
 }
