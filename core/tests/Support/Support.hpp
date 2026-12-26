@@ -56,7 +56,7 @@ namespace SuperNovaTests
 #if defined (SN_ONEMATH_ENABLED)
 namespace SuperNovaTests 
 {
-    using BidirectionalInMemGraph::ComputerDetail::ArithmetiOfDT;
+    using ArithmetiOfDT = BidirectionalInMemGraph::ComputerDetail::BasicArithmetiOfDT<float>;
     using BidirectionalInMemGraph::ComputerDetail::DenseMathBackend;
     using BidirectionalInMemGraph::ComputerDetail::DenseTensor;
     using BidirectionalInMemGraph::ComputerDetail::ParameterUpdateKernels;

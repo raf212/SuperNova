@@ -14,7 +14,7 @@ namespace SuperNovaTests
         using Scalar = TrainingScalar<Input>;
         using Updates = TrainingUpdates<Input>;
         TrainingMemory<Input> memory(DenseMathBackend::OneMathCPU);
-        TrainingMath<Input> math(memory);
+        BasicArithmetiOfDT<TrainingScalar<Input>> math(memory);
         Updates update(memory);
 
         const std::array<Input, 2> data{Input{2}, Input{3}};

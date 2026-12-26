@@ -9,7 +9,6 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
     using Tensor = ComputerDetail::DenseTensor;
     using Memory = ComputerDetail::SyncDenseTensor;
-    using Math = ComputerDetail::ArithmetiOfDT;
     
     void Require(bool condition, const char* messege);
 
@@ -69,8 +68,6 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             bool Transposed{};
         };
     private:
-        std::vector<Value> Values_;
-        std::vector<Tensor> PackedWeights_;
         struct Schedule 
         {
             std::vector<uint32_t> LastUse;
@@ -79,7 +76,9 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             uint32_t End{};
             uint32_t FusedLossGradient{NO_TENSOR};
         };
-
+        std::vector<Value> Values_;
+        std::vector<Tensor> PackedWeights_;
+        std::optional<std::pair<uint64_t, uint64_t>> PackedVersion_;
         ProgramDense Program_;
         std::array<Schedule, static_cast<size_t>(ExecutionSchedules::Count)> Schedules_;
 
@@ -92,7 +91,23 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         const ProgramDense& Program() const noexcept {return Program_;}
         void ValidateParameters(const ModelSnapshot& snapshot) const;
         std::vector<Tensor> Run(const DensePass& pass, const BasicLayout<Scalar>& layout, const DenseBatch_t<Scalar>& batch,
-            DenseRunMode mode, Memory& memory, Math& math, bool loss = true);
+            DenseRunMode mode, Memory& memory, Math& math, bool loss = true, bool retain_packed = false);
+
+
+        std::span<const Tensor> RetainedPacked() const noexcept
+        {
+            return PackedVersion_ ? std::span<const Tensor>{PackedWeights_} : std::span<const Tensor>{};
+        }
+
+        void AdvancedPacked(const DensePass& pass) noexcept
+        {
+            if (PackedVersion_) PackedVersion_ = std::pair{pass.model.StructureRevision, pass.ParameterEpoch + 1};
+        }
+
+        void ClearPacked() noexcept
+        {
+            PackedWeights_.clear();
+            PackedVersion_.reset();
+        }
     };
-    using Execution = BasicExecution<float>;
 }

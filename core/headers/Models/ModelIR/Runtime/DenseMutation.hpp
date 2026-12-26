@@ -94,7 +94,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
 
     class DenseMutationEngine final
     {
-        template<class Scalar> friend class DenseTrainerImpl;
+        template<class> friend class DenseTrainerImpl;
         struct StateDM;
 
         using ValidateOpen = std::function<void(const ModelSnapshot&, const ModelSnapshot&, bool)>;

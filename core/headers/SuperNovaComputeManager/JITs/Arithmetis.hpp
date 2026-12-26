@@ -92,8 +92,4 @@ namespace BidirectionalInMemGraph::ComputerDetail
     public:
         PreciseRightOperand() = default;
     };
-    template<TrainingInput Input>
-    using TrainingMath = BasicArithmetiOfDT<TrainingScalar<Input>>;
-
-    using ArithmetiOfDT = BasicArithmetiOfDT<float>;
 }
