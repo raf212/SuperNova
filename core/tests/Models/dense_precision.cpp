@@ -35,8 +35,8 @@ namespace SuperNovaTests
         BOOST_CHECK_EQUAL(weight.Data()[1], Scalar{-2.75});
     }
 
-    BOOST_AUTO_TEST_SUITE(DensePrecision)
-    BOOST_AUTO_TEST_CASE(TrainingInputs)
+    BOOST_AUTO_TEST_SUITE(dense_precision)
+    BOOST_AUTO_TEST_CASE(treaining_inputs)
     {
         CheckTrainingStep<float>();
         CheckTrainingStep<double>();
@@ -52,7 +52,7 @@ namespace SuperNovaTests
         CheckTrainingStep<uint64_t>();
     }
 
-    BOOST_AUTO_TEST_CASE(OwnedInputAndPrecision)
+    BOOST_AUTO_TEST_CASE(owned_input_and_precision)
     {
         static_assert(std::is_same_v<TrainingScalar<sycl::half>, float>);
         static_assert(std::is_same_v<TrainingScalar<oneapi::math::bfloat16>, float>);
@@ -67,7 +67,7 @@ namespace SuperNovaTests
         BOOST_CHECK_EQUAL(tensor.Data()[1], 4294967297.0);
     }
 
-    BOOST_AUTO_TEST_CASE(AccumulationAndLoss)
+    BOOST_AUTO_TEST_CASE(accumulation_and_loss)
     {
         BasicSyncDenseTensor<double> memory(DenseMathBackend::OneMathCPU);
         BasicArithmetiOfDT<double> math(memory);

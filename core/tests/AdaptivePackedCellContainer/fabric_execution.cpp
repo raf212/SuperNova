@@ -8,9 +8,9 @@
 
 using BidirectionalInMemGraph::FabricExecutionGate;
 
-BOOST_AUTO_TEST_SUITE(FabricExecution)
+BOOST_AUTO_TEST_SUITE(fabric_execution)
 
-BOOST_AUTO_TEST_CASE(ReadLeasesBlockAnExclusiveEpochUntilReleased)
+BOOST_AUTO_TEST_CASE(readleas_block_an_exclucive_epoch_until_release)
 {
     FabricExecutionGate gate;
     auto first = gate.TryRead();
@@ -33,7 +33,7 @@ BOOST_AUTO_TEST_CASE(ReadLeasesBlockAnExclusiveEpochUntilReleased)
     BOOST_TEST(static_cast<bool>(gate.TryRead()));
 }
 
-BOOST_AUTO_TEST_CASE(PoisonedGateRequiresMaintenanceToResume)
+BOOST_AUTO_TEST_CASE(poisoned_gate_requires_maintanance_to_resume)
 {
     FabricExecutionGate gate;
     gate.Poison();
@@ -51,7 +51,7 @@ BOOST_AUTO_TEST_CASE(PoisonedGateRequiresMaintenanceToResume)
     BOOST_TEST(static_cast<bool>(gate.TryEpoch()));
 }
 
-BOOST_AUTO_TEST_CASE(ExclusiveEpochBlocksOtherThreadsEvenWithPinPermission)
+BOOST_AUTO_TEST_CASE(exclucive_epoch_blocks_others_threads_with_pin_permission)
 {
     FabricExecutionGate gate;
     auto epoch = gate.TryEpoch();

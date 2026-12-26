@@ -59,14 +59,14 @@ namespace SuperNovaTests
     using ArithmetiOfDT = BidirectionalInMemGraph::ComputerDetail::BasicArithmetiOfDT<float>;
     using BidirectionalInMemGraph::ComputerDetail::DenseMathBackend;
     using BidirectionalInMemGraph::ComputerDetail::DenseTensor;
-    using BidirectionalInMemGraph::ComputerDetail::ParameterUpdateKernels;
+    using BidirectionalInMemGraph::ComputerDetail::BasicParameterUpdateKernels;
     using BidirectionalInMemGraph::ComputerDetail::SyncDenseTensor;
 
     struct DenseMathFixture
     {
         SyncDenseTensor Memory;
         ArithmetiOfDT Math{Memory};
-        ParameterUpdateKernels Update{Memory};
+        BasicParameterUpdateKernels<float> Update{Memory};
 
         explicit DenseMathFixture(DenseMathBackend backend = DenseMathBackend::OneMathCPU) :
             Memory(backend)

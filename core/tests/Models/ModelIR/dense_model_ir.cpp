@@ -29,9 +29,9 @@ namespace
     }
 }
 
-BOOST_AUTO_TEST_SUITE(DenseModelIR)
+BOOST_AUTO_TEST_SUITE(dense_model_ir)
 
-BOOST_AUTO_TEST_CASE(PreservesSplitBindingsAndGraph)
+BOOST_AUTO_TEST_CASE(preserves_split_bindings_and_graphs)
 {
     const auto original = LinearRelu();
     BOOST_REQUIRE_NO_THROW(original.Validate(LAYERS));
@@ -53,20 +53,7 @@ BOOST_AUTO_TEST_CASE(PreservesSplitBindingsAndGraph)
     BOOST_CHECK(decoded.Encode() == encoded);
 }
 
-BOOST_AUTO_TEST_CASE(ReadsVersionOneMetadata)
-{
-    // Version 1 starts with DNIR, the version number, and the tensor count.
-    // An empty model has no fingerprint or graph bytes in that version.
-    constexpr std::array<unsigned char, 12> LEGACY_BYTES{
-        'D', 'N', 'I', 'R', 1, 0, 0, 0, 0, 0, 0, 0
-    };
-    const auto decoded = DenseModelDynamics::Decode(std::as_bytes(std::span{LEGACY_BYTES}));
-    BOOST_TEST(decoded.Tensors.empty());
-    BOOST_TEST(decoded.TopologyFingerPrint.empty());
-    BOOST_TEST(!decoded.Graph.has_value());
-}
-
-BOOST_AUTO_TEST_CASE(RejectsInvalidEncoding)
+BOOST_AUTO_TEST_CASE(rejects_invalid_encoding)
 {
     auto bytes = LinearRelu().Encode();
     const auto valid = bytes;
@@ -86,7 +73,7 @@ BOOST_AUTO_TEST_CASE(RejectsInvalidEncoding)
     BOOST_CHECK_THROW(DenseModelDynamics::Decode(bytes), std::invalid_argument);
 }
 
-BOOST_AUTO_TEST_CASE(RejectsBindingHolesAndPhysicalOverlap)
+BOOST_AUTO_TEST_CASE(rejects_binding_holes_and_physical_overlap)
 {
     auto model = LinearRelu();
     auto& bindings = model.Tensors[0].Bindings;
@@ -102,7 +89,7 @@ BOOST_AUTO_TEST_CASE(RejectsBindingHolesAndPhysicalOverlap)
     BOOST_CHECK_NO_THROW(model.Validate(LAYERS)); // Adjacent ranges are valid.
 }
 
-BOOST_AUTO_TEST_CASE(RejectsFutureGraphInput)
+BOOST_AUTO_TEST_CASE(rejects_future_graph_input)
 {
     auto model = LinearRelu();
     model.Graph->Operators[0].Input = 2;

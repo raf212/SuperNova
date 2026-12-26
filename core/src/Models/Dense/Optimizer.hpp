@@ -7,9 +7,9 @@
 
 namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
-    using UpdateBlock = ComputerDetail::ParameterUpdateKernels::Block;
+    using UpdateBlock = ComputerDetail::BasicParameterUpdateKernels<float>::Block;
     using AdamCoefficients = ComputerDetail::AdamCoefficients<float>;
-    using ParamKarnels = ComputerDetail::ParameterUpdateKernels;
+    using ParamKarnels = ComputerDetail::BasicParameterUpdateKernels<float>;
 
     void ValidateOptimizer(const OptimizerDense& settings);
 

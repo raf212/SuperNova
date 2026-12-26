@@ -6,9 +6,9 @@
 
 namespace Dense = SuperNova::GMI::Dense;
 
-BOOST_AUTO_TEST_SUITE(DensePass)
+BOOST_AUTO_TEST_SUITE(dense_pass)
 
-BOOST_AUTO_TEST_CASE(ReadPassRejectsWrites)
+BOOST_AUTO_TEST_CASE(read_pass_rejects_writes)
 {
     const Dense::ModelSnapshot model{};
     int stored_value = 7;
@@ -19,7 +19,7 @@ BOOST_AUTO_TEST_CASE(ReadPassRejectsWrites)
     BOOST_CHECK_THROW(pass.WriteRegion(0), std::invalid_argument);
 }
 
-BOOST_AUTO_TEST_CASE(WritePassExposesOnlyResidentRegions)
+BOOST_AUTO_TEST_CASE(write_pass_exposes_only_resident_region)
 {
     const Dense::ModelSnapshot model{};
     int stored_value = 7;

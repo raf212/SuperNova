@@ -59,5 +59,4 @@ namespace BidirectionalInMemGraph::ComputerDetail
     template<TrainingInput Input>
     using TrainingUpdates = BasicParameterUpdateKernels<TrainingScalar<Input>>;
 
-    using ParameterUpdateKernels = BasicParameterUpdateKernels<float>;
 }
