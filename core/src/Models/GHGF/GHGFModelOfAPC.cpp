@@ -334,7 +334,7 @@ namespace BidirectionalInMemGraph
     {
         auto admission = Admit_();
         if (!admission) return false;
-        if (!IsGHGFModelReady_() ||
+        if (!IsGHGFModelReady_() || !batch || batch > Profile_.BatchCapacity ||
             observations.size() != static_cast<size_t>(GHGFCache_.ObservationCount_) * batch ||
             Graph_().IsInternalBuffer(observations.data(), observations.size()))
         {
@@ -567,37 +567,6 @@ namespace BidirectionalInMemGraph
         using FB = GM::GHGFMessageFBackward;
         using SR = GM::GHGFStateRow;
         using SC = GM::StorageConst;
-
-        const auto ValidRate___ = [](float value) noexcept
-        {
-            return std::isfinite(value) && value >= 0.0f;
-        };
-
-        if (!IsGHGFModelReady_() ||
-            batch == UNSIGNED_ZERO ||
-            batch > Profile_.BatchCapacity ||
-            !ValidRate___(learning.HCouplingLearningRate) ||
-            !ValidRate___(learning.DriftLearningRate) ||
-            !ValidRate___(learning.VolatilityLearningRate) ||
-            !ValidRate___(learning.VCouplingLearningRate) ||
-            !ValidRate___(learning.AutoConnectionLearningRate) ||
-            !std::isfinite(learning.GradientClip) ||
-            learning.GradientClip <= 0.0f ||
-            !std::isfinite(learning.MinTonicLogVolatility) ||
-            !std::isfinite(learning.MaxTonicLogVolatility) ||
-            learning.MinTonicLogVolatility >= learning.MaxTonicLogVolatility)
-        {
-            return false;
-        }
-
-        if (
-            GHGFCache_.StructuralLearningActive_ &&
-            (learning.HCouplingLearningRate != GM::StorageConst::ZERO ||
-            learning.VCouplingLearningRate != GM::StorageConst::ZERO)
-        )
-        {
-            return false;
-        }
 
         const float inverse_batch = SC::ONE / static_cast<float>(batch);
 
@@ -928,6 +897,37 @@ namespace BidirectionalInMemGraph
                 observations.data(),
                 observations.size()
             )
+        )
+        {
+            return false;
+        }
+
+        // Reject invalid update settings before touching any batch state.
+        const auto ValidRate___ = [](float value) noexcept
+        {
+            return std::isfinite(value) && value >= 0.0f;
+        };
+
+        if (batch == UNSIGNED_ZERO ||
+            batch > Profile_.BatchCapacity ||
+            !ValidRate___(learning.HCouplingLearningRate) ||
+            !ValidRate___(learning.DriftLearningRate) ||
+            !ValidRate___(learning.VolatilityLearningRate) ||
+            !ValidRate___(learning.VCouplingLearningRate) ||
+            !ValidRate___(learning.AutoConnectionLearningRate) ||
+            !std::isfinite(learning.GradientClip) ||
+            learning.GradientClip <= 0.0f ||
+            !std::isfinite(learning.MinTonicLogVolatility) ||
+            !std::isfinite(learning.MaxTonicLogVolatility) ||
+            learning.MinTonicLogVolatility >= learning.MaxTonicLogVolatility)
+        {
+            return false;
+        }
+
+        if (
+            GHGFCache_.StructuralLearningActive_ &&
+            (learning.HCouplingLearningRate != GM::StorageConst::ZERO ||
+            learning.VCouplingLearningRate != GM::StorageConst::ZERO)
         )
         {
             return false;

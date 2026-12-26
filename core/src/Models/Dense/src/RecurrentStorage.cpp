@@ -7,17 +7,21 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
 namespace {
     constexpr MacroColumnOfAPC WEIGHT_REGION = MacroColumnOfAPC::WEIGHT_SLOT;
-    constexpr SD::DataTypeOfMacroColumn FLOAT32 = SD::DataTypeOfMacroColumn::FLOAT32_T;
+    template<class Scalar>
+    constexpr SD::DataTypeOfMacroColumn ParameterType = std::is_same_v<Scalar, double> ?
+        SD::DataTypeOfMacroColumn::FLOAT64_T : SD::DataTypeOfMacroColumn::FLOAT32_T;
 
-    size_t ProvisionedCount(std::span<const RecurrentParameterRegion> parameters)
+    template<class Scalar>
+    size_t ProvisionedCount(std::span<const BasicRecurrentParameterRegion<Scalar>> parameters)
     {
-        return std::ranges::count_if(parameters, [](const RecurrentParameterRegion& param){
+        return std::ranges::count_if(parameters, [](const BasicRecurrentParameterRegion<Scalar>& param){
             return !param.Initial.empty();
         });
     }
 }
 
-    RecurrentFabricPlan RecurrentStorage::Plan(std::span<const RecurrentParameterRegion> parameters, 
+    template<class Scalar>
+    RecurrentFabricPlan BasicRecurrentStorage<Scalar>::Plan(std::span<const BasicRecurrentParameterRegion<Scalar>> parameters,
         GMI::ModelId instance, std::span<const uint32_t> slots) 
     {
         Require(GMI::IsModelIdValid(instance) && slots.size() == ProvisionedCount(parameters) && 
@@ -35,7 +39,7 @@ namespace {
         };
         for (size_t id = 0; id < parameters.size(); id++) 
         {
-            const RecurrentParameterRegion& parameter = parameters[id];
+            const BasicRecurrentParameterRegion<Scalar>& parameter = parameters[id];
             if (parameter.Initial.empty()) continue;
             const uint32_t slot = slots[plan.APCs.size()];
             Require(slot < ADS::APC_INDEX_BOUND_SENTINAL && seen.insert(slot).second && 
@@ -55,7 +59,7 @@ namespace {
             RecurrentFabricPlan::APC apc{.Slot = slot, .ParameterIndex = id, .Schema = {}};
             SD::MakeDisabledSchemaTable(apc.Schema);
             SD::RegionSchemaRecord& schema = apc.Schema[static_cast<size_t>(WEIGHT_REGION)];
-            schema.Dtype = FLOAT32;
+            schema.Dtype = ParameterType<Scalar>;
             schema.Protocol = SD::SchemaProtocols::PRIVATE_REGION;
             schema.Flags = SD::SchemaFlags::NONE;
             schema.ModelInstance = instance;
@@ -65,7 +69,7 @@ namespace {
             Require(schema.CellCount <= (ADS::APC_INDEX_BOUND_SENTINAL - SD::REGION_ALIGNMENT_CELLS), 
                 "Recurrent apc cell capacity cannot be alligned");
             apc.CellCapacity = std::max<uint32_t>(MINIMUM_APC_CELL_COUNT, SD::AlignRegionCells(schema.CellCount));
-            metadata.Tensors.push_back({parameter.Name, TensorRole::Parameter, FLOAT32, layer,
+            metadata.Tensors.push_back({parameter.Name, TensorRole::Parameter, ParameterType<Scalar>, layer,
                 {schema.MatrixHeight, schema.MatrixWidth}, 
                 {{binding, WEIGHT_REGION, 0, 0, static_cast<uint32_t>(parameter.Initial.size())}}
             });
@@ -75,8 +79,9 @@ namespace {
         return plan;
     }
 
-    RecurrentStorage::RecurrentStorage(Memory& memory, ComputerDetail::DenseMathBackend backend,
-        std::span<const RecurrentParameterRegion> parameters,
+    template<class Scalar>
+    BasicRecurrentStorage<Scalar>::BasicRecurrentStorage(Memory& memory, ComputerDetail::DenseMathBackend backend,
+        std::span<const BasicRecurrentParameterRegion<Scalar>> parameters,
         std::shared_ptr<APCFinilizer> fabric, GMI::ModelId instance
     ) : Fabric_(std::move(fabric)), Views_(parameters.size()), Regions_(parameters.size())
     {
@@ -111,7 +116,7 @@ namespace {
             }
         }
 
-        std::vector<std::span<float>> host(parameters.size());
+        std::vector<std::span<Scalar>> host(parameters.size());
         uint64_t total = 0;
         {
             ExclusiveLease admission = Fabric_->ExecutionGate().TryMaintenance();
@@ -122,12 +127,12 @@ namespace {
             slots.reserve(count);
             for (size_t id = 0; id < parameters.size(); id++) 
             {
-                const RecurrentParameterRegion& parameter = parameters[id];
-                const std::span<const float> values = parameter.Initial;
+                const BasicRecurrentParameterRegion<Scalar>& parameter = parameters[id];
+                const std::span<const Scalar> values = parameter.Initial;
                 if (values.empty()) continue;
                 const auto tensor = std::ranges::find(installed.DenseIR.Tensors, parameter.Name, &TensorDescription::Name);
                 Require(tensor != installed.DenseIR.Tensors.end() && tensor->LayerIndex == parameter.Layer &&
-                    tensor->Role == TensorRole::Parameter && tensor->DType == FLOAT32 && 
+                    tensor->Role == TensorRole::Parameter && tensor->DType == ParameterType<Scalar> &&
                     tensor->Shape.size() == 2 && tensor->Shape[0] == parameter.Rows && 
                     tensor->Shape[1] == parameter.Columns && tensor->Bindings.size() == 1, 
                     "Recurrent ModelIR tensor identity or shape differs from checkpoint");
@@ -135,9 +140,9 @@ namespace {
                 const ModelAPC& assignment = installed.Assignments.at(tensor->LayerIndex).at(binding.APCIndex);
                 Require(binding.APCOffset == 0 && binding.TensorOffset == 0 && binding.ElementCount == values.size() &&
                     values.size() <= (FABRIC_CELL_SENTINAL - total), "Invalid recurrent physical binding.");
-                SNTOComputerBridge<float> pin = Fabric_->PinNumericRegion<float>(assignment.Slot, 
+                SNTOComputerBridge<Scalar> pin = Fabric_->PinNumericRegion<Scalar>(assignment.Slot,
                     binding.Column, 0, assignment.Generation);
-                const std::optional<std::span<float>> cells = pin.RawSpan();
+                const std::optional<std::span<Scalar>> cells = pin.RawSpan();
                 Require(cells && cells->size() == values.size(), "Invalid recurrent APC parameter storage");
                 if (standalone) std::ranges::copy(values, cells->begin());
                 else Require(std::memcmp(cells->data(), values.data(), values.size_bytes()) == 0,
@@ -145,6 +150,7 @@ namespace {
                 host[id] = *cells;
                 slots.push_back(assignment.Slot);
                 Regions_[id].emplace(assignment.Slot, assignment.Generation);
+                Require(values.size() <= SIZE_MAX / sizeof(Scalar) - total, "Recurrent storage exceeds address space");
                 total += values.size();
             }
             Claim_.emplace(Fabric_->ClaimModelSlots(instance, slots));
@@ -156,7 +162,7 @@ namespace {
             const std::optional<sycl::device> device = ComputerDetail::OneMathInfo::FindGpu();
             Require(device.has_value(), "No compitable onemath gpu is availavle for recurrent training");
             Runtime_ = std::make_shared<ComputerDetail::RuntimeAcpp>(*device);
-            Device_ = std::make_unique<ComputerDetail::ResidentDeviceRegion<float>>(Runtime_);
+            Device_ = std::make_unique<ComputerDetail::ResidentDeviceRegion<Scalar>>(Runtime_);
             if (!Device_->Allocate(total)) throw std::bad_alloc{};
             memory.BindQueue(Runtime_->ComputeQueue);
         }
@@ -164,9 +170,9 @@ namespace {
         uint64_t device_offset = 0;
         for (size_t id = 0;id < host.size(); id++) 
         {
-            const std::span<float> cells = host[id];
+            const std::span<Scalar> cells = host[id];
             if (cells.empty()) continue;
-            float* pointer = cells.data();
+            Scalar* pointer = cells.data();
             if (Device_) 
             {
                 Require(Device_->PrepareStage(cells, device_offset).has_value(), 
@@ -178,4 +184,6 @@ namespace {
         }
         Require(!Device_ || Device_->Wait(), "Could not complete recurrent apc uploads");
     }
+    template class BasicRecurrentStorage<float>;
+    template class BasicRecurrentStorage<double>;
 }

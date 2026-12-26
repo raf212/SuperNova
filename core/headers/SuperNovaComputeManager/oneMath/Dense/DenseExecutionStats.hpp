@@ -144,5 +144,13 @@ namespace BidirectionalInMemGraph::ComputerDetail
         TrainWithoutLossReporting = 4,
         Count = 5
     };
+
+    enum class OpArity : uint8_t
+    {
+        Nullary = 0,
+        Unary = 1,
+        Binary = 2,
+        Ternary = 3
+    };
     
 }

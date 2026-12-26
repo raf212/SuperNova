@@ -9,8 +9,11 @@
 namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
     // An injective map from compact coordinates to one resident parameter,moment, or carried-state buffer. Prepared once per geometry.
-    class IndexedProjection final
+    template<class Scalar>
+    class BasicIndexedProjection final
     {
+        using Tensor = ComputerDetail::BasicDenseTensor<Scalar>;
+        using Memory = ComputerDetail::BasicSyncDenseTensor<Scalar>;
         std::vector<size_t> Offsets_;
         size_t Extent_;
         size_t Count_{}, Start_{}, RowStride_{}, RowColumns_{};
@@ -21,8 +24,8 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         void Transfer(Memory& memory, const Tensor& physical, const Tensor& compact) const;
 
     public:
-        IndexedProjection(size_t start, size_t rows, size_t columns, size_t stride, size_t extent);
-        IndexedProjection(Memory& memory, std::vector<size_t> offsets, size_t extent, ComputerDetail::DenseMathBackend backend);
+        BasicIndexedProjection(size_t start, size_t rows, size_t columns, size_t stride, size_t extent);
+        BasicIndexedProjection(Memory& memory, std::vector<size_t> offsets, size_t extent, ComputerDetail::DenseMathBackend backend);
 
         bool IsContiguous() const noexcept { return RowStride_ && (
             Count_ == RowColumns_ || RowStride_  == RowColumns_
@@ -40,8 +43,9 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         void Scatter(Memory& memory, const Tensor& physical, const Tensor& compact) const;
     };
 
+    template<class Scalar>
     template<bool Scatter>
-    void IndexedProjection::Transfer(Memory &memory, const Tensor &physical, const Tensor &compact) const
+    void BasicIndexedProjection<Scalar>::Transfer(Memory &memory, const Tensor &physical, const Tensor &compact) const
     {
         const Tensor full = physical.Flat();
         const Tensor packed = compact.Flat();
@@ -70,8 +74,8 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             return;
         }
 
-        float* dest = Scatter ? full.WriteData() : packed.WriteData();
-        const float* source = Scatter ? packed.Data() : full.Data();
+        Scalar* dest = Scatter ? full.WriteData() : packed.WriteData();
+        const Scalar* source = Scatter ? packed.Data() : full.Data();
         const bool gpu = ComputerDetail::OneMathInfo::IsGPU(full.Device());
         const size_t* offset = gpu ? DeviceOffsets_.get() :Offsets_.data();
         const auto Assign___ = [=](size_t index)
@@ -96,4 +100,5 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             throw std::runtime_error("Dense host projection failed.");
         }
     }
+    using IndexedProjection = BasicIndexedProjection<float>;
 }

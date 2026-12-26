@@ -33,21 +33,23 @@ namespace BidirectionalInMemGraph::ComputerDetail
     size_t GemmSpan(int64_t row, int64_t columns, int64_t stride, bool full_pitch);
 
     // Host-pointer CPU entry point. The borrowed spans are available on return.
+    template<class Scalar = float>
     void HostOneMathGemm(
         sycl::queue& queue,
         const RowMajorGemm& shape,
-        GemmStorage<const float> a,
-        GemmStorage<const float> b,
-        GemmStorage<float> c
+        GemmStorage<const Scalar> a,
+        GemmStorage<const Scalar> b,
+        GemmStorage<Scalar> c
     );
 
     // The caller owns USM allocation, context, dependencies and buffer lifetime.
+    template<class Scalar = float>
     sycl::event SubmitOneMathGemm(
         sycl::queue& queue,
         const RowMajorGemm& shape,
-        GemmStorage<const float> a,
-        GemmStorage<const float> b,
-        GemmStorage<float> c,
+        GemmStorage<const Scalar> a,
+        GemmStorage<const Scalar> b,
+        GemmStorage<Scalar> c,
         const std::vector<sycl::event>& dependencies = {}
     );
 }

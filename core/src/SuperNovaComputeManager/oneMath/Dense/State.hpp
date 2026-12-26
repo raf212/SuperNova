@@ -104,10 +104,11 @@ namespace BidirectionalInMemGraph::ComputerDetail
         };
     };
 
-    struct SyncDenseTensor::StateOfADT : private KarnelInfoOfDT
+    template<class Scalar>
+    struct BasicSyncDenseTensor<Scalar>::StateOfADT : private KarnelInfoOfDT
     {
     private:
-        friend class SyncDenseTensor;
+        friend class BasicSyncDenseTensor<Scalar>;
 
         DeviceStats Device_;
         ArenaStats Arena_;
@@ -115,6 +116,7 @@ namespace BidirectionalInMemGraph::ComputerDetail
         const DenseExecutionPolicy Policy_ = DenseExecutionPolicy::FromEnvironment();
     public:
         UpdateInstrumentCounters CountUp;
+        std::array<std::vector<double>, 3> PreciseGemmScratch;
 
         StateOfADT(DenseMathBackend backend) : Device_(backend), CountUp(Instrumentation_) {};
 
@@ -124,9 +126,9 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         sycl::queue& ComputeQueue();
 
-        KarnelView<const float> View(const DenseTensor& tensor) const;
+        KarnelView<const Scalar> View(const BasicDenseTensor<Scalar>& tensor) const;
 
-        KarnelView<float> WriteView(const DenseTensor& tensor) const;
+        KarnelView<Scalar> WriteView(const BasicDenseTensor<Scalar>& tensor) const;
 
         void TrimScratch();
         
@@ -154,21 +156,27 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
     };
 
-    bool IsContiguous(const DenseTensor& tensor) noexcept;
+    template<class Scalar>
+    bool IsContiguous(const BasicDenseTensor<Scalar>& tensor) noexcept;
 
-    bool OverLap(const DenseTensor& a, const DenseTensor& b);
+    template<class Scalar>
+    bool OverLap(const BasicDenseTensor<Scalar>& a, const BasicDenseTensor<Scalar>& b);
 
-    void RequireDisJoint(const DenseTensor& out, const DenseTensor& input);
+    template<class Scalar>
+    void RequireDisJoint(const BasicDenseTensor<Scalar>& out, const BasicDenseTensor<Scalar>& input);
 
-    inline void RequireSameShape(const DenseTensor& a, const DenseTensor& b)
+    template<class Scalar>
+    inline void RequireSameShape(const BasicDenseTensor<Scalar>& a, const BasicDenseTensor<Scalar>& b)
     {
         if (a != b) throw std::invalid_argument("Dense tensor shape deffer");
     }
 #else
-    struct SyncDenseTensor::StateOfADT {};
+    template<class Scalar>
+    struct BasicSyncDenseTensor<Scalar>::StateOfADT {};
 #endif
 
     size_t Elements(int64_t rows, int64_t columns);
 
-    void ValidateStorage(const DenseTensor& tensor);
+    template<class Scalar>
+    void ValidateStorage(const BasicDenseTensor<Scalar>& tensor);
 }

@@ -161,6 +161,29 @@ namespace BidirectionalInMemGraph
             FCSpan observations,
             const GHGFLearningConfig& learning_cong
         ) noexcept;
+
+        // Binary observations can be stored in narrower formats. Validate
+        // before conversion so rounding cannot turn an invalid label into 0 or 1.
+        template<ComputerDetail::TrainingInput Input>
+        bool TrainModelNONVectorized(uint32_t batch, std::span<const Input> observations,
+            const GHGFLearningConfig& learning) noexcept
+        {
+            if (observations.empty() || !batch) return false;
+            try
+            {
+                std::vector<float> binary;
+                binary.reserve(observations.size());
+                for (const Input value : observations)
+                {
+                    const double exact = static_cast<double>(value);
+                    if (exact != 0 && exact != 1) return false;
+                    binary.push_back(static_cast<float>(exact));
+                }
+                return TrainModelNONVectorized(batch, FCSpan{binary}, learning);
+            }
+            catch (const std::bad_alloc&) { return false; }
+            catch (const std::length_error&) { return false; }
+        }
     };
 
 }
