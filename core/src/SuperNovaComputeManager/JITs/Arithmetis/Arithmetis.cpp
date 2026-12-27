@@ -310,7 +310,8 @@ namespace BidirectionalInMemGraph::ComputerDetail
 
         const size_t width = static_cast<size_t>(sequence.Columns());
         const size_t steps = static_cast<size_t>(sequence.Rows()) / batch;
-        if (steps < 2 || batch > SIZE_MAX / width) return false;
+        // Preserve the recurrent dispatch limit even on devices with larger work groups.
+        if (width > 512 || steps < 2 || batch > SIZE_MAX / width) return false;
 
         sycl::queue& queue = Memory_.ComputeQueue();
         const KarnelInfoOfDT::TemporalLimits& limits = Memory_.State_->RecurrentLimits();

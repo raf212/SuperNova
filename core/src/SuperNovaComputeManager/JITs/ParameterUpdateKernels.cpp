@@ -273,11 +273,11 @@ namespace {
                 {
                     if (gpu)
                     {
-                        // Round each intermediate in the update precision as Torch does,
-                        // avoiding backend-dependent approximate division.
-                        const Scalar root = sycl::sqrt(second);
-                        const Scalar denominator = root / correction + eps;
-                        const Scalar quotient = first / denominator;
+                        // Avoid approximate GPU float operations, rounding back to
+                        // the parameter precision at each Torch operation boundary.
+                        const Scalar root = static_cast<Scalar>(sycl::sqrt(static_cast<double>(second)));
+                        const Scalar denominator = static_cast<Scalar>(static_cast<double>(root) / correction) + eps;
+                        const Scalar quotient = static_cast<Scalar>(static_cast<double>(first) / denominator);
                         weight = sycl::fma(-rate, quotient, weight);
                     }
                     else

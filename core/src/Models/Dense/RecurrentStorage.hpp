@@ -4,7 +4,6 @@
 #pragma once
 
 #include "Execution.hpp"
-#include "Models/Dense/RecurrentTraining.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense::Training
 {
