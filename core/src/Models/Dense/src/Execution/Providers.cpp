@@ -38,7 +38,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 
     template<class Scalar>
     BasicLayout<Scalar>::BasicLayout(const DensePass& pass, const ComputerDetail::BasicSyncDenseTensor<Scalar>& memory) :
-        Revision(pass.model.StructureRevision), Tiles(pass.model.DenseIR.Tensors.size()),
+        Revision(pass.Model.StructureRevision), Tiles(pass.Model.DenseIR.Tensors.size()),
         Extents(pass.Segments.size()), Bindings(Tiles.size()), Updates(Tiles.size()),
         Coverage(Tiles.size()), FitsPackingBudget(Tiles.size()), GroupPacks(memory.Policy().GroupPacks(memory.Profile()))
     {
@@ -76,13 +76,13 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         }
         for (size_t i = 0; i < Bindings.size(); i++)
         {
-            const TensorDescription& tensor = pass.model.DenseIR.Tensors[i];
+            const TensorDescription& tensor = pass.Model.DenseIR.Tensors[i];
             std::vector<Binding>& dest = Bindings[i];
             dest.reserve(tensor.Bindings.size());
             auto owner = regions.end();
             for (const TensorBindings& binding : tensor.Bindings)
             {
-                const ModelAPC& apc = pass.model.Assignments.at(tensor.LayerIndex).at(binding.APCIndex);
+                const ModelAPC& apc = pass.Model.Assignments.at(tensor.LayerIndex).at(binding.APCIndex);
                 const RegionKey key{apc.Slot, binding.Column};
                 if (owner == regions.end() || owner->first != key)
                 {
@@ -193,7 +193,7 @@ namespace {
         const bool tiled_left = left.Parameter != NO_TENSOR;
         const Value<Scalar>& weight = tiled_left ? left : right;
         const ComputerDetail::BasicDenseTensor<Scalar>& dense = Material<Scalar>(tiled_left ? right : left);
-        const std::vector<uint32_t>& dims = pass.model.DenseIR.Tensors.at(weight.Parameter).Shape;
+        const std::vector<uint32_t>& dims = pass.Model.DenseIR.Tensors.at(weight.Parameter).Shape;
         Require(dims.size() == 2, "Dense GEMM requires a rank-two APC weight.");
         const uint32_t rows = dims[weight.Transposed ? 1 : 0];
         const uint32_t columns = dims[weight.Transposed ? 0 : 1];
@@ -261,7 +261,7 @@ namespace {
         ComputerDetail::BasicSyncDenseTensor<Scalar>& memory, ComputerDetail::BasicArithmetiOfDT<Scalar>& math, std::vector<ComputerDetail::BasicDenseTensor<Scalar>>& packed_weights, DenseActivation activation)
     {
         Require(bias.Parameter != NO_TENSOR && !bias.Transposed, "Expected an APC bias");
-        const auto& shape = pass.model.DenseIR.Tensors[bias.Parameter].Shape;
+        const auto& shape = pass.Model.DenseIR.Tensors[bias.Parameter].Shape;
         Require(shape.size() == 1 && shape[0] == out.Columns(), "Dense bias dimension differ");
         if (layout.GroupPacks && layout.Tiles[bias.Parameter].size() > 1)
         {

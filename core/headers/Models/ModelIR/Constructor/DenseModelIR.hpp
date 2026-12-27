@@ -149,7 +149,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
     
     struct DensePass final
     {
-        const ModelSnapshot& model;
+        const ModelSnapshot& Model;
         std::span<const DenseSegment> Segments;
         std::span<const DenseResidentRegion> Regions;
         uint64_t Pass {};

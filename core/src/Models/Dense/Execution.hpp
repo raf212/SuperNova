@@ -101,7 +101,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
 
         void AdvancedPacked(const DensePass& pass) noexcept
         {
-            if (PackedVersion_) PackedVersion_ = std::pair{pass.model.StructureRevision, pass.ParameterEpoch + 1};
+            if (PackedVersion_) PackedVersion_ = std::pair{pass.Model.StructureRevision, pass.ParameterEpoch + 1};
         }
 
         void ClearPacked() noexcept

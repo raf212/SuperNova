@@ -56,8 +56,10 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         std::vector<UpdateBlock> Blocks_;
         std::vector<Tensor> GradientOwners_;
 
+        void UploadAdam_(const DensePass &pass, Memory &memory);
+
     public:
-        explicit BasicOptimizer(OptimizerDense settings, const TrainingCheckpointDense_t<Scalar>* restore);
+        BasicOptimizer(OptimizerDense settings, const TrainingCheckpointDense_t<Scalar>* restore);
         void Apply (const DensePass& pass, const BasicLayout<Scalar>& layout, std::span<const uint32_t> parameter_ids,
             std::span<const Tensor> gradiants, Memory& memory, Math& math, ParamKarnels& karnels, std::span<const Tensor> packed = {});
         void Capture(TrainingCheckpointDense_t<Scalar>& checkpoiunt, Memory& memory) const;

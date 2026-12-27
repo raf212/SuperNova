@@ -13,7 +13,7 @@ BOOST_AUTO_TEST_CASE(read_pass_rejects_writes)
     const Dense::ModelSnapshot model{};
     int stored_value = 7;
     const std::array regions{Dense::DenseResidentRegion{.Data = &stored_value}};
-    const Dense::DensePass pass{.model = model, .Segments = {}, .Regions = regions,
+    const Dense::DensePass pass{.Model = model, .Segments = {}, .Regions = regions,
                          .Access = Dense::PassAccess::Read};
 
     BOOST_CHECK_THROW(pass.WriteRegion(0), std::invalid_argument);
@@ -24,7 +24,7 @@ BOOST_AUTO_TEST_CASE(write_pass_exposes_only_resident_region)
     const Dense::ModelSnapshot model{};
     int stored_value = 7;
     const std::array regions{Dense::DenseResidentRegion{.Data = &stored_value}};
-    const Dense::DensePass pass{.model = model, .Segments = {}, .Regions = regions,
+    const Dense::DensePass pass{.Model = model, .Segments = {}, .Regions = regions,
                          .Access = Dense::PassAccess::Write};
 
     auto* region = static_cast<int*>(pass.WriteRegion(0));

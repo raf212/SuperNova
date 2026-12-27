@@ -73,3 +73,79 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             Settings_.Kind == OptimizerKindDense::Adam ? &Global_ : nullptr);
     }
 }
+
+namespace BidirectionalInMemGraph::GMI::Dense::Training 
+{
+    template<class Scalar>
+    BasicOptimizer<Scalar>::BasicOptimizer(OptimizerDense settings, const TrainingCheckpointDense_t<Scalar>* restore) :
+        Settings_(settings)
+    {
+        ValidateOptimizer<Scalar>(settings);
+        if (!restore) return;
+        Require(restore->Optimizer == settings && restore->Step == restore->Fabric.ParameterEpoch, 
+            "Dense checkpoint optimizer settings or step differ");
+        Step_ = restore->Step;
+        const std::vector<MomentImageDense<Scalar>>& moments = restore->Moments;
+        const bool adam_state = settings.Kind == OptimizerKindDense::Adam && Step_ != 0;
+        Require(moments.size() == (adam_state ? restore->Fabric.Regions.size() : 0), 
+            "Dense checkpoint optimizer region count differs.");
+        for (size_t i = 0; i < moments.size(); i++) 
+        {
+            const size_t capacity = restore->Fabric.Regions[i].Bytes.size() / sizeof(Scalar);
+            const MomentImageDense<Scalar>& value = moments[i];
+            Require(value.First.size() == capacity && value.Second.size() == capacity &&
+                value.Ages.size() == (settings.LocalAdamAge ? capacity : 0), 
+                "Dense checkpoint optimizer geometry differs or moments are missing");
+            for (const uint64_t age : value.Ages) Require(age <= Step_, "Invalid dense checkpoint Adam age.");
+        } 
+        Restore_ = moments;
+    }
+
+    template<class Scalar>
+    void BasicOptimizer<Scalar>::UploadAdam_(const DensePass &pass, Memory &memory)
+    {
+        std::vector<Moments> regions;
+        regions.reserve(pass.Regions.size());
+        for (size_t i = 0; i < pass.Regions.size(); i++) 
+        {
+            const size_t count = pass.Regions[i].Bytes / sizeof(Scalar);
+            BasicDenseTensor<Scalar> first = memory.Empty(1, count, Restore_.empty());
+            BasicDenseTensor<Scalar> second = memory.Empty(1, count, Restore_.empty());
+            std::vector<uint64_t> ages;
+            if (!Restore_.empty()) 
+            {
+                memory.Copy(first, memory.Upload(Restore_[i].First, 1, count));
+                memory.Copy(second, memory.Upload(Restore_[i].second, 1, count));
+                ages = Restore_[i].Ages;
+            }
+            else if (Settings_.LocalAdamAge) ages.resize(count);
+            regions.push_back({std::move(first), std::move(second), std::move(ages)});
+        }
+        // A device upload borrows the checkpoint vectors until the queue finishes.
+        if (!Restore_.empty()) memory.Wait();
+        Regions_ = std::move(regions);
+        Restore_.clear();
+    }
+
+    template<class Scalar>
+    void BasicOptimizer<Scalar>::Apply(const DensePass &pass, const BasicLayout<Scalar> &layout, std::span<const uint32_t> parameter_ids, 
+        std::span<const Tensor> gradiants, Memory &memory, Math &math, ParamKarnels &karnels, std::span<const Tensor> packed)
+    {
+        Require(Step_ != FABRIC_CELL_SENTINAL && parameter_ids.size() == gradiants.size(), 
+            "Invalid dense optimizer step or gradient count");
+        const bool adam = Settings_.Kind == OptimizerKindDense::Adam;
+        Require(packed.empty() || (CanMirror() && packed.size() == layout.Tiles.size()), 
+            "Invalid packed optimizer mirror");
+        if (adam && Regions_.empty()) UploadAdam_(pass, memory);
+
+        Blocks_.clear();
+        GradientOwners_.clear();
+        GradientOwners_.reserve(gradiants.size());
+        const BasicParameterUpdate<Scalar> update(Settings_, Step_ + 1);
+        for (size_t i = 0; i < parameter_ids.size(); i++) 
+        {
+            CheckGradient(pass.Model.DenseIR.Tensors[parameter_ids[i]], gradiants[i]);
+        }
+
+    }
+}
