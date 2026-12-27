@@ -3,7 +3,7 @@
 option(
     SUPERNOVA_BUILD_CLI
     "Build the SuperNova CLI executable when main.cpp exists"
-    ON
+    OFF
 )
 
 option(

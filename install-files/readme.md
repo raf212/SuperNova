@@ -18,7 +18,7 @@ The installer uses Python's standard library to coordinate CMake and Ninja. It n
 
 With no explicit feature or toolchain selection, the installer uses `--auto-any`. It tries an existing AdaptiveCpp installation; GPU failure may still leave AdaptiveCpp CPU available, and CPU/toolchain failure can fall back to native CPU. An explicit device request must pass. If no package exists, a requested AdaptiveCpp profile may build one unless `--check`, `--just-supernova` or an explicit prefix prevents that. An existing unsuitable package is not automatically repaired.
 
-A plain `--python-bindings` builds only the extension; a plain test request builds the test executable. When tests are requested, the CLI is included only with `--with-cli` or `--auto-all`. Otherwise a device request combined with bindings normally includes the CLI. `--core-only` excludes the CLI and bindings.
+The installer builds the static C++ library by default. Use `--python-bindings` to install the extension, `--build-tests` to compile the C++ tests, or `--run-tests` to compile and run them. You can combine bindings and tests.
 
 ## 2. Complete argument reference
 
@@ -28,7 +28,7 @@ A plain `--python-bindings` builds only the extension; a plain test request buil
 | --- | --- |
 | `--just-supernova` | Native CPU by default; explicit existing AdaptiveCpp selections are allowed, but no source rebuild. |
 | `--auto-any` | Try installed AdaptiveCpp, allowing native CPU fallback. |
-| `--auto-all` | Require AdaptiveCpp CPU and GPU; build CLI and install bindings. |
+| `--auto-all` | Require AdaptiveCpp CPU and GPU; build and install Python bindings. |
 | `--core-only` | Build only the core library (tests can also be requested). |
 
 `--just-supernova`, `--auto-any`, `--auto-all` and `--install-bindings-only` are mutually exclusive. Target selection is separate from backend selection.
@@ -86,7 +86,6 @@ A plain `--python-bindings` builds only the extension; a plain test request buil
 | Option | Meaning |
 | --- | --- |
 | `--python-bindings` | Build and install `SuperNovaBind` for the active CPython. |
-| `--with-cli` | Include the CLI alongside bindings or tests. |
 | `--stage-bindings` | Build and import-check bindings without installing into site-packages. |
 | `--install-bindings-only` | Install an existing built extension without compiling. |
 | `--module PATH` | Select the extension file with `--install-bindings-only`. |
@@ -144,7 +143,7 @@ The native check configures CMake and tests the compiler and its standard librar
 
 **`--acpp-cmake-arg` vs `--cmake-arg`.** The first configures AdaptiveCpp and its integrated LLVM source build; the second configures SuperNova. For example, `--acpp-cmake-arg "CMAKE_MT:FILEPATH=C:/path/to/mt.exe"` selects the Windows manifest tool for the integrated build, while `--cmake-arg SUPERNOVA_ENABLE_NUMA=OFF` changes SuperNova. Do not override variables owned by the installer through these escape hatches. Use `--prefix-path` for package prefixes.
 
-**`--python-bindings`.** Uses the interpreter running the installer, not whichever Python CMake happens to find. Install matching CPython headers and pybind11 first. `--stage-bindings` requires a binding request; `--core-only` cannot be combined with bindings or `--with-cli`. Use `--install-bindings-only` with the same Python and build directory, optionally `--module`; do not add build or SDK flags to this install-only command.
+**`--python-bindings`.** Uses the interpreter running the installer, not whichever Python CMake happens to find. Install matching CPython headers and pybind11 first. `--stage-bindings` requires a binding request; `--core-only` cannot be combined with bindings. Use `--install-bindings-only` with the same Python and build directory, optionally `--module`; do not add build or SDK flags to this install-only command.
 
 ## 4. Examples of argument composition
 
@@ -155,7 +154,7 @@ These examples demonstrate the argument syntax. For complete device-specific set
 | `--just-supernova --jobs 8 native-build` | Control parallel compilation and name the build. |
 | `--core-only --config Debug debug-build` | Create a separate debug library. |
 | `--just-supernova --core-only --check dependency-check` | Configure without compiling the main library. |
-| `--just-supernova --core-only --fresh native-build` | Reset a project's CMake cache, changing the requested target to the library. |
+| `--just-supernova --core-only --fresh native-build` | Reset the CMake cache and rebuild the native library. |
 | `--just-supernova --core-only --cmake-arg SUPERNOVA_ENABLE_NUMA=OFF native-build` | Pass a core-specific CMake setting. |
 | `--core-only --check --require-package Boost=1.74 --prefix-path /actual/dependency/prefix dependency-check` | Check an installed CMake package (replace the example prefix). Not the test header installation mechanism. |
 | `--help` | Read the live argument list. |
@@ -172,7 +171,6 @@ For a Windows source-build example see [Windows CPU + CUDA](../external/Adaptive
 | Unsupported compiler or C++20 atomic check failure | Follow the [platform compiler setup](dependencies.md#common-tools). Check the compiler path and the failed probe in the CMake log. |
 | Compiler/cache mismatch | Use a new build directory, or `--fresh` with the desired configuration. |
 | Missing oneMath package or failed GEMM | Check the adapter, development files and runtime in the [oneMath guide](../external/onemath.md#troubleshoot-onemath). |
-| Missing UseCase headers | Initialize submodules; use `--core-only` when you do not need the CLI. |
 | Device probe or runtime failure | See [core diagnostics](../external/AdaptiveCpp.md#verify-and-troubleshoot-adaptivecpp). |
 | Import failure | See [binding troubleshooting](../core/bindings/readme.md#troubleshooting). |
 | Missing editor headers | See [editor troubleshooting](../.vscode/readme.md#troubleshooting). |

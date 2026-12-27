@@ -129,7 +129,7 @@ Otherwise, the installer checks the active `CONDA_PREFIX/Library`, then the clas
 
 A managed package is rebuilt when its dependency identity changes, including when switching providers. `--check` and `--just-supernova` require a compatible existing package. To use an externally built package, select it with `--onemath-prefix` and keep the original OpenBLAS prefix and CUDA SDK available. With manual packages, choose the OpenBLAS provider used for the original link.
 
-Runtime deployment includes the dispatcher, selected BLAS adapters and their matched DLL dependencies. The build record at `_deps/dependency-manifest.json` lists their original paths, hashes and verification results. Windows builds place these files next to the CLI, C++ tests or Python extension as applicable. Keep the AdaptiveCpp JIT resources together with the deployed DLLs. For manual CMake work or adapter changes, see the [Windows adapter guide](oneMath/supernova-windows/README.md).
+Runtime deployment includes the dispatcher, selected BLAS adapters and their matched DLL dependencies. The build record at `_deps/dependency-manifest.json` lists their original paths, hashes and verification results. Windows builds place these files next to the C++ tests or Python extension as applicable. Keep the AdaptiveCpp JIT resources together with the deployed DLLs. For manual CMake work or adapter changes, see the [Windows adapter guide](oneMath/supernova-windows/README.md).
 
 ## Custom paths and runtime loading
 
@@ -160,7 +160,6 @@ profile and GEMM results. Existing dependency stages reuse the same AdaptiveCpp 
 | Check | Result |
 | --- | --- |
 | Debian 13 x86-64, Clang 19.1.7, pinned AdaptiveCpp with `generic`, pinned oneMath and OpenBLAS 0.3.29 pthread | Both dependencies built from source. The device and rectangular GEMM probes passed with the mathematical probe running without `LD_LIBRARY_PATH`. |
-| oneMath-enabled Linux CLI | The CPU DenseMutation runner passed all five checks. |
 | Linux oneMath and Python | The staged `SuperNovaBind` extension imported from a separate process with the loader path cleared. |
 | Reuse, cleanup and failure paths | `--fresh --check` reused the managed oneMath package. Switching the same build directory to native CPU removed oneMath from the core compiler commands. An explicit package passed, and missing packages and adapters produced dependency errors. |
 
@@ -168,7 +167,7 @@ See the [Ubuntu 22.04 record](../docs-source/verified-os/ubuntu-22.04-wsl-x86_64
 
 On a fresh WSL checkout, validate the native core, CPU OpenBLAS and CPU plus CUDA profiles
 in that order. Repeat the CUDA command with `--check` and confirm it reuses the package.
-Run the executable and import the extension from a new shell. Keep the dependency manifest
+Run the tests and import the extension from a new shell. Keep the dependency manifest
 with the build log and the output of `git submodule status --recursive`.
 
 ## Troubleshoot oneMath
@@ -238,7 +237,7 @@ cmake -S core -B manual-onemath-core -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER="$CLANG" \
     -DAdaptiveCpp_DIR="$ACPP/lib/cmake/AdaptiveCpp" -DACPP_TARGETS=generic \
     -DSUPERNOVA_ENABLE_ADAPTIVECPP=ON -DSUPERNOVA_ENABLE_ONEMATH=ON \
-    -DSUPERNOVA_ENABLE_IPO=OFF -DSUPERNOVA_BUILD_CLI=OFF \
+    -DSUPERNOVA_ENABLE_IPO=OFF \
     -DoneMath_DIR="$MATH_INSTALL/lib/cmake/oneMath" -DSUPERNOVA_ONEMATH_BACKENDS=openblas
 cmake --build manual-onemath-core --target build_core --parallel 8
 ```

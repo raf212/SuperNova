@@ -8,7 +8,7 @@ import sys
 import sysconfig
 from pathlib import Path
 
-from .adaptivecpp import ACPP_HINT, init_submodules
+from .adaptivecpp import ACPP_HINT
 from .bindings import MODULE, install_binding, validate_cache, verify_import
 from .common import (HOST, ROOT, InstallError, compile_targets, configure, definition, extra_definitions,
                      read_cache, root_path, run, tool)
@@ -17,20 +17,6 @@ from .windows_runtime import install_runtime
 BUILD_HINT = ("Read the first compiler/linker diagnostic above. For C++ issues check "
               "the compiler and standard library. For Python check the active CPython, "
               "development files and pybind11. See docs-source/MenualBuild.md.")
-CLI_HEADERS = ("GHGFTestKit.hpp", "DenseMutation.hpp")
-
-
-def ensure_usecase(args, env):
-    usecase = ROOT / "external" / "UseCase"
-    missing = [usecase / name for name in CLI_HEADERS if not (usecase / name).is_file()]
-    if missing and not (args.no_submodules or args.check):
-        init_submodules(env)
-        missing = [path for path in missing if not path.is_file()]
-    if missing:
-        raise InstallError("The CLI requires missing UseCase files:\n  "
-                           + "\n  ".join(map(str, missing))
-                           + "\nRun git submodule update --init --recursive. "
-                           "Build just the extension with --python-bindings, or the library with --core-only.")
 
 
 def python_definitions(args, env):
@@ -81,21 +67,15 @@ def python_definitions(args, env):
     return result
 
 
-def cli_entry(build):
-    return build / ("SuperNova.exe" if HOST == "windows" else "SuperNova")
-
-
-def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings, python_args):
+def build_project(args, tools, directory, compiler, acpp, math, *, bindings, python_args):
     env = math.env if math else acpp.env if acpp else tools.env
-    if cli:
-        ensure_usecase(args, env)
     if args.run_tests:
         ctest = tool("ctest", env, "Install CTest with CMake and add it to PATH.")
     binding_output = directory / "python" / args.config
     options = {
         "SUPERNOVA_ENABLE_ADAPTIVECPP": bool(acpp),
         "SUPERNOVA_ENABLE_ONEMATH": bool(math),
-        "SUPERNOVA_BUILD_CLI": cli,
+        "SUPERNOVA_BUILD_CLI": False,
         "SUPERNOVA_BUILD_PYTHON": bindings,
         "SUPERNOVA_BUILD_TESTS": args.build_tests,
         "SUPERNOVA_FETCH_BOOST": not args.no_fetch_boost,
@@ -107,7 +87,7 @@ def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings
         if HOST == "windows":
             options["SUPERNOVA_ADAPTIVECPP_PREFIX:PATH"] = acpp.prefix
     # Optional dependencies can expose native CMake options without coupling
-    # their discovery/build to a particular CLI preset.
+    # their discovery/build to a particular build preset.
     if args.prefix_path:
         options["CMAKE_PREFIX_PATH"] = ";".join(str(root_path(path)) for path in args.prefix_path)
     if bindings:
@@ -156,19 +136,14 @@ def build_project(args, tools, directory, compiler, acpp, math, *, cli, bindings
     if args.check:
         print("Configuration checks passed. SuperNova targets were not built.", flush=True)
         return
-    targets = (["SuperNova"] if cli else []) + ([MODULE] if bindings else [])
+    targets = [MODULE] if bindings else []
     if args.build_tests:
         targets.append("SuperNovaTests")
     compile_targets(tools.cmake, directory, args.config, args.jobs, targets or ["build_core"], env, BUILD_HINT)
     cache = read_cache(directory)
     math_runtime = math.runtime if math else {}
-    if HOST == "windows" and (cli or args.build_tests):
+    if HOST == "windows" and args.build_tests:
         install_runtime(cache, directory, cuda=acpp.cuda_root if acpp else None, math_runtime=math_runtime)
-    if cli:
-        executable = cli_entry(directory)
-        if not executable.is_file():
-            raise InstallError(f"Build reported success but {executable} is missing.")
-        print(f"SuperNova CLI: {executable}", flush=True)
     if bindings:
         validate_cache(cache, True)
         suffix = sysconfig.get_config_var("EXT_SUFFIX") or importlib.machinery.EXTENSION_SUFFIXES[0]

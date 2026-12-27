@@ -16,30 +16,23 @@ For the installer, put **Git, Python 3.11+, CMake 3.24+, Ninja, and a C++20 tool
 ## 2. Download and check the tools
 
 ```bash
-git clone --recurse-submodules https://github.com/raf212/SuperNova.git
+git clone https://github.com/raf212/SuperNova.git
 cd SuperNova
 python --version
 cmake --version
 ninja --version
 ```
 
-From an existing checkout, run `git submodule update --init --recursive` when you need to initialize dependencies. Apply update ZIPs to a checkout. Use `python3` on Unix when your Python executable has that name. Run the guides' commands from the repository root unless a different directory is specified.
+The native CPU library builds from a plain checkout. For AdaptiveCpp and oneMath source builds, run `git submodule update --init --recursive` to initialize both dependencies. Apply update ZIPs to a checkout. Use `python3` on Unix when your Python executable has that name. Run the guides' commands from the repository root unless a different directory is specified.
 
 ## 3. Your first build
 
 | Goal | Command |
 | --- | --- |
 | Build the native CPU library | `python install-supernova.py --core-only native-library` |
-| Build the native CPU library and CLI | `python install-supernova.py --just-supernova` |
 | Check native compiler and CMake setup | `python install-supernova.py --just-supernova --core-only --check native-check` |
 
-The library-only command creates a static library. The CLI uses the `external/UseCase` submodule and runs the DenseMutation demo and checks. From the repository root, run the executable in the default build directory for your OS.
-
-| OS | Run the default CLI |
-| --- | --- |
-| Windows PowerShell | `& ".\build-supernova-windows\SuperNova.exe"` |
-| Linux / WSL | `./build-supernova-linux/SuperNova` |
-| macOS | `./build-supernova-macos/SuperNova` |
+The native build produces the `supernova_core` static library. To build and run the [C++ tests](core/tests/readme.md), use `python install-supernova.py --run-tests native-tests`.
 
 A final folder argument chooses another build directory. Give Windows, WSL and different compilers separate build folders.
 

@@ -1,10 +1,6 @@
-#include <SuperNova>
-#include "../external/UseCase/GHGFTestKit.hpp"
-#include "../external/UseCase/DenseMutation.hpp"
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
 
-int main([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
-{
-    // (void) argc;
-    // (void) argv;
-    return DenseMutationKit::RunAll(argc, argv);
-}
+#include <SuperNova>
+
+int main() {}

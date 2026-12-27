@@ -330,7 +330,7 @@ For NVIDIA devices, `nvidia-smi` checks driver-level GPU detection and `nvcc --v
 
 ### Check real execution
 
-Use the `--check` examples above to compile/run the small SYCL probe for the requested devices. A successful kernel does not establish device-USM, coherent atomics or end-to-end DenseMutation correctness. Run the [legacy CLI GPU check](../core/tests/readme.md#legacy-cli-and-gpu-checks) for that additional validation.
+Use the `--check` examples above to compile/run the small SYCL probe for the requested devices. A successful kernel does not establish device-USM, coherent atomics or end-to-end DenseMutation correctness.
 
 | Symptom | First action |
 | --- | --- |

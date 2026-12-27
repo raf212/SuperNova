@@ -22,13 +22,13 @@ python install-supernova.py --python-bindings bindings-build
 python -I -c "import SuperNovaBind; print(SuperNovaBind.__file__)"
 ```
 
-By itself, this builds native CPU bindings, without the CLI. Add `--with-cli` if needed. To build both CPU and GPU AdaptiveCpp bindings with the CLI, use an existing working toolchain:
+This builds native CPU bindings. To target both CPU and GPU with AdaptiveCpp, use an existing working toolchain.
 
 ```bash
 python install-supernova.py --cpu-acpp --backend cuda --python-bindings bindings-cuda
 ```
 
-For first-time accelerator builds, see [AdaptiveCpp setup](../../external/AdaptiveCpp.md#build-adaptivecpp-and-supernova). `--auto-all` requires both device probes, CLI and bindings. Add `--run-tests` if you also want the [C++ tests](../tests/readme.md). With tests requested, `--with-cli` or `--auto-all` is needed to include the CLI.
+For first-time accelerator builds, see [AdaptiveCpp setup](../../external/AdaptiveCpp.md#build-adaptivecpp-and-supernova). `--auto-all` requires both device probes and builds the bindings. Add `--run-tests` if you also want the [C++ tests](../tests/readme.md).
 
 ## Stage or reinstall without compiling
 
@@ -102,7 +102,7 @@ $py = python -c "import sys; print(sys.executable)"
 $pybind = python -m pybind11 --cmakedir
 $out = "$PWD\manual-bindings\python\Release"
 cmake -S core -B manual-bindings -G Ninja -DCMAKE_BUILD_TYPE=Release `
-    -DSUPERNOVA_BUILD_CLI=OFF -DSUPERNOVA_BUILD_PYTHON=ON `
+    -DSUPERNOVA_BUILD_PYTHON=ON `
     -DSUPERNOVA_ENABLE_ADAPTIVECPP=OFF "-DPython_EXECUTABLE=$py" `
     "-Dpybind11_DIR=$pybind" "-DSUPERNOVA_PYTHON_OUTPUT_DIR=$out"
 cmake --build manual-bindings --target SuperNovaBind --parallel 4
@@ -115,13 +115,13 @@ PY="$(python3 -c 'import sys; print(sys.executable)')"
 PYBIND="$(python3 -m pybind11 --cmakedir)"
 OUT="$PWD/manual-bindings/python/Release"
 cmake -S core -B manual-bindings -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DSUPERNOVA_BUILD_CLI=OFF -DSUPERNOVA_BUILD_PYTHON=ON \
+    -DSUPERNOVA_BUILD_PYTHON=ON \
     -DSUPERNOVA_ENABLE_ADAPTIVECPP=OFF -DPython_EXECUTABLE="$PY" \
     -Dpybind11_DIR="$PYBIND" -DSUPERNOVA_PYTHON_OUTPUT_DIR="$OUT"
 cmake --build manual-bindings --target SuperNovaBind --parallel 4
 ```
 
-The output is a `.pyd` on Windows or an ABI-tagged `.so` on Unix. For AdaptiveCpp bindings, use a separate build/output folder and replace `SUPERNOVA_ENABLE_ADAPTIVECPP=OFF` with the compiler, package, target and IPO options from the [manual AdaptiveCpp guide](../../docs-source/MenualBuild.md#7-build-supernova-with-the-installed-adaptivecpp). For CLI + bindings set `SUPERNOVA_BUILD_CLI=ON` and build both targets (`--target SuperNova SuperNovaBind`).
+The output is a `.pyd` on Windows or an ABI-tagged `.so` on Unix. For AdaptiveCpp bindings, use a separate build/output folder and replace `SUPERNOVA_ENABLE_ADAPTIVECPP=OFF` with the compiler, package, target and IPO options from the [manual AdaptiveCpp guide](../../docs-source/MenualBuild.md#7-build-supernova-with-the-installed-adaptivecpp).
 
 Test native bindings directly from their output folder using the same Python:
 

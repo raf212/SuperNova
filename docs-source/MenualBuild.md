@@ -27,10 +27,8 @@ cmake -S core -B manual-sycl-windows -G Ninja -DCMAKE_BUILD_TYPE=Release `
     "-DAdaptiveCpp_DIR=$acpp\lib\cmake\AdaptiveCpp" `
     "-DACPP_CLANG=$acpp\bin\clang++.exe" -DACPP_TARGETS=generic `
     -DSUPERNOVA_ENABLE_ADAPTIVECPP=ON -DSUPERNOVA_ENABLE_IPO=OFF `
-    -DSUPERNOVA_BUILD_CLI=ON -DSUPERNOVA_BUILD_PYTHON=OFF
-cmake --build manual-sycl-windows --target SuperNova --parallel 6
-& ".\manual-sycl-windows\SuperNova.exe"
-& ".\manual-sycl-windows\SuperNova.exe" --gpu-banks
+    -DSUPERNOVA_BUILD_PYTHON=OFF
+cmake --build manual-sycl-windows --target build_core --parallel 6
 ```
 
 For CPU-only AdaptiveCpp omit the CUDA PATH entry. For other GPUs substitute the required vendor runtime directories. Keep the complete installed AdaptiveCpp prefix available. Use a new clean application folder if you previously copied a different runtime into it. DLLs in the application directory may take priority over PATH. For a portable deployment use the [upstream deployment instructions](https://github.com/AdaptiveCpp/AdaptiveCpp/blob/develop/doc/deployment.md) from the matching revision; a generic Windows deployment also needs bitcode, JIT tools and vendor resources in the prescribed layout. Do not copy the NVIDIA driver DLL. This manual route intentionally uses the installed runtime, not an application-local deployment script.
@@ -56,17 +54,15 @@ cmake -S core -B manual-sycl-unix -G Ninja -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CXX_COMPILER="$CLANG" -DAdaptiveCpp_DIR="$ACPP/lib/cmake/AdaptiveCpp" \
     -DACPP_CLANG="$CLANG" -DACPP_TARGETS=generic \
     -DSUPERNOVA_ENABLE_ADAPTIVECPP=ON -DSUPERNOVA_ENABLE_IPO=OFF \
-    -DSUPERNOVA_BUILD_CLI=ON -DSUPERNOVA_BUILD_PYTHON=OFF
-cmake --build manual-sycl-unix --target SuperNova --parallel 8
-./manual-sycl-unix/SuperNova
-./manual-sycl-unix/SuperNova --gpu-banks
+    -DSUPERNOVA_BUILD_PYTHON=OFF
+cmake --build manual-sycl-unix --target build_core --parallel 8
 ```
 
 For a compatible OpenMP-only library-flow installation, use `-DACPP_TARGETS=omp.library-only` with its supported host compiler. The generic examples above require the full compiler profile.
 
 ### Verify actual device execution
 
-`acpp-info -l` lists devices. Use the [standalone device probe](../install-files/BuildTest/readme.md#build-a-standalone-device-probe) to run a kernel, then use the [GPU descriptor-bank check](../core/tests/readme.md#legacy-cli-and-gpu-checks) to exercise device memory and descriptor operations. Exit 77 on the GPU-bank check means the test was skipped. For device masks and loader failures see [core diagnostics](../external/AdaptiveCpp.md#verify-and-troubleshoot-adaptivecpp).
+`acpp-info -l` lists devices. Use the [standalone device probe](../install-files/BuildTest/readme.md#build-a-standalone-device-probe) to run a kernel. For device masks and loader failures see [core diagnostics](../external/AdaptiveCpp.md#verify-and-troubleshoot-adaptivecpp).
 
 ## 8. Other manual build workflows
 

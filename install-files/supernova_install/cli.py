@@ -34,7 +34,7 @@ def parser_for_install():
     mode.add_argument("--just-supernova",
                       action="store_true", help="Build SuperNova using native CPU or an existing AdaptiveCpp")
     mode.add_argument("--auto-all", action="store_true",
-                      help="Require SYCL CPU, a working GPU, CLI and Python bindings")
+                      help="Require SYCL CPU, a working GPU and Python bindings")
     mode.add_argument("--auto-any", action="store_true",
                       help="Try installed AdaptiveCpp CPU/GPU, fall back to native CPU")
     mode.add_argument("--install-bindings-only", action="store_true",
@@ -42,10 +42,9 @@ def parser_for_install():
     parser.add_argument("--cpu-acpp", action="store_true", help="Require AdaptiveCpp CPU execution")
     parser.add_argument("--gpu-acpp", action="store_true", help="Require AdaptiveCpp GPU execution")
     parser.add_argument("--python-bindings", action="store_true",
-                        help="Build and install bindings. By itself this builds no CLI")
+                        help="Build and install Python bindings")
     parser.add_argument("--stage-bindings", action="store_true", help="Keep bindings in the build directory")
-    parser.add_argument("--with-cli", action="store_true", help="Build the CLI alongside bindings or tests")
-    parser.add_argument("--core-only", action="store_true", help="Build the C++ library without the CLI or bindings")
+    parser.add_argument("--core-only", action="store_true", help="Build the C++ library without Python bindings")
     parser.add_argument("--module", help="Existing extension path for --install-bindings-only")
     parser.add_argument("--check", action="store_true", help="Configure SuperNova and test existing dependencies without building SuperNova")
     parser.add_argument("--jobs", type=positive, default=min(4, os.cpu_count() or 1))
@@ -115,8 +114,8 @@ def validate(args, parser):
         parser.error("--rebuild-onemath conflicts with --check and --just-supernova")
     if args.onemath_prefix and (args.onemath_source or args.onemath_cmake_arg) and not args.rebuild_onemath:
         parser.error("Source options with an explicit --onemath-prefix require --rebuild-onemath.")
-    if args.core_only and (args.with_cli or args.python_bindings or args.auto_all):
-        parser.error("--core-only conflicts with a CLI or bindings request")
+    if args.core_only and (args.python_bindings or args.auto_all):
+        parser.error("--core-only conflicts with a bindings request")
     if args.stage_bindings and not (args.python_bindings or args.auto_all):
         parser.error("--stage-bindings requires --python-bindings or --auto-all")
     if args.test_prefix is not None:
@@ -131,7 +130,7 @@ def validate(args, parser):
     if args.module and not args.install_bindings_only:
         parser.error("--module requires --install-bindings-only")
     if args.install_bindings_only and any((
-        args.python_bindings, args.with_cli, args.cpu_acpp, args.gpu_acpp, args.rebuild_acpp,
+        args.python_bindings, args.cpu_acpp, args.gpu_acpp, args.rebuild_acpp,
         args.acpp_prefix, args.check, args.core_only, args.backend, args.cmake_arg, args.fresh,
         args.require_package, args.cuda_root, args.build_tests, args.onemath,
     )):
@@ -165,7 +164,6 @@ def validate(args, parser):
 
 @dataclass(frozen=True)
 class InstallPlan:
-    cli: bool
     bindings: bool
     required_acpp: bool
     optional_acpp: bool
@@ -210,14 +208,7 @@ def plan_install(args, parser):
     implicit_auto = not any((required_acpp, args.just_supernova, args.install_bindings_only,
                             bindings, args.core_only, args.build_tests))
     optional_acpp = args.auto_any or implicit_auto
-    if args.build_tests:
-        cli = args.with_cli or args.auto_all
-    else:
-        cli = not args.core_only and (
-            not bindings or args.with_cli or args.just_supernova or args.cpu_acpp or gpu
-            or optional_acpp or args.acpp_prefix or args.rebuild_acpp
-        )
-    return InstallPlan(cli, bindings, required_acpp, optional_acpp, cpu, gpu, backends, math_backends)
+    return InstallPlan(bindings, required_acpp, optional_acpp, cpu, gpu, backends, math_backends)
 
 
 def select_adaptivecpp(args, plan, tools, directory):
@@ -255,8 +246,8 @@ def run_install(args, plan):
 
 
 def configure_install(args, plan, directory):
-    cli, bindings = plan.cli, plan.bindings
-    targets = (["SuperNova CLI"] if cli else []) + (["SuperNovaBind"] if bindings else [])
+    bindings = plan.bindings
+    targets = ["SuperNovaBind"] if bindings else []
     if args.build_tests:
         targets.append("SuperNovaTests")
     print(f"Platform: {HOST}\nBuild directory: {directory}\n"
@@ -273,7 +264,7 @@ def configure_install(args, plan, directory):
     math = onemath.resolve(args, plan, tools, directory, acpp, backends) if args.onemath else None
     compiler = acpp.compiler if acpp else host_compiler(args, tools.env)
     print(f"Compiler: {compiler}\nMode: {'AdaptiveCpp' if acpp else 'native CPU'}", flush=True)
-    project.build_project(args, tools, directory, compiler, acpp, math, cli=cli,
+    project.build_project(args, tools, directory, compiler, acpp, math,
                           bindings=bindings, python_args=python_args)
 
 

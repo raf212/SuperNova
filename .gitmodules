@@ -1,9 +1,6 @@
 [submodule "external/AdaptiveCpp"]
 	path = external/AdaptiveCpp
 	url = https://github.com/raf212/AdaptiveCpp.git
-[submodule "external/UseCase"]
-	path = external/UseCase
-	url = https://github.com/raf212/UseCase.git
 [submodule "external/oneMath"]
 	path = external/oneMath
 	url = https://github.com/raf212/oneMath.git

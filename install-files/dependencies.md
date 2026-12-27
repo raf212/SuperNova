@@ -11,7 +11,6 @@ system development packages, SDKs and drivers through their platform tools.
 | Feature | Build-time dependencies | Runtime dependencies |
 | --- | --- | --- |
 | Native SuperNova | C++20 compiler and standard library, CMake. The Python installer uses Python 3.11+ and CMake 3.24+ with Ninja. | Threads, compiler runtime and libatomic or libnuma when selected by CMake. |
-| SuperNova CLI | `external/UseCase` headers from the pinned submodule. | The native core and the selected device runtime. |
 | [AdaptiveCpp](../external/AdaptiveCpp.md) | Matching official LLVM and Clang development files, OpenMP, checkout-specific prerequisites and the chosen device SDK. | AdaptiveCpp runtime and device plugin, OpenMP for CPU, compatible driver and vendor runtime for GPU. |
 | [oneMath CPU](../external/onemath.md) | AdaptiveCpp and LP64 OpenBLAS development files. | oneMath dispatcher, OpenBLAS adapter and OpenBLAS shared library. |
 | oneMath NVIDIA | AdaptiveCpp CUDA path and the same CUDA Toolkit with cuBLAS headers and shared libraries. | CUDA and cuBLAS runtime libraries plus the NVIDIA driver. |
@@ -90,7 +89,7 @@ conda create -n SuperNova python=3.12
 conda activate SuperNova
 ```
 
-Python 3.12 is an example; the installer needs 3.11 or newer. You can also use a normal Python virtual environment. A standard Python environment is sufficient for the native CPU CLI build.
+Python 3.12 is an example; the installer needs 3.11 or newer. You can also use a normal Python virtual environment. A standard Python environment is sufficient for the native CPU library build.
 
 
 If you prefer to install CMake or Ninja in your active Python environment:
