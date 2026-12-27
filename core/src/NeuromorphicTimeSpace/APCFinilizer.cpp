@@ -827,8 +827,8 @@ namespace {
             for (size_t i = DOMAINS.size(); i-- > 0;) 
             {
                 Reservation& row = reservations[i];
-                if (row.ChildHeld) PublishReservedEdgeDomain_(DOMAINS[i], slot, Domain::CHILD_LIST, row.Parents, 
-                    EB::RELATION_NULL, child_status);
+                if (row.ChildHeld) PublishReservedEdgeDomain_(DOMAINS[i], slot, Domain::CHILD_LIST, row.Children, 
+                    row.Children.TailLocator, child_status);
                 if (row.ParentsHeld) PublishReservedEdgeDomain_(DOMAINS[i], slot, Domain::PARENT_RELATIONS, row.Parents, 
                     EB::RELATION_NULL, EB::EdgeStatus::LIVE);
             }
@@ -945,7 +945,7 @@ namespace {
             row.ParentsHeld = ReserveEdgeDomain_(domain, slot, Domain::PARENT_RELATIONS, 
                 EB::EdgeStatus::LIVE, row.Parents, internal_max_tries) == SeqLockedOperation::FOUND;
             row.ChildHeld = row.ParentsHeld && ReserveEdgeDomain_(domain, slot, Domain::CHILD_LIST, 
-                EB::EdgeStatus::FREE, row.Parents, internal_max_tries) == SeqLockedOperation::FOUND;
+                EB::EdgeStatus::FREE, row.Children, internal_max_tries) == SeqLockedOperation::FOUND;
             if (!row.ChildHeld || row.Children.TailLocator != EB::RELATION_NULL ||
                 !EmptyParentRelations_(domain, slot)) 
             {
@@ -1072,8 +1072,8 @@ namespace {
             for (size_t i = DOMAINS.size(); i-- > 0;) 
             {
                 Reservation& row = reservations[i];
-                if (row.ChildHeld) PublishReservedEdgeDomain_(DOMAINS[i], slot, Domain::CHILD_LIST, row.Parents, 
-                    EB::RELATION_NULL, child_status);
+                if (row.ChildHeld) PublishReservedEdgeDomain_(DOMAINS[i], slot, Domain::CHILD_LIST, row.Children, 
+                    row.Children.TailLocator, child_status);
                 if (row.ParentsHeld) PublishReservedEdgeDomain_(DOMAINS[i], slot, Domain::PARENT_RELATIONS, row.Parents, 
                     EB::RELATION_NULL, EB::EdgeStatus::LIVE);
             }
@@ -1087,7 +1087,7 @@ namespace {
             row.ParentsHeld = ReserveEdgeDomain_(domain, slot, Domain::PARENT_RELATIONS, 
                 EB::EdgeStatus::LIVE, row.Parents, max_tries) == SeqLockedOperation::FOUND;
             row.ChildHeld = row.ParentsHeld && ReserveEdgeDomain_(domain, slot, Domain::CHILD_LIST, 
-                EB::EdgeStatus::FREE, row.Parents, max_tries) == SeqLockedOperation::FOUND;
+                EB::EdgeStatus::FREE, row.Children, max_tries) == SeqLockedOperation::FOUND;
             if (!row.ChildHeld || row.Children.TailLocator != EB::RELATION_NULL ||
                 !EmptyParentRelations_(domain, slot)) 
             {

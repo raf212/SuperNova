@@ -67,8 +67,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
             }
             else 
             {
-                const Tensor range = Memory::Borrow((full.Data() + start), rows, columns, stride, 
-                    (full.ExtentOfTensor() - start), full.Device());
+                const Tensor range = full.PitchedSlice(start, rows, columns, stride);
                 memory.Copy(compact, range);
             }
             return;

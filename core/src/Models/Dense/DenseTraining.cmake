@@ -8,6 +8,7 @@ if(SUPERNOVA_ENABLE_DENSE_TRAINING)
             "Integrate the Dense training sources or configure with the option OFF."
         )
     endif()
+    list(FILTER DENSE_TRAINING_SOURCES EXCLUDE REGEX "/src/Execution/Providers[.]cpp$")
     add_library(supernova_dense_training STATIC ${DENSE_TRAINING_SOURCES})
     add_library(SuperNova::DenseTraining ALIAS supernova_dense_training)
     set_property(TARGET supernova_dense_training PROPERTY POSITION_INDEPENDENT_CODE ON)
