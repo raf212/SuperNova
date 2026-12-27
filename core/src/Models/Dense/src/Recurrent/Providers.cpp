@@ -1,0 +1,110 @@
+// Copyright (c) 2025 Rifatul Majumder and contributors
+// SPDX-License-Identifier: Apache-2.0
+
+#include "../../../../SuperNovaComputeManager/oneMath/Dense/Policy.hpp"
+#include "../../Optimizer.hpp"
+#include "../../IndexedProjection.hpp"
+#include "../../RecurrentStorage.hpp"
+
+namespace BidirectionalInMemGraph::GMI::Dense 
+{
+namespace {
+    using Training::Elements;
+    using Training::Require;
+    using ComputerDetail::DenseMathBackend;
+    using MatrixShape = std::pair<size_t, size_t>;
+    using Shapes = std::vector<MatrixShape>;
+
+    constexpr size_t FIRST_LP = static_cast<size_t>(RecurrentPapameter::Count);
+    constexpr size_t EXTRA_LP = 4;
+
+    constexpr size_t Index(RecurrentPapameter id) {return static_cast<size_t>(id);}
+    constexpr size_t WY = Index(RecurrentPapameter::OutputWeight);
+    constexpr size_t BY = Index(RecurrentPapameter::OutputBias);
+
+    struct LayerParameters final
+    {
+        size_t Input, Recurrent, InputBias, RecurrentBias;
+    };
+
+    LayerParameters ParameterIds(size_t layer)
+    {
+        if (!layer) return {Index(RecurrentPapameter::InputWeight), Index(RecurrentPapameter::RecurrentWeight),
+            Index(RecurrentPapameter::HiddenBias), Index(RecurrentPapameter::RecurrentBias)};
+        const size_t start = FIRST_LP + (layer - 1) * EXTRA_LP;
+        return {start, (start + 1), (start + 1), (start + 3)};
+    }
+
+    bool IsBias(size_t index)
+    {
+        if (index < FIRST_LP) return index == BY || index == Index(RecurrentPapameter::HiddenBias) ||
+            Index(RecurrentPapameter::RecurrentBias);
+        return (index - FIRST_LP) % EXTRA_LP >= 2;
+    }
+
+    Shapes Geometry(const RecurrentShape& shape, size_t hidden)
+    {
+        Shapes result(shape.ParameterCount());
+        result[WY] = {shape.OutputWidth, hidden};
+        result[BY] = {1, shape.OutputWidth};
+        for (size_t layer = 0; layer < shape.Layers; layer++) 
+        {
+            const LayerParameters ids = ParameterIds(layer);
+            result[ids.Input] = {hidden, layer == 0 ? shape.InputWidth : hidden};
+            result[ids.Recurrent] = {hidden, hidden};
+            result[ids.InputBias] = {1, hidden};
+            result[ids.RecurrentBias] = {1, hidden};
+        }
+        return result;
+    }
+
+    template<class Scalar>
+    std::vector<Training::BasicRecurrentParameterRegion<Scalar>> ParameterRegions(const RecurrentCheckpoint_t<Scalar>& image)
+    {
+        const Shapes geometry = Geometry(image.Shape, image.Shape.HiddenCapacity);
+        std::vector<Training::BasicRecurrentParameterRegion<Scalar>> regions(geometry.size());
+        const auto Describe___ = [&](size_t id, std::string name, size_t layer)
+        {
+            const auto [rows, columns] = geometry[id];
+            regions[id] = {std::move(name), layer, rows, columns, image.Parameters[id]};
+        };
+        for (size_t layer = 0; layer < image.Shape; layer++) 
+        {
+            const LayerParameters ids = ParameterIds(layer);
+            const std::string suffix = "_l" + std::to_string(layer);
+            describe(ids.Input, "rnn.weight_ih" + suffix, layer);
+            describe(ids.Recurrent, "rnn.weight_hh" + suffix, layer);
+            describe(ids.InputBias, "rnn.bias_ih" + suffix, layer);
+            describe(ids.RecurrentBias, "rnn.bias_hh" + suffix, layer);
+        }
+        describe(WY, "readout.weight", image.Shape.Layers);
+        describe(BY, "readout.bias", image.Shape.Layers);
+        return regions;
+    }
+
+    bool ValidateActive(size_t capacity, std::span<const size_t> active)
+    {
+        if (active.empty() || active.size() > capacity) return false;
+        std::vector<bool> seen(capacity);
+        for (const size_t slot : active) 
+        {
+            if (slot >= capacity || seen[slot]) return false;
+            seen[slot] = true;
+        }
+        return true;
+    }
+
+    bool Consecutive(std::span<const size_t> active)
+    {
+        // Callers have validated that active IDs are nonempty and unique.
+        return active.back() >= active.front() && 
+            active.back() - active.front() == (active.size() - 1) &&
+            std::ranges::is_sorted(active);
+    }
+
+    struct ProjectionGeometry final 
+    {
+        
+    };
+}
+}
