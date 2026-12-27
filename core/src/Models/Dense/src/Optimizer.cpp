@@ -53,7 +53,7 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         first = first.Flat();
         second = second.Flat();
         const BasicDenseTensor<Scalar> flat_gradient = gradient.Flat();
-        Requires(ages.size() == static_cast<size_t>(weight.Columns()), "Invalid optimizer age geometry");
+        Require(ages.size() == static_cast<size_t>(weight.Columns()), "Invalid optimizer age geometry");
         for (size_t start = 0; start < ages.size();) 
         {
             size_t end = start + 1;
@@ -145,7 +145,96 @@ namespace BidirectionalInMemGraph::GMI::Dense::Training
         for (size_t i = 0; i < parameter_ids.size(); i++) 
         {
             CheckGradient(pass.Model.DenseIR.Tensors[parameter_ids[i]], gradiants[i]);
+            const Tensor flat = memory.Contiguous(gradiants[i]).Flat();
+            const uint32_t parameter = parameter_ids[i];
+            if (!Settings_.LocalAdamAge) 
+            {
+                for (const typename BasicLayout<Scalar>::UpdateGroup& group : layout.Updates[parameter]) 
+                {
+                    const size_t physical_extent = (pass.Regions[group.Region].Bytes / sizeof(Scalar)) - group.PhysicalOffset;
+                    Scalar* weight = static_cast<Scalar*>(pass.WriteRegion(group.Region) + group.PhysicalOffset);
+                    const Tensor data = memory.BorrowWritable(weight, group.Rows, group.Columns, 
+                        group.PhysicalStride, physical_extent, flat.Device());
+                    const Tensor gradient = flat.Slice(false, group.LogicalOffset, 
+                        group.Rows * group.Columns).Reshape(group.Rows, group.Columns);
+                    UpdateBlock block{data, gradient, {}, {}};
+                    if (adam) 
+                    {
+                        const Moments& region = Regions_[group.Region];
+                        block.First = region.First.PitchedSlice(group.PhysicalOffset, group.Rows, 
+                            group.Columns, group.PhysicalStride);
+                        block.Second = region.Second.PitchedSlice(group.PhysicalOffset, group.Rows, 
+                            group.Columns, group.PhysicalStride);
+                    }
+                    Blocks_.push_back(std::move(block));
+                }
+                // The compact copy may own its allocation. Preserve it until all grouped views have submitted their last consumer.
+                GradientOwners_.push_back(flat);
+                continue;
+            }
+
+            for (const typename BasicLayout<Scalar>::Binding& binding : layout.Bindings[parameter]) 
+            {
+                Scalar* pointer = static_cast<Scalar*>(pass.WriteRegion(binding.Region)) + binding.PhysicalOffset;
+                const Moments& region = Regions_[binding.Region];
+                update.Apply(math, karnels, 
+                    Memory::BorrowWritable(pointer, 1, binding.Count, binding.Count, binding.Count, flat.Device()),
+                    flat.Slice(false, binding.LogicalOffset, binding.Count),
+                    region.First.Slice(false, binding.PhysicalOffset, binding.Count),
+                    region.Second.Slice(false, binding.PhysicalOffset, binding.Count),
+                    std::span<const uint64_t> {region.Ages}.subspan(binding.PhysicalOffset, binding.Count)
+                );
+            }
         }
 
+        if (!Settings_.LocalAdamAge) update.Apply(karnels, Blocks_); 
+        Blocks_.clear();
+        GradientOwners_.clear();
+        if (Settings_.LocalAdamAge) 
+        {
+            for (const size_t id : parameter_ids) 
+            {
+                for (const typename BasicLayout<Scalar>::Binding& binding : layout.Bindings[id]) 
+                {
+                    for (size_t i = 0; i < binding.Count; i++) 
+                        Regions_[binding.Region].Ages[binding.PhysicalOffset + i]++;
+                }
+            }
+        }
+        Step_++;
     }
+
+    template<class Scalar>
+    void BasicOptimizer<Scalar>::Capture(TrainingCheckpointDense_t<Scalar> &checkpoiunt, Memory &memory) const
+    {
+        checkpoiunt.Optimizer = Settings_;
+        checkpoiunt.Step = Step_;
+        if (!Restore_.empty()) {checkpoiunt.Moments = Restore_; return;}
+        checkpoiunt.Moments.resize(Regions_.size());
+        try 
+        {
+            for (size_t i = 0; i < Regions_.size(); i++) 
+            {
+                const Moments& region = Regions_[i];
+                MomentImageDense<Scalar>& image = checkpoiunt.Moments[i];
+                Download(memory, region.First, image.First);
+                Download(memory, region.Second, image.Second);
+                image.Ages = region.Ages;
+            }
+            memory.Wait();
+        }
+        catch (...)
+        {
+            try {memory.Wait();} catch (...) {}
+            throw;
+        }
+    }
+
+    template void ValidateOptimizer<float>(const OptimizerDense&);
+    template void ValidateOptimizer<double>(const OptimizerDense&);
+
+    template class BasicOptimizer<float>;
+    template class BasicOptimizer<double>;
+    template class BasicParameterUpdate<float>;
+    template class BasicParameterUpdate<double>;
 }
