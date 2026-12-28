@@ -13,6 +13,29 @@ namespace BidirectionalInMemGraph::GMI::Dense
     using namespace ComputerDetail;
 
     template<class Scalar>
+    std::vector<Training::BasicRecurrentParameterRegion<Scalar>> ParameterRegions(const RecurrentCheckpoint_t<Scalar>& image);
+
+    template<class Scalar>
+    struct RunFence final 
+    {
+        BasicSyncDenseTensor<Scalar>& Storage;
+        bool GPU;
+        bool& Failed;
+        bool Finished{};
+        ~RunFence()
+        {
+            if (Finished) return;
+            Failed = true;
+            if (GPU) try {Storage.ComputeQueue().wait();} catch (...) {}
+        }
+
+        void Finish()
+        {
+            Storage.Wait(); Finished = true;
+        }
+    };
+
+    template<class Scalar>
     struct RecurrentTrainerImpl<Scalar>::StateRnn
     {
         RecurrentCheckpoint_t<Scalar> Image;
@@ -22,7 +45,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         BasicParameterUpdateKernels<class Scalar> UpdateKarnels{Storage};
         mutable std::mutex Mutex;
         Training::BasicRecurrentStorage<Scalar> ParameterStorage;
-        const Tensors& physical;
+        const Tensors& Physical;
         Tensors First, Second;
         Tensors Packed, PackedFirst, PackedSecond;
         DeviceProjection ProjectionByParameter;
@@ -53,6 +76,15 @@ namespace BidirectionalInMemGraph::GMI::Dense
             return fused;
         }
 
-        
+        StateRnn(RecurrentCheckpoint_t<Scalar> image, DenseMathBackend backend,
+            std::shared_ptr<APCFinilizer> fabric = {}, GMI::ModelId model = GMI::NO_MODEL) :
+            Image(Validate(std::move(image))), Backend(backend), Storage(backend),
+            ParameterStorage(Storage, backend, ParameterRegions(image), std::move(fabric), model),
+            Physical(ParameterStorage.Views()), First(Physical.size()), Second(Physical.size()),
+            Packed(Physical.size()), PackedFirst(Physical.size()), PackedSecond(Physical.size())
+        {
+            Require(backend == DenseMathBackend::OneMathCPU || backend == DenseMathBackend::OneMathGPU,
+                "Recurrent execution needs one explicit onemath backend");
+        }
     };
 }
