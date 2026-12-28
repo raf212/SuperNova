@@ -1,17 +1,14 @@
 // Copyright (c) 2025 Rifatul Majumder and contributors
 // SPDX-License-Identifier: Apache-2.0
 
-#include "../../../../SuperNovaComputeManager/oneMath/Dense/Policy.hpp"
-#include "../../Optimizer.hpp"
-#include "../../IndexedProjection.hpp"
-#include "../../RecurrentStorage.hpp"
+#include "StateRnn.hpp"
 
 namespace BidirectionalInMemGraph::GMI::Dense 
 {
 namespace {
     using Training::Elements;
     using Training::Require;
-    using ComputerDetail::DenseMathBackend;
+    using namespace ComputerDetail;
     using MatrixShape = std::pair<size_t, size_t>;
     using Shapes = std::vector<MatrixShape>;
 
@@ -104,7 +101,28 @@ namespace {
 
     struct ProjectionGeometry final 
     {
-        
+        size_t Rows{}, Columns{}, PhysicalColumns{};
+        bool SelectRows{}, SelectColumns{};
+
+        size_t Coordinate(size_t index, std::span<const size_t> active) const noexcept
+        {
+            const size_t row = index / Columns; 
+            const size_t column = index % Columns;
+            return (SelectRows ? active[row] : row) * PhysicalColumns + (SelectColumns ? active[column] : column);
+        }
+
+        template<class Scalar>
+        Training::BasicIndexedProjection<Scalar> Bind(BasicSyncDenseTensor<Scalar>& memory, DenseMathBackend backend, 
+            size_t extent, std::span<const size_t> active, bool consecutive) const 
+        {
+            if ((!SelectRows && !SelectColumns) || consecutive) return {
+                Coordinate(0, active), Rows, Columns, PhysicalColumns, extent
+            };
+            std::vector<size_t> offsets(Elements(Rows, Columns));
+            for (size_t index = 0; index < offsets.size(); index++) offsets[index] = Coordinate(index, active);
+            return {memory, std::move(offsets), extent, backend};
+        }
+
     };
 }
 }
