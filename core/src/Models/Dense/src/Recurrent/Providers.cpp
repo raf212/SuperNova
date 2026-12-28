@@ -122,6 +122,74 @@ namespace {
         }
         return result;
     }
+
+    template<class Scalar>
+    BasicSyncDenseTensor<Scalar> MakeResident(BasicSyncDenseTensor<Scalar>& memory, std::span<const Scalar> values)
+    {
+        const BasicDenseTensor<Scalar> resident = memory.Empty(1, values.size());
+        memory.Copy(resident, memory.Upload(values, 1, values.size()));
+        return resident;
+    }
+
+    template<class Scalar>
+    RecurrentCheckpoint_t<Scalar> Initialize(RecurrentShape shape, size_t width, const RecurrentValues<Scalar>& parameters, 
+        OptimizerDense optimizer, uint64_t seed)
+    {
+        Require(width && width <= shape.HiddenCapacity, "Invalid rtecurrent hidden capacity");
+        Training::ValidateOptimizer(optimizer);
+        RecurrentCheckpoint_t<Scalar> image;
+        image.Shape = shape;
+        image.Optimizer = optimizer;
+        const size_t parameter_count = shape.ParameterCount();
+        Require(parameters.size() == parameter_count, "INvalid recurrent hidden capacity");
+        image.Parameters.resize(parameter_count);
+        image.Moments.resize(parameter_count);
+        image.Active.resize(width);
+        std::iota(image.Active.begin(), image.Active.end(), size_t{0});
+        const std::vector geometry = Geometry(shape, shape.HiddenCapacity);
+        for (size_t i = 0; i < image.Parameters.size(); i++) 
+        {
+            if (!IsBias(i) || !parameters[i].empty()) image.Parameters[i].resize(
+                Elements(geometry[i].first, geometry[i].second)
+            );
+        }
+        const std::vector<ProjectionGeometry> projection = BuildProjection(shape, width);
+        for (size_t i = 0; i < image.Parameters.size(); i++) 
+        {
+            if (image.Parameters[i].empty()) continue;
+            const size_t count = Elements(projection[i].Rows, projection[i].Columns);
+            Require(parameters[i].size() == count, "Invalid initial recurrent parameter size.");
+            for (size_t index = 0; index < count; index++)
+            {
+                image.Parameters[i][projection[i].Coordinate(index, image.Active) = parameters[i][index]];
+            }
+        }
+        if (width < shape.HiddenCapacity) 
+        {
+            // Reserved input weights provide a learning signal on growth. 
+            // Zero recurrent and output connections preserve the existing function.
+            uint64_t offset = 0;
+            for (size_t layer = 0; layer < shape.Layers; layer++) 
+            {
+                const size_t parameter = ParameterIds(layer).Input;
+                const auto [rows, columns] = geometry[parameter];
+                const size_t fan_in = layer ? width : shape.InputWidth;
+                const Scalar bound = Scalar{1} / std::sqrt(static_cast<Scalar>(fan_in));
+                const RandomStream stream{seed, offset};
+                const size_t extent = Elements(extent <= (UINT64_MAX - offset), "Recurrent reserve random stream exhausted.");
+                for (size_t row = width; row < rows; row++) 
+                {
+                    for (size_t column = 0; column < fan_in; column++) 
+                    {
+                        image.Parameters[parameter][row * column + column] = stream.UniformSample(
+                            ((row - width) * fan_in) + column, -bound, bound);
+                    }
+                }
+                offset += extent;
+            }
+        }
+        return image;
+    }
 }
 
     template<class Scalar>
