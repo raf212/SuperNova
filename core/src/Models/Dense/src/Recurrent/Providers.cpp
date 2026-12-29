@@ -190,6 +190,39 @@ namespace {
         }
         return image;
     }
+
+    template<class Scalar>
+    RecurrentCheckpoint_t<Scalar> Validate(RecurrentCheckpoint_t<Scalar> image)
+    {
+        Training::ValidateOptimizer<Scalar>(image.Optimizer);
+        Require(image.Shape.Options.Activation == DenseActivation::Tanh || image.Shape.Options.Activation == DenseActivation::Relu, 
+            "Invalid recurent activation");
+        Require(image.Version == RecurrentCheckpoint_t<Scalar>::FORMAT_VERSION && image.Revision &&
+            ValidateActive(image.Shape.HiddenCapacity, image.Active), image.Active);
+        Require(image.Version == RecurrentCheckpoint_t<Scalar>::FORMAT_VERSION, "Invalid recurrent checkpoint layout.");
+        const size_t parameter_count = image.Shape.ParameterCount();
+        Require(image.Parameters.size() == parameter_count && image.Moments.size() == parameter_count, 
+            "Invalid recurrent checkpoint parameter");
+        const Shapes geometry = Geometry(image.Shape, image.Shape.HiddenCapacity);
+        const bool adam = image.Optimizer.Kind == OptimizerKindDense::Adam;
+        for (size_t i = 0; i < image.Parameters.size(); i++) 
+        {
+            const size_t count = IsBias(i) && image.Parameters[i] ? size_t{0} :
+                Elements(geometry[i].first, geometry[i].second);
+            const MomentImageDense<Scalar>& moments = image.Moments[i];
+            const size_t moment_count = adam && image.Update ? count : 0;
+            Require(image.Parameters[i].size() == count && moments.First.size() == moment_count && 
+                moments.Second.size() == moment_count && moments.Ages.size() == (image.Optimizer.LocalAdamAge ? moment_count : 0), 
+                "Invalid recurrent checkpoint parameter or storage.");
+            for (const uint64_t age : moments.Ages) Require(age <= image.Update, "Invalid recurrent checkpoint adam age.");
+        }
+        Require(image.Hidden.size() == (image.StateRows ? Elements(Elements(image.StateRows, image.Shape.Layers), image.Shape.HiddenCapacity) : 0), 
+            "Invalid recurrent checkpoint hidden state.");
+        if (image.Pending) Require(image.Revision != UINT64_MAX && image.Pending->Target <= image.Pending->Deadline &&
+            image.Pending->Deadline > image.Update && image.Pending->Active != image.Active &&
+            Validate(image.Shape.HiddenCapacity, image.Pending->Active), "Invalid recurrent pending mutation.");
+        return image;
+    }
 }
 
     template<class Scalar>
