@@ -51,6 +51,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         return resident;
     }
     std::vector<ProjectionGeometry> BuildProjection(const RecurrentShape& shape, size_t width);
+    bool Consecutive(std::span<const size_t> active);
 
 
     template<class Scalar>
@@ -81,66 +82,25 @@ namespace BidirectionalInMemGraph::GMI::Dense
         std::vector<typename BasicParameterUpdateKernels<Scalar>::Block> UpdateBlocks;
         bool Failed{};
 
+        StateRnn(RecurrentCheckpoint_t<Scalar> image, DenseMathBackend backend,
+            std::shared_ptr<APCFinilizer> fabric = {}, GMI::ModelId model = GMI::NO_MODEL);
+
+        void Publish(std::vector<size_t> active, DeviceProjection projection);
         bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend);}
         bool Has(size_t index) const noexcept {return Physical[index].Data() != nullptr;}
+        bool UseTemporal(Tensor sequense, const Tensor& hidden, const Tensor& weight, size_t batch, bool tanh, bool backward,
+            Tensor trace_sum = {}, Tensor trace_combined = {});
+        DeviceProjection MakeProjection(std::span<const size_t> active);
+        bool DropPending() noexcept;
+
+
         bool RequireHealthy() const 
         {
             if (Failed || !ParameterStorage.Healthy()) throw std::runtime_error(
                 "Recurrent execution failed. Restore preceding checkpoint.");
         }
-
-        bool UseTemporal(Tensor sequense, const Tensor& hidden, const Tensor& weight, size_t batch, bool tanh, bool backward,
-            Tensor trace_sum = {}, Tensor trace_combined = {})
-        {
-            const RecurrentStratagyD strategy = Storage.Policy().Recurrent();
-            const bool autometic = strategy == RecurrentStratagyD::Auto && Storage.Profile().CudaProfile();
-            const bool requested = autometic || strategy == RecurrentStratagyD::Temporal || strategy == RecurrentStratagyD::Tiled;
-            bool tiled = false;
-            const bool fused = requested && Arithmetic.RecurrentTemporal(sequense, hidden, weight, batch, tanh, backward,
-                (autometic || strategy == RecurrentStratagyD::Tiled), &tiled, trace_sum, trace_combined);
-            Storage.CountTemporalPath(requested, fused, tiled);
-            return fused;
-        }
-
-        DeviceProjection MakeProjection(std::span<const size_t> active)
-        {
-            const std::vector<ProjectionGeometry> geometry = BuildProjection(Image.Shape, active.size());
-        }
-
-        explicit StateRnn(RecurrentCheckpoint_t<Scalar> image, DenseMathBackend backend,
-            std::shared_ptr<APCFinilizer> fabric = {}, GMI::ModelId model = GMI::NO_MODEL) :
-            Image(Validate(std::move(image))), Backend(backend), Storage(backend),
-            ParameterStorage(Storage, backend, ParameterRegions(image), std::move(fabric), model),
-            Physical(ParameterStorage.Views()), First(Physical.size()), Second(Physical.size()),
-            Packed(Physical.size()), PackedFirst(Physical.size()), PackedSecond(Physical.size())
-        {
-            Require(backend == DenseMathBackend::OneMathCPU || backend == DenseMathBackend::OneMathGPU,
-                "Recurrent execution needs one explicit onemath backend");
-            RunFence<Scalar> fence{Storage, Gpu(), Failed};
-            for (size_t i = 0; i < image.Parameters.size(); i++) 
-            {
-                if (image.Parameters[i].empty()) continue; 
-                const MomentImageDense<Scalar>& moment = image.Moments[i];
-                if (!moment.First.empty())
-                {
-                    First[i] = MakeResident<Scalar>(Storage, moment.First);
-                    Second[i] = MakeResident<Scalar>(Storage, Image.Hidden);
-                }
-            }
-            if (!Image.Hidden.empty()) Carried = MakeResident<Scalar>(Storage, Image.Hidden);
-            ProjectionByParameter = MakeProjection(Image.Active);
-            if (Image.Pending) PendingProjection->emplace(MakeProjection(Image.Pending->Active));
-            fence.Finish();
-            for (size_t i = 0; i < image.Parameters.size(); i++) 
-            {
-                Image.Parameters[i] = {};
-                Image.Moments[i].First = {};
-                Image.Moments[i].second = {};
-            }
-            Image.Hidden = {};
-        }
-
-
+        bool Ready() const noexcept {return Image.Pending && Detail::CheckMutationBoundry(
+            Image.Update, Image.Pending->Target, Image.Pending->Deadline) == MutationStatus::Prepared;}
 
     };
 }

@@ -67,14 +67,6 @@ namespace {
         return true;
     }
 
-    bool Consecutive(std::span<const size_t> active)
-    {
-        // Callers have validated that active IDs are nonempty and unique.
-        return active.back() >= active.front() && 
-            active.back() - active.front() == (active.size() - 1) &&
-            std::ranges::is_sorted(active);
-    }
-
     template<class Scalar>
     RecurrentCheckpoint_t<Scalar> Initialize(RecurrentShape shape, size_t width, const RecurrentValues<Scalar>& parameters, 
         OptimizerDense optimizer, uint64_t seed)
@@ -233,5 +225,87 @@ namespace {
             Project___(ids.RecurrentBias, false, true);
         }
         return result;
+    }
+
+    bool Consecutive(std::span<const size_t> active)
+    {
+        // Callers have validated that active IDs are nonempty and unique.
+        return active.back() >= active.front() && 
+            active.back() - active.front() == (active.size() - 1) &&
+            std::ranges::is_sorted(active);
+    }
+}
+
+//StateRnn
+namespace BidirectionalInMemGraph::GMI::Dense 
+{
+    template<class Scalar>
+    RecurrentTrainerImpl<Scalar>::StateRnn::StateRnn(RecurrentCheckpoint_t<Scalar> image, DenseMathBackend backend,
+        std::shared_ptr<APCFinilizer> fabric , GMI::ModelId model) :
+        Image(Validate(std::move(image))), Backend(backend), Storage(backend),
+        ParameterStorage(Storage, backend, ParameterRegions(image), std::move(fabric), model),
+        Physical(ParameterStorage.Views()), First(Physical.size()), Second(Physical.size()),
+        Packed(Physical.size()), PackedFirst(Physical.size()), PackedSecond(Physical.size())
+    {
+        Require(backend == DenseMathBackend::OneMathCPU || backend == DenseMathBackend::OneMathGPU,
+            "Recurrent execution needs one explicit onemath backend");
+        RunFence<Scalar> fence{Storage, Gpu(), Failed};
+        for (size_t i = 0; i < image.Parameters.size(); i++) 
+        {
+            if (image.Parameters[i].empty()) continue; 
+            const MomentImageDense<Scalar>& moment = image.Moments[i];
+            if (!moment.First.empty())
+            {
+                First[i] = MakeResident<Scalar>(Storage, moment.First);
+                Second[i] = MakeResident<Scalar>(Storage, Image.Hidden);
+            }
+        }
+        if (!Image.Hidden.empty()) Carried = MakeResident<Scalar>(Storage, Image.Hidden);
+        ProjectionByParameter = MakeProjection(Image.Active);
+        if (Image.Pending) PendingProjection->emplace(MakeProjection(Image.Pending->Active));
+        fence.Finish();
+        for (size_t i = 0; i < image.Parameters.size(); i++) 
+        {
+            Image.Parameters[i] = {};
+            Image.Moments[i].First = {};
+            Image.Moments[i].second = {};
+        }
+        Image.Hidden = {};
+    }
+
+    template<class Scalar>
+    bool RecurrentTrainerImpl<Scalar>::StateRnn::UseTemporal(Tensor sequense, const Tensor& hidden, const Tensor& weight, 
+        size_t batch, bool tanh, bool backward, Tensor trace_sum, Tensor trace_combined)
+    {
+        const RecurrentStratagyD strategy = Storage.Policy().Recurrent();
+        const bool autometic = strategy == RecurrentStratagyD::Auto && Storage.Profile().CudaProfile();
+        const bool requested = autometic || strategy == RecurrentStratagyD::Temporal || strategy == RecurrentStratagyD::Tiled;
+        bool tiled = false;
+        const bool fused = requested && Arithmetic.RecurrentTemporal(sequense, hidden, weight, batch, tanh, backward,
+            (autometic || strategy == RecurrentStratagyD::Tiled), &tiled, trace_sum, trace_combined);
+        Storage.CountTemporalPath(requested, fused, tiled);
+        return fused;
+    }
+
+    template<class Scalar>
+    void RecurrentTrainerImpl<Scalar>::StateRnn::Publish(std::vector<size_t> active, DeviceProjection projection)
+    {
+        ProjectionByParameter = std::move(projection);
+        PackedValid = false;
+        Image.Active = std::move(active);
+        ++Image.Revision;
+    }
+
+    template<class Scalar>
+    RecurrentTrainerImpl<Scalar>::DeviceProjection RecurrentTrainerImpl<Scalar>::
+    StateRnn::MakeProjection(std::span<const size_t> active)
+    {
+        const std::vector<ProjectionGeometry> geometry = BuildProjection(Image.Shape, active.size());
+        DeviceProjection projection(Physical.size());
+        const bool consecutive = Consecutive(active);
+        for (size_t i = 0; i < Image.Parameters.size(); i++)
+            if (Has(i)) projection[i].emplace(geometry[i].Bind(Storage, 
+                Backend, Physical[i].Columns(), active, consecutive));
+        return projection;
     }
 }
