@@ -136,6 +136,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
             OptimizerDense optimizer, uint64_t reserved_seed, DenseMathBackend backend);
 
         explicit RecurrentTrainerImpl(const RecurrentCheckpoint_t<Scalar>& checkpoint);
+        
         RecurrentTrainerImpl(const RecurrentCheckpoint_t<Scalar>& checkpoint, DenseMathBackend backend);
         // Slots are supplied in checkpoint parameter order, omitting absent biases.
         static RecurrentFabricPlan PlanFabric(const RecurrentCheckpoint_t<Scalar>& checkpoint,
