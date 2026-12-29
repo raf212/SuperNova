@@ -96,7 +96,9 @@ namespace BidirectionalInMemGraph::GMI::Dense
         Tensor ActiveView(size_t index, const Tensor& resident, size_t rows, size_t columns, bool fresh = false);
         const Tensors& Parameters();
         void Apply(const Tensors& gradients);
-
+        void CommitUpdate();
+        const Tensors& Hidden(size_t rows, size_t width, size_t prefix);
+        
         bool RequireHealthy() const 
         {
             if (Failed || !ParameterStorage.Healthy()) throw std::runtime_error(

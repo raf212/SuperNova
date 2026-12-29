@@ -411,4 +411,48 @@ namespace BidirectionalInMemGraph::GMI::Dense
         }
     }
 
+    template<class Scalar>
+    void RecurrentTrainerImpl<Scalar>::StateRnn::CommitUpdate()
+    {
+        if (Image.Optimizer.LocalAdamAge) 
+        {
+            for (size_t i = 0; i < Image.Parameters.size(); i++) 
+            {
+                const IndexedProjection& projection = *ProjectionByParameter[i];
+                for (size_t index = 0; index < projection.Count(); index++) 
+                {
+                    Image.Moments[i].Ages[projection.Coordinate(index)]++;
+                }
+            }
+        }
+        Image.Update++;
+    }
+
+    template<class Scalar>
+    const RecurrentTrainerImpl<Scalar>::Tensors& 
+    RecurrentTrainerImpl<Scalar>::StateRnn::Hidden(size_t rows, size_t width, size_t prefix)
+    {
+        if (HiddenWorkspace.empty() || HiddenWorkspace.Flat().Rows() != rows ||
+            HiddenWorkspace.front().Columns() != width || (prefix != 0 && (
+                HistoryWorkspace.empty() || HistoryWorkspace.front().Rows() != (rows + prefix)
+        )))
+        {
+            HiddenWorkspace.clear();
+            HistoryWorkspace.clear();
+            HiddenWorkspace.reserve(Image.Shape.Layers);
+            if (prefix) HistoryWorkspace.reserve(Image.Shape.Layers);
+            for (size_t layer = 0; layer < Image.Shape.Layers; layer++) 
+            {
+                if (prefix)
+                {
+                    HistoryWorkspace.push_back(Storage.Empty(rows + prefix, width));
+                    HiddenWorkspace.push_back(HistoryWorkspace.back().Slice(true, prefix, rows));
+                }
+                else HiddenWorkspace.push_back(Storage.Empty(rows, width));
+            }
+        }
+        return HiddenWorkspace;
+    }
+
+    
 }
