@@ -308,4 +308,37 @@ namespace BidirectionalInMemGraph::GMI::Dense
                 Backend, Physical[i].Columns(), active, consecutive));
         return projection;
     }
+
+    template<class Scalar>
+    bool RecurrentTrainerImpl<Scalar>::StateRnn::DropPending() noexcept
+    {
+        const bool pending = Image.Pending.has_value();
+        Image.Pending.reset();
+        PendingProjection.reset();
+        return pending;
+    }
+
+    template<class Scalar>
+    MutationStatus RecurrentTrainerImpl<Scalar>::StateRnn::Advance()
+    {
+        if (Image.Pending) return MutationStatus::Idle;
+        const MutationStatus boundry = Detail::CheckMutationBoundry(Image.Update, 
+            Image.Pending->Target, Image.Pending->Deadline);
+        if (boundry == MutationStatus::Expired) DropPending();
+        Publish(std::move(Image.Pending->Active), std::move(*PendingProjection));
+        DropPending();
+        return MutationStatus::Published;
+    }
+
+    template<class Scalar>
+    RecurrentTrainerImpl<Scalar>::Tensor 
+    RecurrentTrainerImpl<Scalar>::StateRnn::ActiveView(size_t index, const Tensor& resident, 
+        size_t rows, size_t columns, bool fresh)
+    {
+        const IndexedProjection& projection = *ProjectionByParameter[index];
+        if (Direct(projection)) return projection.BorrowRectangle(resident, rows, columns);
+        const Tensor compact = Storage.Empty(Storage, columns, fresh);
+        if (!fresh) projection.Gather(Storage, resident, compact);
+        return compact;
+    }
 }

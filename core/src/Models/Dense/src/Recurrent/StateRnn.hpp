@@ -92,7 +92,8 @@ namespace BidirectionalInMemGraph::GMI::Dense
             Tensor trace_sum = {}, Tensor trace_combined = {});
         DeviceProjection MakeProjection(std::span<const size_t> active);
         bool DropPending() noexcept;
-
+        MutationStatus Advance();
+        Tensor ActiveView(size_t index, const Tensor& resident, size_t rows, size_t columns, bool fresh = false);
 
         bool RequireHealthy() const 
         {
@@ -101,6 +102,9 @@ namespace BidirectionalInMemGraph::GMI::Dense
         }
         bool Ready() const noexcept {return Image.Pending && Detail::CheckMutationBoundry(
             Image.Update, Image.Pending->Target, Image.Pending->Deadline) == MutationStatus::Prepared;}
-
+        bool Direct(const IndexedProjection& projection) const noexcept
+        {
+            return projection.IsContiguous() || (!Image.Optimizer.LocalAdamAge && projection.IsRectangular());
+        }
     };
 }
