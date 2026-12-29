@@ -28,12 +28,19 @@ namespace BidirectionalInMemGraph::GMI::Dense
             Failed = true;
             if (GPU) try {Storage.ComputeQueue().wait();} catch (...) {}
         }
-
         void Finish()
         {
             Storage.Wait(); Finished = true;
         }
     };
+
+    template<class Scalar>
+    BasicSyncDenseTensor<Scalar> MakeResident(BasicSyncDenseTensor<Scalar>& memory, std::span<const Scalar> values)
+    {
+        const BasicDenseTensor<Scalar> resident = memory.Empty(1, values.size());
+        memory.Copy(resident, memory.Upload(values, 1, values.size()));
+        return resident;
+    }
 
     template<class Scalar>
     struct RecurrentTrainerImpl<Scalar>::StateRnn
@@ -63,6 +70,8 @@ namespace BidirectionalInMemGraph::GMI::Dense
         std::vector<typename BasicParameterUpdateKernels<Scalar>::Block> UpdateBlocks;
         bool Failed{};
 
+        bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend);}
+
         bool UseTemporal(Tensor sequense, const Tensor& hidden, const Tensor& weight, size_t batch, bool tanh, bool backward,
             Tensor trace_sum = {}, Tensor trace_combined = {})
         {
@@ -76,7 +85,12 @@ namespace BidirectionalInMemGraph::GMI::Dense
             return fused;
         }
 
-        StateRnn(RecurrentCheckpoint_t<Scalar> image, DenseMathBackend backend,
+        DeviceProjection MakeProjection(std::span<const size_t> active)
+        {
+
+        }
+
+        explicit StateRnn(RecurrentCheckpoint_t<Scalar> image, DenseMathBackend backend,
             std::shared_ptr<APCFinilizer> fabric = {}, GMI::ModelId model = GMI::NO_MODEL) :
             Image(Validate(std::move(image))), Backend(backend), Storage(backend),
             ParameterStorage(Storage, backend, ParameterRegions(image), std::move(fabric), model),
@@ -85,6 +99,31 @@ namespace BidirectionalInMemGraph::GMI::Dense
         {
             Require(backend == DenseMathBackend::OneMathCPU || backend == DenseMathBackend::OneMathGPU,
                 "Recurrent execution needs one explicit onemath backend");
+            RunFence<Scalar> fence{Storage, Gpu(), Failed};
+            for (size_t i = 0; i < image.Parameters.size(); i++) 
+            {
+                if (image.Parameters[i].empty()) continue; 
+                const MomentImageDense<Scalar>& moment = image.Moments[i];
+                if (!moment.First.empty())
+                {
+                    First[i] = MakeResident<Scalar>(Storage, moment.First);
+                    Second[i] = MakeResident<Scalar>(Storage, Image.Hidden);
+                }
+            }
+            if (!Image.Hidden.empty()) Carried = MakeResident<Scalar>(Storage, Image.Hidden);
+            ProjectionByParameter = MakeProjection(Image.Active);
+            if (Image.Pending) PendingProjection->emplace(MakeProjection(Image.Pending->Active));
+            fence.Finish();
+            for (size_t i = 0; i < image.Parameters.size(); i++) 
+            {
+                Image.Parameters[i] = {};
+                Image.Moments[i].First = {};
+                Image.Moments[i].second = {};
+            }
+            Image.Hidden = {};
         }
+
+
+
     };
 }

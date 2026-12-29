@@ -124,14 +124,6 @@ namespace {
     }
 
     template<class Scalar>
-    BasicSyncDenseTensor<Scalar> MakeResident(BasicSyncDenseTensor<Scalar>& memory, std::span<const Scalar> values)
-    {
-        const BasicDenseTensor<Scalar> resident = memory.Empty(1, values.size());
-        memory.Copy(resident, memory.Upload(values, 1, values.size()));
-        return resident;
-    }
-
-    template<class Scalar>
     RecurrentCheckpoint_t<Scalar> Initialize(RecurrentShape shape, size_t width, const RecurrentValues<Scalar>& parameters, 
         OptimizerDense optimizer, uint64_t seed)
     {
