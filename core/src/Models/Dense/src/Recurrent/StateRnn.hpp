@@ -77,7 +77,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         Tensor HiddenWorkspace;
         Tensor HistoryWorkspace;
         Tensor GradientWorkspace;
-        Tensor RecurrentWorkspace;
+        Tensor RecurrentGradient;
         std::vector<uint64_t> LocalAgeScratch;
         std::vector<typename BasicParameterUpdateKernels<Scalar>::Block> UpdateBlocks;
         bool Failed{};
@@ -98,7 +98,10 @@ namespace BidirectionalInMemGraph::GMI::Dense
         void Apply(const Tensors& gradients);
         void CommitUpdate();
         const Tensors& Hidden(size_t rows, size_t width, size_t prefix);
+        const Tensor& BackwardCarry(size_t rows, size_t width);
+        IndexedProjection& Carry(size_t rows);
         
+
         bool RequireHealthy() const 
         {
             if (Failed || !ParameterStorage.Healthy()) throw std::runtime_error(

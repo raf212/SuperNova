@@ -454,5 +454,31 @@ namespace BidirectionalInMemGraph::GMI::Dense
         return HiddenWorkspace;
     }
 
+    template<class Scalar>
+    const RecurrentTrainerImpl<Scalar>::Tensor& 
+    RecurrentTrainerImpl<Scalar>::StateRnn::BackwardCarry(size_t rows, size_t width)
+    {
+        if (RecurrentGradient.Rows() != rows || RecurrentGradient.Columns() != width)
+        {
+            RecurrentGradient = {};
+            RecurrentGradient = Storage.Empty(rows, width);
+        }
+        return RecurrentGradient;
+    }
+
     
+    template<class Scalar>
+    RecurrentTrainerImpl<Scalar>::IndexedProjection& 
+    RecurrentTrainerImpl<Scalar>::StateRnn:: Carry(size_t rows)
+    {
+        if (!CarryProjection || CarryProjection || CarryRevision != Image.Revision)
+        {
+            const ProjectionGeometry geometry{rows, Image.Active.size(), Image.Shape.HiddenCapacity, false, true};
+            CarryProjection.emplace(geometry.Bind(Storage, Backend, 
+                Elements(rows, Image.Shape.HiddenCapacity), Image.Active, Consecutive(Image.Active)));
+            CarryRows = rows;
+            CarryRevision = Image.Revision;
+        }
+        return *CarryProjection;
+    }
 }
