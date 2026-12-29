@@ -75,54 +75,6 @@ namespace {
             std::ranges::is_sorted(active);
     }
 
-    struct ProjectionGeometry final 
-    {
-        size_t Rows{}, Columns{}, PhysicalColumns{};
-        bool SelectRows{}, SelectColumns{};
-
-        size_t Coordinate(size_t index, std::span<const size_t> active) const noexcept
-        {
-            const size_t row = index / Columns; 
-            const size_t column = index % Columns;
-            return (SelectRows ? active[row] : row) * PhysicalColumns + (SelectColumns ? active[column] : column);
-        }
-
-        template<class Scalar>
-        Training::BasicIndexedProjection<Scalar> Bind(BasicSyncDenseTensor<Scalar>& memory, DenseMathBackend backend, 
-            size_t extent, std::span<const size_t> active, bool consecutive) const 
-        {
-            if ((!SelectRows && !SelectColumns) || consecutive) return {
-                Coordinate(0, active), Rows, Columns, PhysicalColumns, extent
-            };
-            std::vector<size_t> offsets(Elements(Rows, Columns));
-            for (size_t index = 0; index < offsets.size(); index++) offsets[index] = Coordinate(index, active);
-            return {memory, std::move(offsets), extent, backend};
-        }
-    };
-
-    constexpr std::vector<ProjectionGeometry> BuildProjection(const RecurrentShape& shape, size_t width)
-    {
-        const Shapes full = Geometry(shape, shape.HiddenCapacity);
-        const Shapes compact = Geometry(shape, width);
-        std::vector<ProjectionGeometry> result(full.size());
-        const auto Project___ = [&](size_t parameter, bool select_rows, bool select_columns)
-        {
-            const auto [rows, columns] = compact[parameter];
-            result[parameter] = {rows, columns, full[parameter].second, select_rows, select_columns};
-        };
-        Project___(WY, false, true);
-        Project___(BY, false, false);
-        for (size_t layer = 0; layer < shape.Layers; layer++) 
-        {
-            const LayerParameters ids = ParameterIds(layer);
-            Project___(ids.Input, true, layer != 0);
-            Project___(ids.Recurrent, true, true);
-            Project___(ids.InputBias, false, true);
-            Project___(ids.RecurrentBias, false, true);
-        }
-        return result;
-    }
-
     template<class Scalar>
     RecurrentCheckpoint_t<Scalar> Initialize(RecurrentShape shape, size_t width, const RecurrentValues<Scalar>& parameters, 
         OptimizerDense optimizer, uint64_t seed)
@@ -217,6 +169,25 @@ namespace {
     }
 }
 
+    size_t ProjectionGeometry::Coordinate(size_t index, std::span<const size_t> active) const noexcept
+    {
+        const size_t row = index / Columns; 
+        const size_t column = index % Columns;
+        return (SelectRows ? active[row] : row) * PhysicalColumns + (SelectColumns ? active[column] : column);
+    }
+
+    template<class Scalar>
+    Training::BasicIndexedProjection<Scalar> ProjectionGeometry::Bind(BasicSyncDenseTensor<Scalar>& memory, DenseMathBackend backend, 
+        size_t extent, std::span<const size_t> active, bool consecutive) const 
+    {
+        if ((!SelectRows && !SelectColumns) || consecutive) return {
+            Coordinate(0, active), Rows, Columns, PhysicalColumns, extent
+        };
+        std::vector<size_t> offsets(Elements(Rows, Columns));
+        for (size_t index = 0; index < offsets.size(); index++) offsets[index] = Coordinate(index, active);
+        return {memory, std::move(offsets), extent, backend};
+    }
+
     template<class Scalar>
     std::vector<Training::BasicRecurrentParameterRegion<Scalar>> ParameterRegions(const RecurrentCheckpoint_t<Scalar>& image)
     {
@@ -239,5 +210,28 @@ namespace {
         describe(WY, "readout.weight", image.Shape.Layers);
         describe(BY, "readout.bias", image.Shape.Layers);
         return regions;
+    }
+
+    std::vector<ProjectionGeometry> BuildProjection(const RecurrentShape& shape, size_t width)
+    {
+        const Shapes full = Geometry(shape, shape.HiddenCapacity);
+        const Shapes compact = Geometry(shape, width);
+        std::vector<ProjectionGeometry> result(full.size());
+        const auto Project___ = [&](size_t parameter, bool select_rows, bool select_columns)
+        {
+            const auto [rows, columns] = compact[parameter];
+            result[parameter] = {rows, columns, full[parameter].second, select_rows, select_columns};
+        };
+        Project___(WY, false, true);
+        Project___(BY, false, false);
+        for (size_t layer = 0; layer < shape.Layers; layer++) 
+        {
+            const LayerParameters ids = ParameterIds(layer);
+            Project___(ids.Input, true, layer != 0);
+            Project___(ids.Recurrent, true, true);
+            Project___(ids.InputBias, false, true);
+            Project___(ids.RecurrentBias, false, true);
+        }
+        return result;
     }
 }

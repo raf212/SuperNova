@@ -12,6 +12,16 @@ namespace BidirectionalInMemGraph::GMI::Dense
 {
     using namespace ComputerDetail;
 
+    struct ProjectionGeometry
+    {
+        size_t Rows{}, Columns{}, PhysicalColumns{};
+        bool SelectRows{}, SelectColumns{};
+        size_t Coordinate(size_t index, std::span<const size_t> active) const noexcept;
+        template<class Scalar>
+        Training::BasicIndexedProjection<Scalar> Bind(BasicSyncDenseTensor<Scalar>& memory, DenseMathBackend backend, 
+            size_t extent, std::span<const size_t> active, bool consecutive) const;
+    };
+
     template<class Scalar>
     std::vector<Training::BasicRecurrentParameterRegion<Scalar>> ParameterRegions(const RecurrentCheckpoint_t<Scalar>& image);
 
@@ -33,7 +43,6 @@ namespace BidirectionalInMemGraph::GMI::Dense
             Storage.Wait(); Finished = true;
         }
     };
-
     template<class Scalar>
     BasicSyncDenseTensor<Scalar> MakeResident(BasicSyncDenseTensor<Scalar>& memory, std::span<const Scalar> values)
     {
@@ -41,6 +50,8 @@ namespace BidirectionalInMemGraph::GMI::Dense
         memory.Copy(resident, memory.Upload(values, 1, values.size()));
         return resident;
     }
+    std::vector<ProjectionGeometry> BuildProjection(const RecurrentShape& shape, size_t width);
+
 
     template<class Scalar>
     struct RecurrentTrainerImpl<Scalar>::StateRnn
@@ -49,7 +60,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         DenseMathBackend Backend;
         Memory Storage;
         Math Arithmetic{Storage};
-        BasicParameterUpdateKernels<class Scalar> UpdateKarnels{Storage};
+        BasicParameterUpdateKernels<Scalar> UpdateKarnels{Storage};
         mutable std::mutex Mutex;
         Training::BasicRecurrentStorage<Scalar> ParameterStorage;
         const Tensors& Physical;
@@ -71,6 +82,12 @@ namespace BidirectionalInMemGraph::GMI::Dense
         bool Failed{};
 
         bool Gpu() const noexcept {return OneMathInfo::IsGPU(Backend);}
+        bool Has(size_t index) const noexcept {return Physical[index].Data() != nullptr;}
+        bool RequireHealthy() const 
+        {
+            if (Failed || !ParameterStorage.Healthy()) throw std::runtime_error(
+                "Recurrent execution failed. Restore preceding checkpoint.");
+        }
 
         bool UseTemporal(Tensor sequense, const Tensor& hidden, const Tensor& weight, size_t batch, bool tanh, bool backward,
             Tensor trace_sum = {}, Tensor trace_combined = {})
@@ -87,7 +104,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
 
         DeviceProjection MakeProjection(std::span<const size_t> active)
         {
-
+            const std::vector<ProjectionGeometry> geometry = BuildProjection(Image.Shape, active.size());
         }
 
         explicit StateRnn(RecurrentCheckpoint_t<Scalar> image, DenseMathBackend backend,
