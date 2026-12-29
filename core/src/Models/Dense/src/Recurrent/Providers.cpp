@@ -341,4 +341,74 @@ namespace BidirectionalInMemGraph::GMI::Dense
         if (!fresh) projection.Gather(Storage, resident, compact);
         return compact;
     }
+
+    template<class Scalar>
+    const RecurrentTrainerImpl<Scalar>::Tensors& 
+    RecurrentTrainerImpl<Scalar>::StateRnn::Parameters()
+    {
+        Storage.CountPlan(PackedValid);
+        if (PackedValid) return Packed;
+        const Shapes geometry = Geometry(Image.Shape, Image.Active.size());
+        for (size_t i = 0; i < Image.Parameters; i++) 
+        {
+            if (!Has(i)) continue;
+            const auto [rows, columns] = geometry[i];
+            Packed[i] = ActiveView(i, Physical[i], rows, columns);
+            if (!First[i].Data) continue;
+            PackedFirst[i] = ActiveView(i, First[i], rows, columns);
+            PackedSecond[i] = ActiveView(i, Second[i], rows, columns);
+        }
+        PackedValid = true;
+        return Packed;
+    }
+
+    template<class Scalar>
+    void RecurrentTrainerImpl<Scalar>::StateRnn::Apply(const Tensors& gradients)
+    {
+        const OptimizerDense& settings = Image.Optimizer;
+        const bool adam = settings.Kind == OptimizerKindDense::Adam;
+        const Training::BasicParameterUpdate<Scalar> update(settings, Image.Update + 1);
+        UpdateBlocks.clear();
+        UpdateBlocks.reserve(gradients.size());
+        for (size_t i = 0; i < Image.Parameters.size(); i++) 
+        {
+            if (!Has(i)) continue;
+            if (adam && !First[i].Data())
+            {
+                First[i] = Storage.Empty(1, Physical[i].Columns(), true);
+                Second[i] = Storage.Empty(1, Physical[i].Columns(), true);
+                PackedFirst[i] = ActiveView(i, First[i], Packed[i].Rows, 
+                    Packed[i].Columns(), true);
+                PackedSecond[i] = ActiveView(i, Second[i], Packed[i].Rows(), 
+                    Packed[i].Columns(), true);
+                if (settings.LocalAdamAge) Image.Moments[i].Ages.resize(Physical[i].Columns());
+            }
+
+            if (!settings.LocalAdamAge)
+            {
+                UpdateBlocks.push_back({Packed[i], gradients[i], PackedFirst[i], PackedSecond[i]});
+                continue;
+            }
+            LocalAgeScratch.clear();
+            const IndexedProjection& projection = *ProjectionByParameter[i];
+            LocalAgeScratch.reserve(projection.Count());
+            for (size_t index = 0; index < projection.Count(); ++index)
+                LocalAgeScratch.push_back(Image.Moments[i].Ages[projection.Coordinate(index)]);
+            update.Apply(Arithmetic, UpdateKarnels, Packed[i], gradients[i], PackedFirst[i],
+                PackedSecond[i], LocalAgeScratch);  
+        }
+        if (!settings.LocalAdamAge) update.Apply(UpdateKarnels, UpdateBlocks);
+        UpdateBlocks.clear();
+        for (size_t i = 0; i < Image.Parameters.size(); i++) 
+        {
+            if (!Has(i) || Direct(*ProjectionByParameter[i])) continue;
+            ProjectionByParameter[i]->Scatter(Storage, Physical[i], Packed[i]);
+            if (adam) 
+            {
+                ProjectionByParameter[i]->Scatter(Storage, First[i], PackedFirst[i]);
+                ProjectionByParameter[i]->Scatter(Storage, Second[i], PackedSecond[i]);
+            }
+        }
+    }
+
 }

@@ -94,6 +94,8 @@ namespace BidirectionalInMemGraph::GMI::Dense
         bool DropPending() noexcept;
         MutationStatus Advance();
         Tensor ActiveView(size_t index, const Tensor& resident, size_t rows, size_t columns, bool fresh = false);
+        const Tensors& Parameters();
+        void Apply(const Tensors& gradients);
 
         bool RequireHealthy() const 
         {
