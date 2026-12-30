@@ -55,7 +55,7 @@ namespace {
         return result;
     }
 
-    bool ValidateActive(size_t capacity, std::span<const size_t> active)
+    bool ValidActive(size_t capacity, std::span<const size_t> active)
     {
         if (active.empty() || active.size() > capacity) return false;
         std::vector<bool> seen(capacity);
@@ -134,7 +134,7 @@ namespace {
         Require(image.Shape.Options.Activation == DenseActivation::Tanh || image.Shape.Options.Activation == DenseActivation::Relu, 
             "Invalid recurent activation");
         Require(image.Version == RecurrentCheckpoint_t<Scalar>::FORMAT_VERSION && image.Revision &&
-            ValidateActive(image.Shape.HiddenCapacity, image.Active), image.Active);
+            ValidActive(image.Shape.HiddenCapacity, image.Active), image.Active);
         Require(image.Version == RecurrentCheckpoint_t<Scalar>::FORMAT_VERSION, "Invalid recurrent checkpoint layout.");
         const size_t parameter_count = image.Shape.ParameterCount();
         Require(image.Parameters.size() == parameter_count && image.Moments.size() == parameter_count, 

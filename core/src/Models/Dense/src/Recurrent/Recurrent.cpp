@@ -96,7 +96,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
                 "Invalid recurrent batch geometry or carried state.");
         if (!predict && classification)
         {
-            Require(shape.OutputWidth <= (uint64_t{1} << std::numeric_limits<Scalar>::Digits), 
+            Require(shape.OutputWidth <= (uint64_t{1} << std::numeric_limits<Scalar>::digits), 
                 "Class count exceeds exect training scalar, index capacity.");
             for (const Scalar label : batch.Targets) 
             {
@@ -171,11 +171,11 @@ namespace BidirectionalInMemGraph::GMI::Dense
             const Tensor& layer_input = layer ? hidden[layer - 1] : input;
             const Tensor& sequence = hidden[layer];
             math.Gemm(sequence, layer_input, w[ids.Input].Transpose(), false, true);
-            observe("input_projection", layer, 0, sequence);
+            Observe___("input_projection", layer, 0, sequence);
             const bool input_bias = state.Has(ids.InputBias);
             const bool hidden_bias = state.Has(ids.RecurrentBias);
             if (input_bias && hidden_bias) math.AddBiasPair(sequence, w[ids.InputBias], w[ids.RecurrentBias]);
-            observe("biased_input", layer, 0, sequence);
+            Observe___("biased_input", layer, 0, sequence);
             const Tensor seed = HiddenLayer___(initial, layer);
             if (prefix_history) memory.Copy(Time___(state.HistoryWorkspace[layer], 0), seed);
             const Tensor recurrent_trace = TraceWorspace___(), preactivation_trace = TraceWorspace___();
@@ -202,7 +202,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
                     previous = current;
                 }
             }
-            observe(fused ? "temporal_hidden" : "queue_hidden", layer, 0, sequence);
+            Observe___(fused ? "temporal_hidden" : "queue_hidden", layer, 0, sequence);
             if (use_final_hidden)
             {
                 const Tensor final_step = Time___(sequence, batch.Steps - 1);
@@ -255,7 +255,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
                                                          math.MSEBackward(logits, target);
                 }
                 const Tensor readout_input = final_only ? last_hidden : hidden.back();
-                observe("loss_gradient", shape.Layers, 0, selected_gradient);
+                Observe___("loss_gradient", shape.Layers, 0, selected_gradient);
                 Tensors& grads = state.GradientWorkspace;
                 struct ReleaseGradients
                 {
@@ -275,14 +275,14 @@ namespace BidirectionalInMemGraph::GMI::Dense
                 {
                     const LayerParameters ids = ParameterIds(layer);
                     const Tensor& sequence = hidden[layer];
-                    observe("upstream", layer, 0, delta);
-                    const Tensor carry_trace = trace_workspace(), combined_trace = trace_workspace();
+                    Observe___("upstream", layer, 0, delta);
+                    const Tensor carry_trace = TraceWorspace___(), combined_trace = TraceWorspace___();
                     const bool fused = state.UseTemporal(delta, sequence, w[ids.Recurrent], batch.Rows, tanh_activation, true,
                         carry_trace, combined_trace);
                     if (fused && trace.is_open())
                     {
-                        observe("recurrent_carry", layer, 0, carry_trace);
-                        observe("combined_gradient", layer, 0, combined_trace);
+                        Observe___("recurrent_carry", layer, 0, carry_trace);
+                        Observe___("combined_gradient", layer, 0, combined_trace);
                     }
                     if (!fused)
                     {
@@ -417,4 +417,79 @@ namespace BidirectionalInMemGraph::GMI::Dense
         State_->CarryProjection.reset();
     }
 
+    template<class Scalar>
+    MutationStatus RecurrentTrainerImpl<Scalar>::Prepare(uint64_t expected_revision, std::vector<size_t> active,
+                                             uint64_t target_update, uint64_t deadline_update)
+    {
+        StateRnn& state = *State_;
+        std::lock_guard lock(state.Mutex);
+        state.RequireHealthy();
+        RecurrentCheckpoint_t<Scalar>& image = state.Image;
+        if (image.Pending) return MutationStatus::Busy;
+        if (expected_revision != image.Revision) return MutationStatus::Stale;
+        if (active.size() > image.Shape.HiddenCapacity) return MutationStatus::Capacity;
+        if (!ValidActive(image.Shape.HiddenCapacity, active) || deadline_update < target_update ||
+            target_update < image.Update || (target_update - image.Update) < MIN_MUTATION_LEAD) return MutationStatus::Invalid;
+        if (active == image.Active) return MutationStatus::Idle;
+        try 
+        {
+            state.PendingProjection.emplace(state.MakeProjection(active));
+        }
+        catch (const std::bad_alloc&) {return MutationStatus::Capacity;}
+        catch (const std::length_error&) {return MutationStatus::Capacity;}
+        catch (const sycl::exception&)
+        {
+            state.Failed = true;
+            return MutationStatus::DeviceFailure;
+        }
+        image.Pending.emplace(typename RecurrentCheckpoint_t<Scalar>::PendingEdit{
+            std::move(active), target_update, deadline_update
+        });
+        return MutationStatus::Prepared;
+    }
+
+    template<class Scalar>
+    MutationStatus RecurrentTrainerImpl<Scalar>::Advance()
+    {
+        std::lock_guard lock(State_->Mutex);
+        State_->RequireHealthy();
+        return State_->Advance();
+    }
+
+    template<class Scalar>
+    bool RecurrentTrainerImpl<Scalar>::Cancel()
+    {
+        std::lock_guard lock(State_->Mutex);
+        return State_->DropPending();
+    }
+
+    template<class Scalar>
+    MutationStatus RecurrentTrainerImpl<Scalar>::SetActive(uint64_t expected_revision, std::vector<size_t> active)
+    {
+        StateRnn& state = *State_;
+        std::lock_guard lock(state.Mutex);
+        state.RequireHealthy();
+        RecurrentCheckpoint_t<Scalar>& image = state.Image;
+        if (expected_revision != image.Revision) return MutationStatus::Stale;
+        if (active.size() > image.Shape.HiddenCapacity) return MutationStatus::Capacity;
+        if (!ValidActive(image.Shape.HiddenCapacity, active)) return MutationStatus::Invalid;
+        if (image.Pending) return MutationStatus::Busy;
+        if (active == image.Active) return MutationStatus::Idle;
+        if (image.Revision == UINT64_MAX) return MutationStatus::Capacity;
+        try
+        {
+            DeviceProjection projection = state.MakeProjection(active);
+            state.Publish(std::move(active), std::move(projection));
+            return MutationStatus::Published;
+        }
+        catch (const std::bad_alloc&) { return MutationStatus::Capacity; }
+        catch (const std::length_error&) { return MutationStatus::Capacity; }
+        catch (const sycl::exception&)
+        {
+            state.Failed = true;
+            return MutationStatus::DeviceFailure;
+        }
+    }
+    template class RecurrentTrainerImpl<float>;
+    template class RecurrentTrainerImpl<double>;
 }

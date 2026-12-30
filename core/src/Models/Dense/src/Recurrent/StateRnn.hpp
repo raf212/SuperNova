@@ -74,10 +74,10 @@ namespace BidirectionalInMemGraph::GMI::Dense
         size_t CarryRows{};
         uint64_t CarryRevision{};
         bool PackedValid{};
-        Tensor HiddenWorkspace;
-        Tensor HistoryWorkspace;
-        Tensor GradientWorkspace;
-        Tensor RecurrentGradient;
+        Tensors HiddenWorkspace;
+        Tensors HistoryWorkspace;
+        Tensors GradientWorkspace;
+        Tensors RecurrentGradient;
         std::vector<uint64_t> LocalAgeScratch;
         std::vector<typename BasicParameterUpdateKernels<Scalar>::Block> UpdateBlocks;
         bool Failed{};
