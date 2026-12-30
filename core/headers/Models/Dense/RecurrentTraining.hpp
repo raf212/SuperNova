@@ -149,7 +149,7 @@ namespace BidirectionalInMemGraph::GMI::Dense
         ~RecurrentTrainerImpl();
 
         RecurrentResult_t<Scalar> Run(const RecurrentBatch_t<Scalar>& batch, DenseRunMode mode, bool return_outputs = true,
-            bool last_prediction_only = false, bool return_loss = true, bool return_hidden = true);
+            bool last_prediction_only = false, bool return_loss = true, bool recurrent_hidden = true);
 
         RecurrentCheckpoint_t<Scalar> Capture() const;
 
